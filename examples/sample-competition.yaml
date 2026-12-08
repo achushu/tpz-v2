@@ -1,0 +1,165 @@
+# A sample competition for trying the system out (docs/sample-competition.md).
+# Every name is invented. Two rings and all three shipped rulesets:
+#
+#   Ring 1 — ten judges: IWUF 2024 with difficulty (A, B and C panels, declared
+#            difficulty sheets), then IWUF 2024 without difficulty (A and B).
+#   Ring 2 — five judges: USWU ten-point events, with pairing allowed, and
+#            competitors entered in several events so that the all-around
+#            standings have something to rank.
+#
+# Load it with the package's sample script, or by hand:
+#
+#   tpz import -location sample-competition examples/sample-competition.yaml
+#   tpz seats  -location sample-competition -ring ring-1 -judges 10
+#   tpz seats  -location sample-competition -ring ring-2 -judges 5
+#   tpz serve  -location sample-competition
+#
+# Entries are in running order within each event.
+format: tpz-competition
+version: 1
+source: "Ten Point Zero sample competition (invented data)"
+competition: { name: "Sample Wushu Open", theme: red }
+labels:
+  gender: [Female, Male]
+  age-group: [Youth, Adult]
+  experience: [Beginner, Intermediate, Advanced]
+rings:
+  - { key: ring-1, name: "Ring 1" }
+  - { key: ring-2, name: "Ring 2" }
+competitors:
+  # Advanced
+  - { key: s-101, name: "Aiden Calloway", bib: 101, team: "Harbor Wushu", gender: Male, age-group: Adult, experience: Advanced }
+  - { key: s-102, name: "Bo-Wen Tse", bib: 102, team: "Harbor Wushu", gender: Male, age-group: Adult, experience: Advanced }
+  - { key: s-103, name: "Mateo Ibarra", bib: 103, team: "Red Lantern", gender: Male, age-group: Adult, experience: Advanced }
+  - { key: s-104, name: "Tobias Lindqvist", bib: 104, team: "North Star", gender: Male, age-group: Adult, experience: Advanced }
+  - { key: s-105, name: "Mei-Lin Okafor", bib: 105, team: "Red Lantern", gender: Female, age-group: Adult, experience: Advanced }
+  - { key: s-106, name: "Priya Venkataraman", bib: 106, team: "North Star", gender: Female, age-group: Adult, experience: Advanced }
+  - { key: s-107, name: "Sofia Marchetti", bib: 107, team: "Harbor Wushu", gender: Female, age-group: Adult, experience: Advanced }
+  # Intermediate
+  - { key: s-201, name: "Daniel Abernathy", bib: 201, team: "North Star", gender: Male, age-group: Adult, experience: Intermediate }
+  - { key: s-202, name: "Hana Kobayashi", bib: 202, team: "Red Lantern", gender: Female, age-group: Adult, experience: Intermediate }
+  - { key: s-203, name: "Lucas Oyelaran", bib: 203, team: "Harbor Wushu", gender: Male, age-group: Youth, experience: Intermediate }
+  - { key: s-204, name: "Nora Petrovic", bib: 204, team: "Jade Crane", gender: Female, age-group: Youth, experience: Intermediate }
+  - { key: s-205, name: "Samuel Greaves", bib: 205, team: "Jade Crane", gender: Male, age-group: Adult, experience: Intermediate }
+  - { key: s-206, name: "Yuki Tanabe", bib: 206, team: "Red Lantern", gender: Female, age-group: Adult, experience: Intermediate }
+  # Beginner
+  - { key: s-301, name: "Amara Nwosu", bib: 301, team: "Jade Crane", gender: Female, age-group: Youth, experience: Beginner }
+  - { key: s-302, name: "Chloe Bergstrom", bib: 302, team: "North Star", gender: Female, age-group: Youth, experience: Beginner }
+  - { key: s-303, name: "Ines Carvalho", bib: 303, team: "Harbor Wushu", gender: Female, age-group: Youth, experience: Beginner }
+  - { key: s-304, name: "Ethan Kowalczyk", bib: 304, team: "Jade Crane", gender: Male, age-group: Youth, experience: Beginner }
+  - { key: s-305, name: "Jun-Ho Baek", bib: 305, team: "Red Lantern", gender: Male, age-group: Youth, experience: Beginner }
+  - { key: s-306, name: "Oliver Ashworth", bib: 306, team: "North Star", gender: Male, age-group: Youth, experience: Beginner }
+  - { key: s-307, name: "Grace Halloran", bib: 307, team: "Harbor Wushu", gender: Female, age-group: Adult, experience: Beginner }
+  - { key: s-308, name: "Leila Farrokhzad", bib: 308, team: "Jade Crane", gender: Female, age-group: Adult, experience: Beginner }
+  - { key: s-309, name: "Marcus Delacroix", bib: 309, team: "Red Lantern", gender: Male, age-group: Adult, experience: Beginner }
+  - { key: s-310, name: "Viktor Sandoval", bib: 310, team: "North Star", gender: Male, age-group: Adult, experience: Beginner }
+  # No age group: listed as unassigned in the all-around standings (24.7).
+  - { key: s-311, name: "Rowan Fitzgerald", bib: 311, gender: Male, experience: Beginner }
+events:
+  # ---- Ring 1: IWUF ----
+  - key: adv-cq-m
+    name: "Advanced Changquan Male"
+    ring: ring-1
+    ruleset: { id: iwuf-2024, version: 1 }
+    style: changquan
+    labels: { gender: Male, age-group: Adult, experience: Advanced }
+  - key: adv-cq-f
+    name: "Advanced Changquan Female"
+    ring: ring-1
+    ruleset: { id: iwuf-2024, version: 1 }
+    style: changquan
+    labels: { gender: Female, age-group: Adult, experience: Advanced }
+  - key: int-tjq
+    name: "Intermediate Taijiquan"
+    ring: ring-1
+    ruleset: { id: iwuf-2024-ab, version: 1 }
+    style: taijiquan
+    labels: { experience: Intermediate }
+  - key: int-ds
+    name: "Intermediate Daoshu"
+    ring: ring-1
+    ruleset: { id: iwuf-2024-ab, version: 1 }
+    style: daoshu
+    labels: { experience: Intermediate }
+  # ---- Ring 2: USWU ten-point ----
+  - key: beg-cq-y
+    name: "Beginner Changquan Youth"
+    ring: ring-2
+    ruleset: { id: uswu-ten-point, version: 1 }
+    labels: { age-group: Youth, experience: Beginner }
+  - key: beg-cq-a
+    name: "Beginner Changquan Adult"
+    ring: ring-2
+    ruleset: { id: uswu-ten-point, version: 1 }
+    labels: { age-group: Adult, experience: Beginner }
+  - key: beg-ds
+    name: "Beginner Broadsword"
+    ring: ring-2
+    ruleset: { id: uswu-ten-point, version: 1 }
+    labels: { experience: Beginner }
+  - key: beg-gs
+    name: "Beginner Staff"
+    ring: ring-2
+    ruleset: { id: uswu-ten-point, version: 1 }
+    labels: { experience: Beginner }
+  - key: beg-nq
+    name: "Beginner Nanquan"
+    ring: ring-2
+    ruleset: { id: uswu-ten-point, version: 1 }
+    labels: { experience: Beginner }
+    pairing: false          # the per-event switch (23.14): no pairs in this one
+entries:
+  # Advanced Changquan Male: declared difficulty, one text per section (2.10)
+  - { key: adv-cq-m/s-101, event: adv-cq-m, competitor: s-101, declared: { sections: ["312A+324B 323B+1", "323A+3", "143B", ""] } }
+  - { key: adv-cq-m/s-102, event: adv-cq-m, competitor: s-102, declared: { sections: ["323B+1", "312A", "", "143B"] } }
+  - { key: adv-cq-m/s-103, event: adv-cq-m, competitor: s-103, declared: { sections: ["312A+323B+1", "323A+3", "", ""] } }
+  - { key: adv-cq-m/s-104, event: adv-cq-m, competitor: s-104, declared: { sections: ["323A+1 244A", "", "143B", ""] } }
+  # Advanced Changquan Female
+  - { key: adv-cq-f/s-105, event: adv-cq-f, competitor: s-105, declared: { sections: ["312A+324B 323B+1", "", "143B", ""] } }
+  - { key: adv-cq-f/s-106, event: adv-cq-f, competitor: s-106, declared: { sections: ["323A+3", "312A", "", ""] } }
+  - { key: adv-cq-f/s-107, event: adv-cq-f, competitor: s-107, declared: { sections: ["323B+1", "", "", "143B"] } }
+  # Intermediate Taijiquan
+  - { key: int-tjq/s-202, event: int-tjq, competitor: s-202 }
+  - { key: int-tjq/s-205, event: int-tjq, competitor: s-205 }
+  - { key: int-tjq/s-206, event: int-tjq, competitor: s-206 }
+  - { key: int-tjq/s-201, event: int-tjq, competitor: s-201 }
+  # Intermediate Daoshu
+  - { key: int-ds/s-203, event: int-ds, competitor: s-203 }
+  - { key: int-ds/s-204, event: int-ds, competitor: s-204 }
+  - { key: int-ds/s-201, event: int-ds, competitor: s-201 }
+  - { key: int-ds/s-205, event: int-ds, competitor: s-205 }
+  # Beginner Changquan Youth
+  - { key: beg-cq-y/s-301, event: beg-cq-y, competitor: s-301 }
+  - { key: beg-cq-y/s-302, event: beg-cq-y, competitor: s-302 }
+  - { key: beg-cq-y/s-303, event: beg-cq-y, competitor: s-303 }
+  - { key: beg-cq-y/s-304, event: beg-cq-y, competitor: s-304 }
+  - { key: beg-cq-y/s-305, event: beg-cq-y, competitor: s-305 }
+  - { key: beg-cq-y/s-306, event: beg-cq-y, competitor: s-306 }
+  # Beginner Changquan Adult
+  - { key: beg-cq-a/s-307, event: beg-cq-a, competitor: s-307 }
+  - { key: beg-cq-a/s-308, event: beg-cq-a, competitor: s-308 }
+  - { key: beg-cq-a/s-309, event: beg-cq-a, competitor: s-309 }
+  - { key: beg-cq-a/s-310, event: beg-cq-a, competitor: s-310 }
+  - { key: beg-cq-a/s-311, event: beg-cq-a, competitor: s-311 }
+  # Beginner Broadsword
+  - { key: beg-ds/s-301, event: beg-ds, competitor: s-301 }
+  - { key: beg-ds/s-304, event: beg-ds, competitor: s-304 }
+  - { key: beg-ds/s-305, event: beg-ds, competitor: s-305 }
+  - { key: beg-ds/s-307, event: beg-ds, competitor: s-307 }
+  - { key: beg-ds/s-309, event: beg-ds, competitor: s-309 }
+  - { key: beg-ds/s-310, event: beg-ds, competitor: s-310 }
+  # Beginner Staff
+  - { key: beg-gs/s-302, event: beg-gs, competitor: s-302 }
+  - { key: beg-gs/s-303, event: beg-gs, competitor: s-303 }
+  - { key: beg-gs/s-304, event: beg-gs, competitor: s-304 }
+  - { key: beg-gs/s-306, event: beg-gs, competitor: s-306 }
+  - { key: beg-gs/s-308, event: beg-gs, competitor: s-308 }
+  - { key: beg-gs/s-309, event: beg-gs, competitor: s-309 }
+  # Beginner Nanquan
+  - { key: beg-nq/s-301, event: beg-nq, competitor: s-301 }
+  - { key: beg-nq/s-302, event: beg-nq, competitor: s-302 }
+  - { key: beg-nq/s-304, event: beg-nq, competitor: s-304 }
+  - { key: beg-nq/s-305, event: beg-nq, competitor: s-305 }
+  - { key: beg-nq/s-307, event: beg-nq, competitor: s-307 }
+  - { key: beg-nq/s-309, event: beg-nq, competitor: s-309 }
+  - { key: beg-nq/s-311, event: beg-nq, competitor: s-311 }

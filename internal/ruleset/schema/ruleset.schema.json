@@ -1,0 +1,355 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tenpointzero.org/schemas/ruleset-1.json",
+  "title": "Ten Point Zero ruleset definition, format 1",
+  "description": "Structural schema for a ruleset definition (design.md section 4.1). Cross-field rules — panel sizes without a rule, unknown panels in the formula, kind-specific parameters — are checked by the loader after this schema passes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "id", "version", "name", "panels", "head-judge-panel", "result", "tie-breaks", "presentation"],
+  "properties": {
+    "format": { "const": 1, "description": "Definition format version." },
+    "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+    "version": { "type": "integer", "minimum": 1 },
+    "name": { "type": "string", "minLength": 1 },
+    "authority": { "type": "string" },
+    "edition": { "type": "string" },
+    "pairing": { "type": "boolean", "default": false },
+    "style-groups": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/identifier" },
+      "additionalProperties": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+    },
+    "panels": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/panel" } },
+    "head-judge-panel": { "$ref": "#/$defs/identifier" },
+    "code-tables": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/tableId" },
+      "additionalProperties": { "$ref": "#/$defs/codeTable" }
+    },
+    "declared-content": { "$ref": "#/$defs/declaredContent" },
+    "result": { "$ref": "#/$defs/result" },
+    "tie-breaks": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/tieBreak" } },
+    "presentation": { "$ref": "#/$defs/presentation" },
+    "examples": { "type": "array", "items": { "$ref": "#/$defs/example" } }
+  },
+  "$defs": {
+    "identifier": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*$" },
+    "tableId": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+    "decimal": {
+      "description": "An exact decimal, written as a number or as a string such as \"0.05\". Strings keep trailing zeros.",
+      "type": ["number", "string"],
+      "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+    },
+    "duration": {
+      "description": "A duration such as \"3s\", \"1m20s\" or \"500ms\".",
+      "type": "string",
+      "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
+    },
+    "code": { "type": ["string", "number"], "minLength": 1 },
+    "names": {
+      "description": "Text per language, keyed by language tag (en, zh, ...).",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "type": "string", "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]+)*$" },
+      "additionalProperties": { "type": "string", "minLength": 1 }
+    },
+    "sizeSet": {
+      "description": "A set of panel sizes: integers, closed ranges \"a-b\" and open ranges \"a+\".",
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": ["integer", "string"], "minimum": 0, "pattern": "^[0-9]+(-[0-9]+|\\+)?$" }
+    },
+    "rounding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["places", "mode"],
+      "properties": {
+        "places": { "type": "integer", "minimum": 0, "maximum": 9 },
+        "mode": { "enum": ["half-up", "half-even", "half-down", "down", "up"] }
+      }
+    },
+    "range": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["min", "max", "increment"],
+      "properties": {
+        "min": { "$ref": "#/$defs/decimal" },
+        "max": { "$ref": "#/$defs/decimal" },
+        "increment": { "$ref": "#/$defs/decimal" }
+      }
+    },
+    "panel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "input", "minimum-positions", "default-size", "sizes", "aggregation"],
+      "properties": {
+        "id": { "$ref": "#/$defs/identifier" },
+        "label": { "type": "string", "minLength": 1 },
+        "input": { "enum": ["score", "timed-marks", "checklist"] },
+        "range": { "$ref": "#/$defs/range" },
+        "codes": { "$ref": "#/$defs/tableId" },
+        "head-judge-codes": {
+          "description": "Further deduction tables whose codes, applied by the head judge, count as deductions of this timed-marks panel (11.3).",
+          "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/tableId" }
+        },
+        "minimum-positions": { "type": "integer", "minimum": 1 },
+        "default-size": { "type": "integer", "minimum": 1 },
+        "sizes": { "$ref": "#/$defs/sizeSet" },
+        "aggregation": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/aggregation" } }
+      }
+    },
+    "aggregation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "enum": ["trimmed-mean", "timed-agreement", "element-agreement", "capped-sum"] },
+        "drop": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/dropRule" } },
+        "rounding": { "$ref": "#/$defs/rounding" },
+        "window": { "$ref": "#/$defs/duration" },
+        "minimum": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/minimumRule" } },
+        "base": { "$ref": "#/$defs/decimal" },
+        "untouched": { "enum": ["confirmed", "failed"] },
+        "caps": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "enum": ["technique", "connection"] },
+          "additionalProperties": { "$ref": "#/$defs/decimal" }
+        },
+        "positional": { "type": "boolean" },
+        "connection-depends-on-techniques": { "type": "boolean" },
+        "mismatch-voids-technique": { "type": "boolean" }
+      }
+    },
+    "dropRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sizes", "count"],
+      "properties": {
+        "sizes": { "$ref": "#/$defs/sizeSet" },
+        "count": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "minimumRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sizes", "judges"],
+      "properties": {
+        "sizes": { "$ref": "#/$defs/sizeSet" },
+        "judges": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "codeTable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "codes"],
+      "properties": {
+        "kind": { "enum": ["deduction", "difficulty", "connection"] },
+        "grades": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+        "codes": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/codeEntry" } }
+      }
+    },
+    "codeEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "value", "names"],
+      "properties": {
+        "code": { "$ref": "#/$defs/code" },
+        "value": { "$ref": "#/$defs/decimal" },
+        "class": { "enum": ["technique", "connection"] },
+        "grade": { "type": "string", "minLength": 1 },
+        "names": { "$ref": "#/$defs/names" },
+        "technique": {
+          "description": "The technique or techniques a deduction code belongs to, per language, where the rules name them. Shown as the hint when the code is entered.",
+          "$ref": "#/$defs/names"
+        },
+        "short": {
+          "description": "What a connection adds to the technique before it, per language: the landing or stance it ends in, or the step limit between two techniques. Shown on the checklist in place of the full name.",
+          "$ref": "#/$defs/names"
+        },
+        "by-style": {
+          "description": "Overrides per style group, where the rules word, value or grade a code differently per style family, or name other techniques for it. A field left out falls back to the general entry.",
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/identifier" },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "minProperties": 1,
+            "properties": {
+              "names": { "$ref": "#/$defs/names" },
+              "technique": { "$ref": "#/$defs/names" },
+              "value": { "$ref": "#/$defs/decimal" },
+              "grade": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      }
+    },
+    "declaredContent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sections", "elements"],
+      "properties": {
+        "sections": { "type": "integer", "minimum": 1 },
+        "elements": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/tableId" } },
+        "connections": { "type": "array", "items": { "$ref": "#/$defs/tableId" } }
+      }
+    },
+    "result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["formula", "rounding", "adjustments"],
+      "properties": {
+        "formula": {
+          "description": "Sums and differences of panel ids and the word 'adjustments', e.g. \"A + B + C - adjustments\".",
+          "type": "string",
+          "minLength": 1
+        },
+        "rounding": { "$ref": "#/$defs/rounding" },
+        "adjustments": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["increment"],
+          "properties": {
+            "increment": { "$ref": "#/$defs/decimal" },
+            "predefined": { "type": "array", "items": { "$ref": "#/$defs/tableId" } },
+            "time": { "type": "array", "items": { "$ref": "#/$defs/timeDeduction" } }
+          }
+        },
+        "time-limits": { "type": "array", "items": { "$ref": "#/$defs/timeLimit" } }
+      }
+    },
+    "timeDeduction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["per", "value"],
+      "properties": {
+        "style-groups": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/identifier" } },
+        "per": { "$ref": "#/$defs/duration" },
+        "value": { "$ref": "#/$defs/decimal" }
+      }
+    },
+    "timeLimit": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "style-groups": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/identifier" } },
+        "minimum": { "$ref": "#/$defs/duration" },
+        "maximum": { "$ref": "#/$defs/duration" }
+      }
+    },
+    "tieBreak": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "direction"],
+      "properties": {
+        "value": { "enum": ["result", "component", "grade-profile", "lowest-discarded", "spread"] },
+        "panel": { "$ref": "#/$defs/identifier" },
+        "direction": { "enum": ["higher", "lower"] }
+      }
+    },
+    "presentation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["display"],
+      "properties": {
+        "hints": { "type": "array", "items": { "$ref": "#/$defs/hint" } },
+        "after-publish": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["judges-see"],
+          "properties": {
+            "judges-see": { "type": "array", "minItems": 1, "items": { "enum": ["own-input", "panel-component"] } }
+          }
+        },
+        "display": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["show"],
+          "properties": {
+            "show": { "type": "array", "minItems": 1, "items": { "enum": ["final", "adjustments", "rank"] } },
+            "panels": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["panel", "detail"],
+                "properties": {
+                  "panel": { "$ref": "#/$defs/identifier" },
+                  "detail": { "enum": ["component", "inputs", "codes", "elements"] }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "hint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["category", "labels", "range"],
+      "properties": {
+        "category": { "type": "string", "minLength": 1 },
+        "labels": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+        "panel": { "$ref": "#/$defs/identifier" },
+        "range": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["min", "max"],
+          "properties": {
+            "min": { "$ref": "#/$defs/decimal" },
+            "max": { "$ref": "#/$defs/decimal" }
+          }
+        }
+      }
+    },
+    "example": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "inputs", "expect"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "style": { "description": "The event's style, which picks the style group for per-style values and wording.", "type": "string", "minLength": 1 },
+        "panel-sizes": {
+          "description": "Positions the layout gives each timed-marks or checklist panel; a panel left out has its default size.",
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/identifier" },
+          "additionalProperties": { "type": "integer", "minimum": 1 }
+        },
+        "declared": { "type": "array", "items": { "type": "string" } },
+        "inputs": {
+          "description": "Per panel id, per position (\"1\", \"2\", ... or \"head\"): the position's input. Shapes per input kind are checked when examples run (task 6).",
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/identifier" },
+          "additionalProperties": { "type": "object", "propertyNames": { "pattern": "^([1-9][0-9]*|head)$" } }
+        },
+        "adjustments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["value"],
+            "properties": {
+              "code": { "$ref": "#/$defs/code" },
+              "value": { "$ref": "#/$defs/decimal" },
+              "reason": { "type": "string" }
+            }
+          }
+        },
+        "expect": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["result"],
+          "properties": {
+            "result": { "$ref": "#/$defs/decimal" },
+            "components": {
+              "type": "object",
+              "propertyNames": { "$ref": "#/$defs/identifier" },
+              "additionalProperties": { "$ref": "#/$defs/decimal" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

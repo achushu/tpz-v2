@@ -1,0 +1,192 @@
+// Timed deduction marks (task 30; 8.1–8.4, 8.8): one touch records the
+// instant; the code is attached afterwards from the ruleset's deduction
+// table, with its technique (or, without one, its name) as a hint on the
+// mark's own line; marks are editable while the
+// routine is unpublished; Done (the Submit button) only when every mark has
+// a code (or none were made), showing the uncoded count while disabled, and
+// pending again after a later change. Marking goes on through a network gap:
+// the mark takes its instant from the held clock estimate and is queued
+// until the connection returns. The space bar marks from anywhere on the
+// screen (8.1, one key); a valid code moves on to the next mark without one.
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { nameOf, t } from '../../shared/i18n';
+import { sync } from '../../shared/device';
+import { codeHasLonger, codeHint, definition, findCode, rulesetsLoaded, styleGroupOf } from '../../shared/ruleset';
+import { useStore } from '../../shared/store';
+import { wallTime } from '../../shared/time';
+import { Button, useNow } from '../../shared/ui';
+import type { Mark, Panel, Routine } from '../../shared/types';
+
+const debounceMs = 300;
+
+export function TimedMarks(props: { routine: Routine; panel: Panel; position: string }) {
+  const { routine, panel } = props;
+  useStore(rulesetsLoaded);
+  useNow(1000);
+  const s = sync();
+  const def = definition(routine.event.ruleset);
+  const styleGroup = def ? styleGroupOf(def, routine.event.style) : '';
+  const serverMarks = ((routine.inputs && routine.inputs.Marks) || []);
+  const done = ((routine.inputs && routine.inputs.Dones) || []).length > 0;
+  // Marks made here and not yet acknowledged, so the list never waits for the server (16.4).
+  const [local, setLocal] = useState<Record<string, { mark: Mark; status: 'sending' | 'failed'; reason?: string }>>({});
+  const [codes, setCodes] = useState<Record<string, string>>({});
+  const [doneStatus, setDoneStatus] = useState<string>('');
+  // Done given earlier for this routine and undone by a later change (8.8).
+  const [wasDone, setWasDone] = useState(false);
+  useEffect(() => { if (done) setWasDone(true); }, [done]);
+  const lastTap = useRef(0);
+  const [failed, setFailed] = useState<Record<string, string>>({});
+
+  useEffect(() => { setLocal({}); setCodes({}); setDoneStatus(''); setFailed({}); setWasDone(false); }, [routine.entry]);
+  // Acknowledged marks leave the local list.
+  useEffect(() => {
+    const ids = new Set(serverMarks.map((m) => m.id));
+    setLocal((l) => {
+      const out = { ...l };
+      let changed = false;
+      for (const k of Object.keys(out)) if (ids.has(k)) { delete out[k]; changed = true; }
+      return changed ? out : l;
+    });
+  }, [serverMarks.map((m) => m.id).join('|')]);
+
+  const editable = routine.state !== 'published';
+  // An estimate, fresh or held through a network gap, is all a mark needs (8.1).
+  const ready = s.markInstant() !== null;
+  const root = useRef<HTMLDivElement>(null);
+
+  const mark = async () => {
+    const now = performance.now();
+    if (now - lastTap.current < debounceMs) return; // an accidental double-tap is one mark (8.1)
+    lastTap.current = now;
+    const at = s.markInstant();
+    if (!at) return;
+    const id = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const rowID = `${routine.entry}/${props.position.replace(/^[A-Za-z]+/, '')}/${id}`;
+    const m: Mark = { id: rowID, entry: routine.entry, panel: panel.id, position: props.position, at };
+    setLocal((l) => ({ ...l, [rowID]: { mark: m, status: 'sending' } }));
+    const a = await s.command('mark.add', routine.entry, { entry: routine.entry, mark: id, at });
+    if (!a.accepted) setLocal((l) => ({ ...l, [rowID]: { mark: m, status: 'failed', reason: a.message || a.code } }));
+  };
+
+  const setCode = async (m: Mark, code: string) => {
+    // Codes are taken in either case and kept as the ruleset writes them (70a → 70A).
+    const found = def ? findCode(def, panel.codes || '', code) : null;
+    setCodes((c) => ({ ...c, [m.id]: found ? String(found.code) : code }));
+    if (!found) return;
+    // A complete code moves on; one a longer code starts with waits for Enter.
+    if (def && !codeHasLonger(def, panel.codes || '', code)) focusNext(m.id);
+    const markID = m.id.split('/').pop()!;
+    const a = await s.command('mark.code', routine.entry, { entry: routine.entry, mark: markID, code: String(found.code) });
+    if (!a.accepted) setFailed((f) => ({ ...f, [m.id]: a.message || a.code || 'rejected' }));
+    else setFailed((f) => { const o = { ...f }; delete o[m.id]; return o; });
+  };
+
+  const remove = async (m: Mark) => {
+    const markID = m.id.split('/').pop()!;
+    setLocal((l) => { const o = { ...l }; delete o[m.id]; return o; });
+    const a = await s.command('mark.remove', routine.entry, { entry: routine.entry, mark: markID });
+    if (!a.accepted) setFailed((f) => ({ ...f, [m.id]: a.message || a.code || 'rejected' }));
+  };
+
+  const giveDone = async () => {
+    setDoneStatus('sending');
+    const a = await s.command('marks.done', routine.entry, { entry: routine.entry });
+    setDoneStatus(a.accepted ? '' : a.message || a.code || 'rejected');
+  };
+
+  const all: { mark: Mark; local?: { status: 'sending' | 'failed'; reason?: string } }[] = serverMarks.map((m) => ({ mark: m }));
+  for (const k of Object.keys(local)) if (!serverMarks.some((m) => m.id === k)) all.push({ mark: local[k].mark, local: local[k] });
+  all.sort((a, b) => a.mark.at.mono - b.mark.at.mono || a.mark.at.wall.localeCompare(b.mark.at.wall));
+  const uncoded = serverMarks.filter((m) => !m.code).length + Object.keys(local).length;
+
+  const valueOf = (m: Mark) => (codes[m.id] !== undefined ? codes[m.id] : (m.code || ''));
+  // Moves the cursor to the next mark that still needs a code, looking down
+  // the list from the one just coded and then from the top.
+  const focusNext = (from: string) => {
+    const i = all.findIndex((x) => x.mark.id === from);
+    if (i < 0 || !root.current) return;
+    const inputs = root.current.querySelectorAll<HTMLInputElement>('[data-testid="mark-code"]');
+    for (let k = 1; k < all.length; k++) {
+      const j = (i + k) % all.length;
+      const value = valueOf(all[j].mark);
+      if (def && value && findCode(def, panel.codes || '', value)) continue;
+      if (inputs[j]) inputs[j].focus();
+      return;
+    }
+  };
+
+  // The space bar is the mark key wherever the focus is on this screen: in a
+  // code box (no code has a space), on a button here, or nowhere. Controls
+  // outside the marks keep their own space bar, and with a pair on screen the
+  // key belongs to the routine whose marks hold the focus.
+  const live = useRef({ mark, editable });
+  live.current = { mark, editable };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== ' ' && e.code !== 'Space') return;
+      if (e.ctrlKey || e.altKey || e.metaKey || !live.current.editable || !root.current) return;
+      const target = e.target instanceof Element ? e.target : null;
+      if (!target || !root.current.contains(target)) {
+        if (document.querySelectorAll('[data-testid="marks"]').length !== 1) return;
+        if (target && target.closest('button, a, input, textarea, select')) return;
+      }
+      // Also on keyup, so that a focused button here is not clicked by the key.
+      e.preventDefault();
+      if (e.type === 'keydown' && !e.repeat) void live.current.mark();
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('keyup', onKey);
+    return () => { document.removeEventListener('keydown', onKey); document.removeEventListener('keyup', onKey); };
+  }, []);
+
+  const focusCode = (e: MouseEvent) => {
+    if ((e.target as Element).closest('button, input')) return;
+    const input = (e.currentTarget as Element).querySelector('input');
+    if (input) input.focus();
+  };
+  const canDone = editable && uncoded === 0 && !done;
+
+  return (
+    <div class="marks-view" data-testid="marks" ref={root}>
+      {editable ? (
+        <Button kind="primary" class="mark-button" disabled={!ready} onClick={() => void mark()} testid="mark">{t('marks.mark')}</Button>
+      ) : null}
+      {!ready && editable ? <p class="warn" data-testid="marks-not-ready">{t('marks.not-ready')}</p> : null}
+      <div class="muted" data-testid="marks-count">{all.length ? t('marks.count', { n: all.length }) : t('marks.none')}{uncoded ? ' · ' + t('marks.uncoded', { n: uncoded }) : ''}</div>
+      <div class="mark-list">
+        {all.map((x, i) => {
+          const m = x.mark;
+          const code = valueOf(m);
+          const entry = def && code ? findCode(def, panel.codes || '', code) : null;
+          const desc = entry ? nameOf(codeHint(entry, styleGroup)) : '';
+          return (
+            <div class={`mark ${m.code ? '' : 'uncoded'}`} key={m.id} data-testid="mark-row" data-coded={m.code ? 'true' : 'false'} onClick={focusCode}>
+              <span class="n">{i + 1}</span>
+              <span class="at">{t('marks.at', { time: wallTime(m.at) })}{x.local ? ' · ' + (x.local.status === 'failed' ? t('marks.failed', { reason: x.local.reason || '' }) : t('marks.unsent')) : ''}</span>
+              <span class={`hint ${entry ? '' : 'unknown'}`} data-testid={code ? 'mark-desc' : undefined}>{code ? (entry ? desc : t('marks.code.unknown')) : ''}</span>
+              <span class="code-cell">
+                {editable ? (
+                  <input type="text" inputMode="numeric" value={code} placeholder={t('marks.code')} aria-label={t('marks.code')} data-testid="mark-code"
+                    onInput={(e) => void setCode(m, (e.target as HTMLInputElement).value.trim())}
+                    onKeyDown={(e) => { if (e.key === 'Enter' && def && findCode(def, panel.codes || '', code)) focusNext(m.id); }} />
+                ) : <strong>{code}</strong>}
+                {editable ? <Button onClick={() => void remove(m)} testid="mark-remove">{t('marks.remove')}</Button> : null}
+              </span>
+              {failed[m.id] ? <span class="desc unknown">{t('marks.failed', { reason: failed[m.id] })}</span> : null}
+            </div>
+          );
+        })}
+      </div>
+      {editable ? (
+        <div>
+          <Button kind={done ? 'plain' : 'primary'} class="done" disabled={!canDone} onClick={() => void giveDone()} testid="done">
+            {done ? t('marks.done.given') : uncoded ? t('marks.done.pending', { n: uncoded }) : t('marks.done')}
+          </Button>
+          {!done && wasDone ? <p class="warn" data-testid="done-again">{t('marks.done.again')}</p> : null}
+          {doneStatus && doneStatus !== 'sending' ? <p class="bad">{t('marks.failed', { reason: doneStatus })}</p> : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}

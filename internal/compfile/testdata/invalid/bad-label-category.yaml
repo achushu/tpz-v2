@@ -1,0 +1,5 @@
+# expect: labels: additional properties 'shoe-size' not allowed
+format: tpz-competition
+version: 1
+labels:
+  shoe-size: ["9", "10"]

@@ -1,0 +1,5 @@
+# expect: events[0].ring: event "e1": ring "ring-9" is neither in this file nor in the competition
+format: tpz-competition
+version: 1
+events:
+  - { key: e1, name: "One", ring: ring-9, ruleset: { id: uswu-ten-point, version: 1 } }

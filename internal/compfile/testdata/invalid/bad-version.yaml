@@ -1,0 +1,3 @@
+# expect: version: whole number
+format: tpz-competition
+version: "one"

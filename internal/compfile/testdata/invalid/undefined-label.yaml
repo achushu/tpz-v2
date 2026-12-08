@@ -1,0 +1,7 @@
+# expect: competitors[0].gender: competitor "c1": gender "Other" is not in the file's gender labels
+format: tpz-competition
+version: 1
+labels:
+  gender: [Female, Male]
+competitors:
+  - { key: c1, name: "Wei Zhang", gender: Other, experience: "Anything goes, experience is not listed" }

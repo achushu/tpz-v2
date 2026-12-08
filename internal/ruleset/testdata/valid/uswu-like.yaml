@@ -1,0 +1,72 @@
+# A USWU ten-point style definition used by the loader tests. The shipped
+# definition (task 7) is written separately from the rule documents.
+format: 1
+id: uswu-ten-point-test
+version: 1
+name: USWU Ten-Point (test fixture)
+authority: USWU
+edition: "2024"
+pairing: true
+
+panels:
+  - id: score
+    label: Score
+    input: score
+    range: { min: "0.00", max: "10.00", increment: "0.01" }
+    minimum-positions: 4
+    default-size: 5
+    sizes: ["4+"]
+    aggregation:
+      - kind: trimmed-mean
+        drop:
+          - { sizes: ["1-4"], count: 0 }
+          - { sizes: ["5+"], count: 1 }
+        rounding: { places: 3, mode: half-up }
+
+head-judge-panel: score
+
+code-tables:
+  head-judge:
+    kind: deduction
+    codes:
+      - { code: 1, value: "0.1", names: { en: "Out of bounds", zh: "出界" } }
+      - { code: 2, value: "0.1", names: { en: "Over or under time" } }
+
+result:
+  formula: "score - adjustments"
+  rounding: { places: 2, mode: half-up }
+  adjustments:
+    increment: "0.01"
+    predefined: [head-judge]
+
+tie-breaks:
+  - { value: result, direction: higher }
+  - { value: spread, panel: score, direction: lower }
+
+presentation:
+  hints:
+    - { category: experience, labels: [Beginner, Novice], range: { min: "6.0", max: "7.0" } }
+    - { category: experience, labels: [Intermediate], range: { min: "7.0", max: "8.0" } }
+    - { category: experience, labels: [Advanced], range: { min: "8.0", max: "10.0" } }
+  after-publish:
+    judges-see: [own-input, panel-component]
+  display:
+    show: [final, adjustments, rank]
+    panels:
+      - { panel: score, detail: inputs }
+
+examples:
+  - name: Five scores drop the highest and lowest
+    inputs:
+      score: { "1": "8.5", "2": "8.7", "3": "8.6", "4": "9.0", "5": "8.2" }
+    expect:
+      result: "8.60"
+      components: { score: "8.600" }
+  - name: Four scores plus the head judge's own make five
+    inputs:
+      score: { "1": "8.5", "2": "8.7", "3": "8.6", "4": "9.0", head: "8.2" }
+    adjustments:
+      - { code: 1, value: "0.1", reason: "Stepped out" }
+    expect:
+      result: "8.50"
+      components: { score: "8.600" }

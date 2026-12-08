@@ -1,0 +1,20 @@
+{
+  "name": "tpz-web",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "e2e": "playwright test -c e2e/playwright.config.ts"
+  },
+  "dependencies": {
+    "@playwright/test": "1.56.1",
+    "esbuild": "0.25.10",
+    "preact": "10.26.9",
+    "typescript": "5.9.3"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1"
+  }
+}

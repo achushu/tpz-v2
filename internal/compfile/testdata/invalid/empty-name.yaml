@@ -1,0 +1,5 @@
+# expect: rings[0].name: minLength
+format: tpz-competition
+version: 1
+rings:
+  - { key: ring-1, name: "" }

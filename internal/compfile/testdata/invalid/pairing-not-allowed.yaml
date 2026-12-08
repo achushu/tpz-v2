@@ -1,0 +1,7 @@
+# expect: events[0].pairing: event "e1": ruleset iwuf-2024 v1 does not allow paired routines
+format: tpz-competition
+version: 1
+rings:
+  - { key: ring-1, name: "Ring 1" }
+events:
+  - { key: e1, name: "One", ring: ring-1, ruleset: { id: iwuf-2024, version: 1 }, pairing: true }

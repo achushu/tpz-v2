@@ -1,0 +1,12 @@
+# expect: entries[0].declared.sections: entry "x": 2 sections declared; the ruleset has 4
+format: tpz-competition
+version: 1
+rings:
+  - { key: ring-1, name: "Ring 1" }
+competitors:
+  - { key: c1, name: "Wei Zhang", gender: Male }
+events:
+  - { key: e1, name: "IWUF event", ring: ring-1, ruleset: { id: iwuf-2024, version: 1 }, style: changquan }
+  - { key: e2, name: "USWU event", ring: ring-1, ruleset: { id: uswu-ten-point, version: 1 } }
+entries:
+  - { key: x, event: e1, competitor: c1, declared: { sections: ["312A", ""] } }

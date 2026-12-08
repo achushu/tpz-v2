@@ -1,0 +1,13 @@
+# expect: entries[1].key: entry "x": record key is used twice
+format: tpz-competition
+version: 1
+rings:
+  - { key: ring-1, name: "Ring 1" }
+competitors:
+  - { key: c1, name: "Wei Zhang" }
+  - { key: c2, name: "Li Na" }
+events:
+  - { key: e2, name: "USWU event", ring: ring-1, ruleset: { id: uswu-ten-point, version: 1 } }
+entries:
+  - { key: x, event: e2, competitor: c1 }
+  - { key: x, event: e2, competitor: c2 }

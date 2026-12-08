@@ -1,0 +1,166 @@
+// View and command shapes as the server sends them (internal/domain/views.go,
+// internal/gateway/protocol.go). Kept by hand and checked by the end-to-end
+// scenarios; the server is the authority.
+
+export interface Instant { run?: string; mono: number; wall: string; uncertainty?: number }
+
+// store.Actor is marshalled with Go's field names.
+export interface Actor { Kind: string; ID: string }
+
+export interface Timer {
+  entry: string;
+  start?: Instant; started_by?: Actor;
+  stop?: Instant; stopped_by?: Actor;
+}
+
+export interface TimeAssessment {
+  Minimum?: number | null; Maximum?: number | null;
+  Under: number; Over: number;
+  Deduction?: string | null; Periods: number; Per: number; Reason: string;
+}
+
+export interface Competitor { id: string; name: string; bib?: string; team?: string }
+
+export interface RulesetRef { id: string; version: number }
+
+export interface Event { id: string; name: string; ruleset: RulesetRef; style?: string }
+
+export interface Score {
+  id: string; entry: string; panel: string; position: string; value: string;
+  seat?: string; device?: string; judge_name?: string; on_behalf?: string; reopened?: boolean; superseded?: string;
+}
+
+export interface Mark {
+  id: string; entry: string; panel: string; position: string; seat?: string; device?: string; judge_name?: string;
+  at: Instant; code?: string;
+}
+
+export interface Done { entry: string; panel: string; position: string; seat?: string; judge_name?: string }
+
+export type Outcome = '' | 'confirmed' | 'failed' | 'mismatch';
+
+export interface Checklist {
+  id: string; entry: string; panel: string; position: string; seat?: string; judge_name?: string;
+  outcomes: Outcome[]; reopened?: boolean; superseded?: string;
+}
+
+/** A checklist as its judge has marked it so far, before submitting (9.2); '' is an element not set yet. */
+export interface ChecklistDraft {
+  entry: string; panel: string; position: string; seat?: string; judge_name?: string; outcomes: Outcome[];
+}
+
+export interface Adjustment { id: string; entry: string; code?: string; value: string; reason: string; by: Actor; removed?: boolean }
+
+export interface RoutineInputs {
+  Scores: Score[] | null; Marks: Mark[] | null; Dones: Done[] | null; Checklists: Checklist[] | null;
+  ChecklistDrafts?: ChecklistDraft[] | null; Adjustments: Adjustment[] | null;
+}
+
+/** A timed-marks panel's marks on one time line (11.14); offsets are Go durations (nanoseconds). */
+export interface MarkTimeline {
+  panel: string; positions: number; timed: boolean; stop?: number;
+  marks: { id: string; position: string; offset: number; code?: string }[] | null;
+  deductions: { code: string; value: string; from: number; to: number }[] | null;
+  /** Deductions of the panel the head judge made by code (11.3); they have no place on the line. */
+  head_judge?: { code: string; value: string }[] | null;
+}
+
+export interface Problem { position: string; seat?: string; message: string }
+
+export interface ResultRecord {
+  id: string; entry: string; seq: number; value: string; components: Record<string, string>; explanation: string[];
+  ruleset: RulesetRef; duration_ms?: number; status: string; published: string; by: Actor; reason?: string;
+}
+
+export interface Element {
+  index: number; section: number; combination: number; code: string; class: string; value: string; grade?: string;
+  names?: Record<string, string>; short?: Record<string, string>;
+}
+
+export interface Hint { min: string; max: string }
+
+export interface Routine {
+  entry: string; competitor: Competitor; event: Event; state: 'scoring' | 'published'; review?: boolean;
+  floor?: string; declared?: string[]; timer?: Timer | null; time?: TimeAssessment | null;
+  inputs?: RoutineInputs; result?: string; components?: Record<string, string>; missing?: string[];
+  explanation?: string[]; problems?: Problem[]; mark_timelines?: MarkTimeline[]; no_declaration?: string; published?: ResultRecord;
+  declaration?: Element[]; hint?: Hint;
+}
+
+export interface Seat { id: string; ring: string; kind: 'head' | 'timekeeper' | 'judge'; number?: number; judge_name?: string; device?: string }
+
+export interface ViewSeat extends Seat { position?: string; connected: boolean; submitted: boolean }
+
+export interface Ring { id: string; key: string; name: string; order: string; status: string }
+
+export interface Cursor { ring: string; entry?: string; pair?: string; skip?: string }
+
+export interface Pair { id: string; ring: string; entry_a: string; entry_b: string; position_a: string; position_b: string; active: boolean }
+
+export interface Range { min: string; max: string; increment: string }
+
+export interface Panel { id: string; label: string; input: 'score' | 'timed-marks' | 'checklist'; range?: Range; codes?: string; head_judge?: boolean }
+
+export interface Comparison {
+  entry: string; competitor: string; result?: string; panel: string; component?: string; own?: string[]; published: string;
+}
+
+export interface Order { entry: string; event: string; competitor: string; state: string; current?: boolean; pairable?: boolean }
+
+export interface RingView {
+  ring: Ring; cursor: Cursor; current: Routine[] | null; pair?: Pair;
+  seat?: Seat; position?: string; input?: string; panel?: Panel; panels?: Panel[]; pairing?: boolean;
+  adjustment_increment?: string; last_published?: Comparison; status?: string;
+  seats?: ViewSeat[]; next_event?: Event; has_next: boolean; running_order?: Order[]; order_events?: { id: string; name: string }[]; time_limits?: string[];
+}
+
+export interface MeView {
+  device: string; label?: string; language?: string; seat?: Seat; ring_name?: string; standby?: string; replaced?: boolean;
+}
+
+/** position: a judge seat's panel position ("A1", or "standby") for the event the ring is running or starts with. */
+export interface JoinSeat { id: string; kind: string; label: string; held: boolean; position?: string }
+export interface JoinRing { id: string; name: string; seats: JoinSeat[] }
+export interface JoinInfo { competition: string; join_code_required: boolean; rings: JoinRing[] }
+
+export interface DisplayEntry { entry: string; competitor: Competitor; floor?: string; timer?: Timer | null }
+export interface DisplayDeduction { panel?: string; code?: string; value: string; reason?: string }
+export interface DisplayResult {
+  pos: number; result: string; entry: string; published: string;
+  competitor: Competitor; event: string; value: string; components: Record<string, string>; status: string;
+  /** The deductions that counted on a panel's score and the head judge's adjustments of the result, on a ring's display (14.3). */
+  deductions?: DisplayDeduction[] | null; adjustments?: DisplayDeduction[] | null;
+}
+export interface Standing { rank: number; tied?: boolean; competitor: Competitor; value: string; status?: string }
+export interface VenueRing {
+  ring: Ring; event?: Event; current: DisplayEntry[] | null; last_result?: DisplayResult; published: number; total: number; mode: string; message?: string;
+}
+export interface VenueView { competition: string; theme?: string; rings: VenueRing[] | null; recent: DisplayResult[] | null; language?: string; result_time: number }
+export interface DisplayView {
+  competition?: string; ring: Ring; event?: Event; current: DisplayEntry[] | null; queue: DisplayResult[] | null; result_time: number;
+  mode: string; message?: string; last_result?: DisplayResult; standings?: Standing[]; language?: string;
+}
+
+// Ruleset definition, as /api/ruleset serves it (internal/ruleset).
+export interface CodeEntry {
+  code: string; value: string; class?: string; grade?: string; names?: Record<string, string>;
+  /** The technique or techniques a deduction code belongs to, where the rules name them. */
+  technique?: Record<string, string> | null;
+  'by-style'?: Record<string, { names?: Record<string, string>; technique?: Record<string, string> | null; value?: string | null; grade?: string }>;
+}
+export interface CodeTable { kind: string; grades?: string[]; codes: CodeEntry[] }
+export interface DefPanel { id: string; label: string; input: string; range?: Range | null; codes?: string }
+export interface Definition {
+  id: string; version: number; name: string; pairing: boolean;
+  'style-groups'?: Record<string, string[]>;
+  panels: DefPanel[];
+  'head-judge-panel'?: string;
+  'code-tables'?: Record<string, CodeTable>;
+  result: { adjustments: { increment: string; predefined?: string[] } };
+  presentation: { display: { show: string[]; panels: { panel: string; detail: string }[] } };
+}
+
+export interface Confirmation {
+  entry: string; competitor: string; result: string; components: Record<string, string>; problems: Problem[] | null;
+  partner?: Confirmation;
+}

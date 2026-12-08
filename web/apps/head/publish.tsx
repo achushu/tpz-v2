@@ -1,0 +1,81 @@
+// The single publish confirmation (11.5, 11.6): competitor and result large,
+// every problem listed, one confirmation, no second step. A queued publish
+// carries the result the head judge confirmed; the server rejects it as
+// stale if inputs changed it meanwhile (16.7).
+import { useEffect, useState } from 'preact/hooks';
+import { t } from '../../shared/i18n';
+import { sync } from '../../shared/device';
+import { Button } from '../../shared/ui';
+import type { Confirmation } from '../../shared/types';
+
+export interface PublishRequest { entry: string; both?: string }
+
+export function PublishDialog(props: { request: PublishRequest; onClose: () => void }) {
+  const [conf, setConf] = useState<Confirmation | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const s = sync();
+  const req = props.request;
+
+  // Step one: ask the server for the confirmation (result and problems as they stand now).
+  useEffect(() => {
+    void (async () => {
+      const payload: Record<string, unknown> = { entry: req.entry, result: '' };
+      if (req.both) payload.both = { entry: req.both, result: '' };
+      const a = await s.command('publish', req.entry, payload);
+      if (a.code === 'needs-confirmation' && a.details) setConf(a.details as Confirmation);
+      else if (a.accepted) props.onClose();
+      else setError(a.message || a.code || 'rejected');
+    })();
+  }, [req.entry, req.both]);
+
+  const confirm = async () => {
+    if (!conf) return;
+    setBusy(true);
+    const payload: Record<string, unknown> = { entry: conf.entry, result: conf.result, confirm: 'confirmed' };
+    if (conf.partner) payload.both = { entry: conf.partner.entry, result: conf.partner.result };
+    const a = await s.command('publish', conf.entry, payload);
+    setBusy(false);
+    if (a.accepted) { props.onClose(); return; }
+    setError(a.code === 'stale' ? t('head.publish.stale') + ' ' + (a.message || '') : a.message || a.code || 'rejected');
+  };
+
+  return (
+    <div class="modal" data-testid="publish-dialog">
+      <div class="dialog publish">
+        <h2>{t('head.publish.title')}</h2>
+        {conf ? (
+          <div>
+            <One c={conf} />
+            {conf.partner ? <One c={conf.partner} /> : null}
+          </div>
+        ) : !error ? <p class="muted">…</p> : null}
+        {error ? <p class="error" data-testid="publish-error">{error}</p> : null}
+        <div class="actions">
+          <Button onClick={props.onClose} testid="publish-cancel">{t('head.publish.cancel')}</Button>
+          <Button kind="primary" disabled={!conf || busy || !!error} onClick={() => void confirm()} testid="publish-confirm">{t('head.publish.confirm')}</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function One(props: { c: Confirmation }) {
+  const c = props.c;
+  const problems = c.problems || [];
+  return (
+    <div data-testid="publish-one">
+      <div class="big-name" data-testid="publish-competitor">{c.competitor}</div>
+      <div class="big-result" data-testid="publish-result">{c.result}</div>
+      <div class="components">{Object.keys(c.components || {}).sort().map((k) => <span key={k}>{k}: {c.components[k]}</span>)}</div>
+      {problems.length ? (
+        <div>
+          <h3>{t('head.publish.problems')}</h3>
+          <ul class="problems" data-testid="publish-problems">
+            {problems.map((p, i) => <li key={i}>{p.position}{p.seat ? ` (${p.seat})` : ''}: {p.message}</li>)}
+          </ul>
+        </div>
+      ) : null}
+    </div>
+  );
+}

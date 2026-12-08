@@ -1,0 +1,325 @@
+package domain
+
+import (
+	"database/sql"
+	"strings"
+	"testing"
+	"time"
+
+	"tpz/internal/store"
+)
+
+// ringFixture is a ring with ten seats, an IWUF event (entries a, b, c) and
+// a USWU event (entries d, e), each with head judge and timekeeper seats.
+type ringFixture struct {
+	*fixture
+	seats   map[string]Seat
+	iw, us  string
+	entries map[string]string // letter -> entry id
+	head    store.Actor
+	tk      store.Actor
+	n       int
+}
+
+func newRing(t *testing.T) *ringFixture {
+	t.Helper()
+	f, seats, iw, us := seated(t, 10)
+	r := &ringFixture{fixture: f, seats: seats, iw: iw, us: us, entries: map[string]string{}}
+	r.head = seatActor(seats["Head judge"])
+	r.tk = seatActor(seats["Timekeeper"])
+	for i, letter := range []string{"a", "b", "c"} {
+		c := f.competitor("c"+letter, "Competitor "+strings.ToUpper(letter))
+		r.entries[letter] = f.do(&EntryCreate{Key: "iw/" + letter, Event: iw, Competitor: c, Declared: []string{"312A+324B", "", "", ""}})
+		_ = i
+	}
+	for _, letter := range []string{"d", "e"} {
+		c := f.competitor("c"+letter, "Competitor "+strings.ToUpper(letter))
+		r.entries[letter] = f.do(&EntryCreate{Key: "us/" + letter, Event: us, Competitor: c})
+	}
+	return r
+}
+
+// at is a server-time instant n seconds into the run "r1".
+func at(sec float64) Instant {
+	d := time.Duration(sec * float64(time.Second))
+	return Instant{Run: "r1", Mono: d, Wall: time.Date(2026, 11, 7, 9, 0, 0, 0, time.UTC).Add(d)}
+}
+
+func (r *ringFixture) cursor() *Cursor {
+	r.t.Helper()
+	var c *Cursor
+	r.read(func(tx *sql.Tx) error {
+		var err error
+		c, err = GetCursor(tx, r.ring)
+		return err
+	})
+	return c
+}
+
+func (r *ringFixture) letterOf(entryID string) string {
+	for l, id := range r.entries {
+		if id == entryID {
+			return l
+		}
+	}
+	return "?"
+}
+
+// publishDirect stands in for the publish command of task 17 where a test
+// only needs a routine to be published.
+func (r *ringFixture) setState(entry, state string) {
+	r.t.Helper()
+	if _, err := r.s.Transact(ctx, func(tx *store.Tx) error {
+		_, err := tx.Exec("UPDATE routines SET state=? WHERE entry_id=?", state, entry)
+		return err
+	}); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func rejectedWith(t *testing.T, err error, code, text string) {
+	t.Helper()
+	r, ok := IsRejection(err)
+	if !ok {
+		t.Fatalf("not rejected: %v", err)
+	}
+	if r.Code != code || !strings.Contains(r.Message, text) {
+		t.Errorf("rejected with %q %q, want %q containing %q", r.Code, r.Message, code, text)
+	}
+}
+
+func TestCursorNavigation(t *testing.T) {
+	r := newRing(t)
+	// Nothing current yet: next goes to the first entry; a stale expectation is refused.
+	if err := r.as(r.head, "", &RingNext{cursorCommon: cursorCommon{Ring: r.ring, Expect: "x"}}); err == nil {
+		t.Fatal("stale next accepted")
+	}
+	if err := r.as(r.head, "", &RingNext{cursorCommon: cursorCommon{Ring: r.ring}}); err != nil {
+		t.Fatal(err)
+	}
+	c := r.cursor()
+	if r.letterOf(c.EntryID) != "a" {
+		t.Fatalf("cursor at %s", r.letterOf(c.EntryID))
+	}
+	// Moving off an unpublished routine needs confirmation (5.4); a judge may not navigate.
+	err := r.as(r.head, "", &RingNext{cursorCommon: cursorCommon{Ring: r.ring, Expect: c.EntryID}})
+	rejectedWith(t, err, CodeConfirmation, "not published")
+	if err := r.as(seatActor(r.seats["Judge 1"]), "", &RingNext{cursorCommon: cursorCommon{Ring: r.ring, Expect: c.EntryID, Confirm: Confirmed}}); err == nil {
+		t.Error("a judge navigated")
+	}
+	// Pass over a: next goes to b; a stays unpublished in place (13.7).
+	if err := r.as(r.head, "", &RingNext{cursorCommon: cursorCommon{Ring: r.ring, Expect: c.EntryID, Confirm: Confirmed}}); err != nil {
+		t.Fatal(err)
+	}
+	if r.letterOf(r.cursor().EntryID) != "b" {
+		t.Fatalf("cursor at %s", r.letterOf(r.cursor().EntryID))
+	}
+	// Publish b (stand-in) and c; next skips c and crosses into the USWU event
+	// with position changes recorded (5.7).
+	r.setState(r.entries["b"], RoutinePublished)
+	r.setState(r.entries["c"], RoutinePublished)
+	if err := r.as(r.head, "", &RingNext{cursorCommon: cursorCommon{Ring: r.ring, Expect: r.entries["b"]}}); err != nil {
+		t.Fatal(err)
+	}
+	if r.letterOf(r.cursor().EntryID) != "d" {
+		t.Fatalf("cursor at %s", r.letterOf(r.cursor().EntryID))
+	}
+	last := mustList(r.s.Entries(ctx, 0, 0))
+	move := last[len(last)-1]
+	var payload RingNext
+	if err := jsonUnmarshal(move.Payload, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Move == nil || payload.Move.FromEvent != r.iw || payload.Move.ToEvent != r.us || len(payload.Move.PositionChanges) == 0 {
+		t.Errorf("move %+v", payload.Move)
+	}
+	if !strings.Contains(strings.Join(payload.Move.PositionChanges, ";"), "Judge 6: B3 -> standing by") {
+		t.Errorf("position changes %v", payload.Move.PositionChanges)
+	}
+	// Previous goes back to c even though it is published; goto reaches a; next from a skips b and c.
+	if err := r.as(r.head, "", &RingPrevious{cursorCommon{Ring: r.ring, Expect: r.entries["d"], Confirm: Confirmed}}); err != nil {
+		t.Fatal(err)
+	}
+	if r.letterOf(r.cursor().EntryID) != "c" {
+		t.Fatalf("previous went to %s", r.letterOf(r.cursor().EntryID))
+	}
+	if err := r.as(r.head, "", &RingGoto{cursorCommon: cursorCommon{Ring: r.ring, Expect: r.entries["c"]}, Entry: r.entries["a"]}); err != nil {
+		t.Fatal(err)
+	}
+	err = r.as(r.head, "", &RingGoto{cursorCommon: cursorCommon{Ring: r.ring, Expect: r.entries["a"], Confirm: Confirmed}, Entry: r.entries["a"]})
+	rejectedWith(t, err, CodeWrongState, "already current")
+	if err := r.as(r.head, "", &RingNext{cursorCommon: cursorCommon{Ring: r.ring, Expect: r.entries["a"], Confirm: Confirmed}}); err != nil {
+		t.Fatal(err)
+	}
+	if r.letterOf(r.cursor().EntryID) != "d" {
+		t.Fatalf("next from a went to %s", r.letterOf(r.cursor().EntryID))
+	}
+	// Withdrawn entries leave the running order (13.5): withdraw e, then
+	// nothing is left after d; reinstating e brings it back.
+	r.do(&EntryUpdate{ID: r.entries["e"], Status: ptr(StatusWithdrawn)})
+	err = r.as(r.head, "", &RingNext{cursorCommon: cursorCommon{Ring: r.ring, Expect: r.entries["d"], Confirm: Confirmed}})
+	rejectedWith(t, err, CodeWrongState, "no unpublished entries left")
+	r.do(&EntryUpdate{ID: r.entries["e"], Status: ptr(StatusActive)})
+	if err := r.as(r.head, "", &RingNext{cursorCommon: cursorCommon{Ring: r.ring, Expect: r.entries["d"], Confirm: Confirmed}}); err != nil {
+		t.Fatal(err)
+	}
+	err = r.as(r.head, "", &RingPrevious{cursorCommon{Ring: r.ring, Expect: r.entries["e"], Confirm: Confirmed}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Goto an entry outside the ring's order is refused.
+	err = r.as(r.head, "", &RingGoto{cursorCommon: cursorCommon{Ring: r.ring, Expect: r.entries["d"], Confirm: Confirmed}, Entry: "nope"})
+	rejectedWith(t, err, CodeNotFound, "not in this ring")
+	// The routine states were never touched by navigation (5.1, 5.6).
+	r.read(func(tx *sql.Tx) error {
+		for l, id := range r.entries {
+			rt, _ := GetRoutine(tx, id)
+			want := RoutineScoring
+			if l == "b" || l == "c" {
+				want = RoutinePublished
+			}
+			if rt.State != want {
+				t.Errorf("routine %s is %s", l, rt.State)
+			}
+		}
+		return nil
+	})
+}
+
+func TestCursorRefusesAnEventTheRingCannotRun(t *testing.T) {
+	r := newRing(t)
+	r.do(&RingSeats{Ring: r.ring, Judges: 5, Timekeeper: true}) // IWUF needs 3+1+3
+	err := r.as(r.head, "", &RingNext{cursorCommon: cursorCommon{Ring: r.ring}})
+	rejectedWith(t, err, CodeWrongState, `cannot run "IWUF": its layout for iwuf-2024 v1 is not valid`)
+	// The USWU event runs fine with five seats.
+	if err := r.as(r.head, "", &RingGoto{cursorCommon: cursorCommon{Ring: r.ring}, Entry: r.entries["d"]}); err != nil {
+		t.Fatal(err)
+	}
+	r.verify()
+}
+
+func TestTimer(t *testing.T) {
+	r := newRing(t)
+	a := r.entries["a"]
+	// Timing needs a current routine.
+	err := r.as(r.tk, "", &TimerStart{Entry: a, At: at(10)})
+	rejectedWith(t, err, CodeWrongState, "not the ring's current one")
+	if err := r.as(r.head, "", &RingGoto{cursorCommon: cursorCommon{Ring: r.ring}, Entry: a}); err != nil {
+		t.Fatal(err)
+	}
+	// An instant is required (6.6); a judge may not time.
+	err = r.as(r.tk, "", &TimerStart{Entry: a})
+	rejectedWith(t, err, CodeInvalid, "needs its instant")
+	if err := r.as(seatActor(r.seats["Judge 2"]), "", &TimerStart{Entry: a, At: at(10)}); err == nil {
+		t.Error("a judge started the timer")
+	}
+	// Timekeeper starts; the head judge's near-simultaneous start is stale and names who was first (6.3).
+	if err := r.as(r.tk, "", &TimerStart{Entry: a, At: at(10)}); err != nil {
+		t.Fatal(err)
+	}
+	err = r.as(r.head, "", &TimerStart{Entry: a, At: at(10.2)})
+	rejectedWith(t, err, CodeStale, "already started by the seat "+r.seats["Timekeeper"].ID)
+	// Stop before start is invalid; stop by the head judge works; a second stop is stale.
+	err = r.as(r.head, "", &TimerStop{Entry: a, At: at(5)})
+	rejectedWith(t, err, CodeInvalid, "before the start")
+	if err := r.as(r.head, "", &TimerStop{Entry: a, At: at(95.5)}); err != nil {
+		t.Fatal(err)
+	}
+	err = r.as(r.tk, "", &TimerStop{Entry: a, At: at(96)})
+	rejectedWith(t, err, CodeStale, "already stopped by the seat "+r.seats["Head judge"].ID)
+	r.read(func(tx *sql.Tx) error {
+		tm, err := GetTimer(tx, a)
+		if err != nil {
+			return err
+		}
+		d, ok, spans := tm.Duration()
+		if !ok || spans || d != 85500*time.Millisecond || tm.StartedBy.ID != r.seats["Timekeeper"].ID || tm.StoppedBy.ID != r.seats["Head judge"].ID {
+			t.Errorf("timer %+v: %v %v %v", tm, d, ok, spans)
+		}
+		if tm.Start.Wall.Format("15:04:05") != "09:00:10" {
+			t.Errorf("start wall %v", tm.Start.Wall)
+		}
+		return nil
+	})
+	// Reset needs confirmation, then the timer can start again.
+	err = r.as(r.head, "", &TimerReset{Entry: a})
+	rejectedWith(t, err, CodeConfirmation, "discards the routine's timing")
+	if err := r.as(r.head, "", &TimerReset{Entry: a, Confirm: Confirmed}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.as(r.head, "", &TimerStart{Entry: a, At: at(120)}); err != nil {
+		t.Fatal(err)
+	}
+	// The display carries the running time only when the organizer has
+	// configured it to (6.1); by default it does not.
+	displayTimer := func() *Timer {
+		var tm *Timer
+		r.read(func(tx *sql.Tx) error {
+			v, err := r.m.BuildDisplayView(tx, r.ring)
+			if err != nil {
+				return err
+			}
+			if len(v.Current) != 1 {
+				t.Fatalf("display current %+v", v.Current)
+			}
+			tm = v.Current[0].Timer
+			return nil
+		})
+		return tm
+	}
+	if tm := displayTimer(); tm != nil {
+		t.Errorf("display shows the timer by default: %+v", tm)
+	}
+	r.do(&CompetitionUpdate{Settings: Settings{SettingDisplayShowTimer: true}})
+	if tm := displayTimer(); tm == nil || tm.Start == nil {
+		t.Errorf("display timer when configured: %+v", tm)
+	}
+	// Timing across a server restart falls back to the wall clock and says so.
+	stop := Instant{Run: "r2", Mono: 3 * time.Second, Wall: at(120).Wall.Add(80 * time.Second)}
+	if err := r.as(r.tk, "", &TimerStop{Entry: a, At: stop}); err != nil {
+		t.Fatal(err)
+	}
+	r.read(func(tx *sql.Tx) error {
+		tm, _ := GetTimer(tx, a)
+		d, ok, spans := tm.Duration()
+		if !ok || !spans || d != 80*time.Second {
+			t.Errorf("cross-run duration %v %v %v", d, ok, spans)
+		}
+		return nil
+	})
+	// A published routine takes no timer commands (5.2).
+	r.setState(a, RoutinePublished)
+	err = r.as(r.head, "", &TimerReset{Entry: a, Confirm: Confirmed})
+	rejectedWith(t, err, CodeWrongState, "published")
+}
+
+func TestMovingAwayKeepsTiming(t *testing.T) {
+	r := newRing(t)
+	a, b := r.entries["a"], r.entries["b"]
+	if err := r.as(r.head, "", &RingGoto{cursorCommon: cursorCommon{Ring: r.ring}, Entry: a}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.as(r.tk, "", &TimerStart{Entry: a, At: at(1)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.as(r.tk, "", &TimerStop{Entry: a, At: at(61)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.as(r.head, "", &RingGoto{cursorCommon: cursorCommon{Ring: r.ring, Expect: a, Confirm: Confirmed}, Entry: b}); err != nil {
+		t.Fatal(err)
+	}
+	// b has no timer; a's timing is there when it becomes current again (5.5).
+	if err := r.as(r.head, "", &RingGoto{cursorCommon: cursorCommon{Ring: r.ring, Expect: b, Confirm: Confirmed}, Entry: a}); err != nil {
+		t.Fatal(err)
+	}
+	r.read(func(tx *sql.Tx) error {
+		tm, _ := GetTimer(tx, a)
+		if d, ok, _ := tm.Duration(); !ok || d != time.Minute {
+			t.Errorf("timing lost: %v %v", d, ok)
+		}
+		if tb, _ := GetTimer(tx, b); tb != nil {
+			t.Errorf("b has a timer %+v", tb)
+		}
+		return nil
+	})
+}

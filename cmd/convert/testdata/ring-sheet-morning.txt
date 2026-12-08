@@ -1,0 +1,147 @@
+Ring 1 AM
+Group A Adv CQ Nandu M
+	Neil Rowe
+    * 312A,353B,323B+1;324B+6,323A;;
+Adult I Adv Taiji BH Nandu M
+	Trevor Liang
+	* 312B+8,312A+324B+5;312A+3,323A+3;143B;
+Group A Adv CQ Comp M
+	Elliot Park
+	Elias Kato
+	Damian Byrne
+	Wesley Jang
+Group A Adv CQ Comp F
+	Josie Byrne
+Group A Adv NQ Comp M
+	Dylan Clarke
+Group B Adv CQ Comp M
+	Calvin Tan
+	Elliot Kato
+	Elliot Foster
+	Rory Kemp
+	Zane Lo
+	Elias Dalton
+Group B Adv CQ Comp F
+	Daphne Jang
+	Freya Jiang
+	Zelda Cui
+Group B Int CQ Comp M
+	Anton Vega
+	Enzo Yi
+	Wesley Ito
+Group B Int CQ Comp F
+	Clara Diep
+Group B Adv NQ Comp M
+	Vincent Tam
+Group C Adv CQ Comp M
+	Keith Gibson
+	Alan Phan
+Group C Adv CQ Comp F
+	Una Webb
+Group C Int CQ Comp M
+	Caleb Dang
+	Lance Gibson
+	Pascal Faulkner
+Group C Int CQ Comp F
+	Rosalie Wan
+Group C Beg CQ Comp M
+	Neil Cortez
+Group A Adv DS Comp M
+	Elliot Park
+	Elias Kato
+	Damian Byrne
+	Wesley Jang
+Group A Adv DS Comp F
+	Josie Byrne
+Group B Adv DS Comp M
+	Elliot Kato
+	Rory Kemp
+	Elias Dalton
+Group B Int DS Comp M
+	Warren Hua
+	Enzo Yi
+Group B Int DS Comp F
+	Yara Zou
+Group C Adv DS Comp M
+	Keith Gibson
+	Alan Phan
+Group C Adv DS Comp F
+	Una Webb
+Group C Int DS Comp M
+	Caleb Dang
+	Levi Sim
+	Yusuf Tianyu Webb
+	Pascal Faulkner
+Group B Adv JS Comp M
+	Calvin Tan
+	Elliot Foster
+Group B Adv JS Comp F
+	Daphne Jang
+	Freya Jiang
+	Zelda Cui
+Group B Int JS Comp M
+	Anton Vega
+	Wesley Ito
+Group B Int JS Comp F
+	Clara Diep
+Group C Int JS Comp F
+	Joanna Nakamura
+	Rosalie Wan
+Group C Beg JS Comp M
+	Neil Cortez
+Group A Adv ND Comp M
+	Dylan Clarke
+	Silas Brandt
+Group B Adv ND Comp M
+	Vincent Tam
+Group A Adv GS Comp M
+	Elliot Park
+	Elias Kato
+	Damian Byrne
+	Wesley Jang
+Group A Adv GS Comp F
+	Josie Byrne
+Group B Adv GS Comp M
+	Elliot Kato
+	Rory Kemp
+	Zane Lo
+	Elias Dalton
+Group B Adv GS Comp F
+	Daphne Jang
+Group B Int GS Comp M
+	Warren Hua
+	Enzo Yi
+Group B Int GS Comp F
+	Yara Zou
+Group C Adv GS Comp M
+	Keith Gibson
+	Alan Phan
+Group C Adv GS Comp F
+	Una Webb
+Group C Int GS Comp M
+	Caleb Dang
+	Levi Sim
+	Yusuf Tianyu Webb
+	Lance Gibson
+	Pascal Faulkner
+Group C Beg GS Comp M
+	Neil Cortez
+Group B Adv QS Comp M
+	Calvin Tan
+	Elliot Foster
+Group B Adv QS Comp F
+	Freya Jiang
+	Zelda Cui
+Group B Int QS Comp M
+	Anton Vega
+	Wesley Ito
+Group C Adv QS Comp M
+	Keith Gibson
+Group C Int QS Comp F
+	Joanna Nakamura
+	Rosalie Wan
+Group A Adv NG Comp M
+	Dylan Clarke
+	Silas Brandt
+Group B Adv NG Comp M
+	Vincent Tam

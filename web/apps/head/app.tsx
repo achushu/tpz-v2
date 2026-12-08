@@ -1,0 +1,185 @@
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { language, t } from '../../shared/i18n';
+import { connectionInfo, forgetSeat, state, sync } from '../../shared/device';
+import { useStore } from '../../shared/store';
+import { Join } from '../../shared/join';
+import { LeaveButton } from '../../shared/leave';
+import { Button, Confirm, ConnectionBadge, Identify, NoticeArea } from '../../shared/ui';
+import type { Order, RingView, ViewSeat } from '../../shared/types';
+import { RoutineCard } from './routine';
+import { PublishDialog, type PublishRequest } from './publish';
+
+export function HeadApp() {
+  const s = useStore(state);
+  useStore(language);
+  const me = s.me;
+  const seat = me && me.seat;
+  useEffect(() => {
+    if (seat && seat.kind !== 'head') location.replace('/');
+  }, [seat && seat.kind]);
+  const dismiss = (id: string) => sync().dismiss(id);
+
+  if (s.connection === 'replaced' || (me && me.replaced && !seat)) {
+    return (
+      <div class="blocking" data-testid="replaced">
+        <h1>{t('shell.replaced')}</h1>
+        <p>{t('shell.replaced.text')}</p>
+        <Button kind="primary" onClick={() => { forgetSeat(); location.replace('/head'); }}>{t('shell.rejoin')}</Button>
+      </div>
+    );
+  }
+  if (!seat) {
+    return (
+      <div class="shell">
+        <Join info={s.join} ring={s.leftRing} />
+        <NoticeArea notices={s.notices} dismiss={dismiss} />
+      </div>
+    );
+  }
+  const ring = s.ring;
+  return (
+    <div class="shell head" data-testid="head" data-seat={seat.id}>
+      <header>
+        <div><span class="k">{t('shell.ring')}</span><span class="v" data-testid="hdr-ring">{me!.ring_name || seat.ring}</span></div>
+        <div><span class="k">{t('shell.seat')}</span><span class="v">{t('head.title')}</span></div>
+        <div><span class="k">{t('shell.event')}</span><span class="v" data-testid="hdr-event">{ring && ring.current && ring.current[0] ? ring.current[0].event.name : '—'}</span></div>
+        {/* The header names the competitors and says nothing of a routine's state (11.13). */}
+        <div class="competitor"><span class="k">{t('shell.competitor')}</span><span class="v">
+          {ring && ring.current && ring.current.length ? ring.current.map((r, i) => (
+            <span key={r.entry}>
+              {i ? ' · ' : ''}<span data-testid="hdr-competitor">{r.competitor.name}</span>
+            </span>
+          )) : <span data-testid="hdr-competitor">—</span>}
+        </span></div>
+        <span class="spacer" />
+        <ConnectionBadge connection={s.connection} unsent={s.unsent} info={connectionInfo} />
+        <LeaveButton seat={t('head.title')} />
+      </header>
+      <main>{ring ? <HeadBody ring={ring} /> : <p class="muted">{t('join.opening')}</p>}</main>
+      <NoticeArea notices={s.notices} dismiss={dismiss} answerReady={() => sync().sendNotice('ready')} />
+      <Identify label={me!.label || ''} notices={s.notices} dismiss={dismiss} />
+    </div>
+  );
+}
+
+function HeadBody(props: { ring: RingView }) {
+  const r = props.ring;
+  const s = sync();
+  const current = r.current || [];
+  const [confirmMove, setConfirmMove] = useState<{ kind: string; entry?: string; message: string } | null>(null);
+  const [publish, setPublish] = useState<PublishRequest | null>(null);
+  const [error, setError] = useState('');
+
+  // The run of show follows the cursor: when the current competitor changes and its row is scrolled
+  // out of the list's view, the list jumps to it. A row already in view is left where it is.
+  const orderBox = useRef<HTMLDivElement>(null);
+  const currentRows = (r.running_order || []).filter((o) => o.current).map((o) => o.entry).join(' ');
+  useEffect(() => {
+    const box = orderBox.current;
+    if (!box) return;
+    const rows = Array.from(box.querySelectorAll('.row.current'));
+    const row = rows.find((x) => x.getAttribute('data-testid') === 'order-' + r.cursor.entry) || rows[0];
+    if (!row) return;
+    const view = box.getBoundingClientRect();
+    const at = row.getBoundingClientRect();
+    if (at.top >= view.top && at.bottom <= view.bottom) return;
+    box.scrollTop += (at.top + at.bottom) / 2 - (view.top + view.bottom) / 2;
+  }, [currentRows, r.cursor.entry]);
+
+  // Panel position changes at an event boundary are a notice, never a block (5.7).
+  const lastSeats = useRef<{ event: string; seats: ViewSeat[] } | null>(null);
+  useEffect(() => {
+    const event = current[0] ? current[0].event.id : '';
+    const prev = lastSeats.current;
+    if (prev && prev.event !== event && event && r.seats) {
+      const changed = r.seats.filter((x) => { const p = prev.seats.find((y) => y.id === x.id); return p && p.position !== x.position; });
+      if (changed.length) {
+        s.notice({ id: 'positions-' + event, source: 'system', severity: 'info', lifetime: 'until-read',
+          text: t('head.position-changes', { seats: changed.map((x) => `${seatName(x)} → ${x.position || t('shell.standby')}`).join(', ') }) });
+      }
+    }
+    if (r.seats) lastSeats.current = { event, seats: r.seats };
+  }, [current[0] ? current[0].event.id : '']);
+
+  const move = async (kind: string, entry?: string, confirm = false) => {
+    setError('');
+    const payload: Record<string, unknown> = { ring: r.ring.id, expect: r.cursor.entry || '' };
+    if (entry) payload.entry = entry;
+    if (confirm) payload.confirm = 'confirmed';
+    const a = await s.command(kind, r.ring.id, payload);
+    if (a.accepted) return;
+    if (a.code === 'needs-confirmation') { setConfirmMove({ kind, entry, message: t('head.confirm.leave') }); return; }
+    setError(a.message || a.code || 'rejected');
+  };
+
+  // Pairing is offered on the rows the server marks as valid partners of the current entry (23.1).
+  const pairWith = async (partner: string) => {
+    setError('');
+    const a = await s.command('pair.form', r.ring.id, { ring: r.ring.id, partner, expect: r.cursor.entry || '' });
+    if (!a.accepted) setError(a.message || a.code || 'rejected');
+  };
+
+  // Rows are numbered down the whole list, not per event: the number is the routine's place in the
+  // ring's running order.
+  const eventNames: Record<string, string> = {};
+  for (const e of r.order_events || []) eventNames[e.id] = e.name;
+  const byEvent: { event: string; name: string; rows: { n: number; o: Order }[] }[] = [];
+  let place = 0;
+  for (const o of r.running_order || []) {
+    let g = byEvent[byEvent.length - 1];
+    if (!g || g.event !== o.event) { g = { event: o.event, name: eventNames[o.event] || o.event, rows: [] }; byEvent.push(g); }
+    place += 1;
+    g.rows.push({ n: place, o });
+  }
+
+  return (
+    <div class="head-layout">
+      <aside class="card">
+        <h3>{t('head.order')}</h3>
+        <div class="nav">
+          <Button onClick={() => void move('ring.previous')} testid="previous">{t('head.previous')}</Button>
+          <Button kind="primary" disabled={!r.has_next} onClick={() => void move('ring.next')} testid="next">{t('head.next')}</Button>
+        </div>
+        {r.next_event ? <small data-testid="next-event">{t('head.next-event', { event: r.next_event.name })}</small> : !r.has_next ? <small data-testid="no-next">{t('head.no-next')}</small> : null}
+        <div class="order" data-testid="order" ref={orderBox}>
+          {byEvent.map((g) => (
+            <div key={g.event}>
+              <div class="event-head" data-testid="order-event">{g.name}</div>
+              {g.rows.map(({ n, o }) => (
+                <div class={`row ${o.current ? 'current' : ''} ${o.state === 'published' ? 'published' : ''}`} key={o.entry} data-testid={'order-' + o.entry} data-state={o.state}
+                  onClick={() => { if (!o.current) void move('ring.goto', o.entry); }}>
+                  <span class="n" data-testid="order-n">{n}</span>
+                  <span>{o.competitor}</span>
+                  <span class="spacer" />
+                  {o.pairable ? (
+                    <button type="button" class="btn pair" title={t('head.pair.with', { name: o.competitor })} data-testid={'order-pair-' + o.entry}
+                      onClick={(e) => { e.stopPropagation(); void pairWith(o.entry); }}>{t('head.pair.form')}</button>
+                  ) : null}
+                  <small>{o.state === 'published' ? '✓' : ''}</small>
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      </aside>
+      <section class="routines-col">
+        {error ? <p class="error" data-testid="head-error">{error}</p> : null}
+        {!current.length ? <p class="muted" data-testid="not-current">{t('head.not-current')}</p> : null}
+        {current.map((routine) => (
+          <RoutineCard key={routine.entry} ring={r} routine={routine} onPublish={(req) => setPublish(req)} />
+        ))}
+      </section>
+      {confirmMove ? (
+        <Confirm text={confirmMove.message} yes={t('head.confirm.move')} onYes={() => { const c = confirmMove; setConfirmMove(null); void move(c.kind, c.entry, true); }} onNo={() => setConfirmMove(null)} testid="move-confirm" />
+      ) : null}
+      {publish ? <PublishDialog request={publish} onClose={() => setPublish(null)} /> : null}
+    </div>
+  );
+}
+
+export function seatName(x: { kind: string; number?: number }): string {
+  if (x.kind === 'timekeeper') return 'Timekeeper';
+  if (x.kind === 'head') return 'Head judge';
+  return 'Judge ' + (x.number || '');
+}
+

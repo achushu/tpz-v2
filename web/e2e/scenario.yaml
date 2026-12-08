@@ -1,0 +1,44 @@
+# The first end-to-end scenario's competition (task 35): one ring with an
+# IWUF event (ten judges: A, B and C panels) followed by a USWU event with a
+# pair. Loaded through the import pipeline (task 11) by `tpz import`.
+format: tpz-competition
+version: 1
+source: "task 35 scenario"
+competition: { name: "Scenario Cup", theme: red }
+labels:
+  experience: [Beginner, Advanced]
+rings:
+  - { key: ring-1, name: "Ring 1" }
+competitors:
+  - { key: c1, name: "Wei Zhang", bib: 101, team: Northgate, experience: Advanced }
+  - { key: c2, name: "Li Na", bib: 102, team: Northgate, experience: Advanced }
+  - { key: c3, name: "Kim Lee", bib: 201, experience: Beginner }
+  - { key: c4, name: "Sam Park", bib: 202, experience: Beginner }
+  - { key: c5, name: "Ana Souza", bib: 203, experience: Beginner }
+events:
+  - key: adv-cq
+    name: "Advanced Changquan"
+    ring: ring-1
+    ruleset: { id: iwuf-2024, version: 1 }
+    style: changquan
+    labels: { experience: Advanced }
+  - key: beg-cq
+    name: "Beginner Changquan"
+    ring: ring-1
+    ruleset: { id: uswu-ten-point, version: 1 }
+    labels: { experience: Beginner }
+    pairing: true
+entries:
+  - key: adv-cq/c1
+    event: adv-cq
+    competitor: c1
+    declared:
+      sections: ["312A+324B 323B+1", "323A+3", "143B", ""]
+  - key: adv-cq/c2
+    event: adv-cq
+    competitor: c2
+    declared:
+      sections: ["323B+1", "312A", "", "143B"]
+  - { key: beg-cq/c3, event: beg-cq, competitor: c3 }
+  - { key: beg-cq/c4, event: beg-cq, competitor: c4 }
+  - { key: beg-cq/c5, event: beg-cq, competitor: c5 }

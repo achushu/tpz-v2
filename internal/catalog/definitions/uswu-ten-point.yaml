@@ -1,0 +1,105 @@
+# USWU ten-point scoring (design.md §4.4). Values follow decisions D1, D7, D8,
+# D9 and D23 in requirements.md and the USWU rulebook (2002) with its 2004
+# addendum in ref/.
+format: 1
+id: uswu-ten-point
+version: 1
+name: USWU Ten-Point
+authority: USWU
+edition: "2002 rulebook, 2004 addendum"
+pairing: true   # the head judge may pair routines (23.13, 23.14)
+
+panels:
+  - id: score
+    label: Score
+    input: score
+    range: { min: "0.00", max: "10.00", increment: "0.01" }
+    minimum-positions: 4      # D23
+    default-size: 5
+    sizes: ["4+"]
+    aggregation:
+      - kind: trimmed-mean
+        drop:
+          - { sizes: ["1-4"], count: 0 }    # D1: four or fewer scores, plain mean
+          - { sizes: ["5+"], count: 1 }     # D1: five or more, drop the highest and lowest
+        rounding: { places: 3, mode: half-up }   # D8
+
+head-judge-panel: score   # D9: the head judge may add their own score, labelled "Head"
+
+result:
+  formula: "score - adjustments"
+  rounding: { places: 2, mode: half-up }   # D8
+  adjustments:
+    increment: "0.01"   # USWU head judge deductions are free-form (11.3, 11.4)
+
+tie-breaks:   # D7
+  - { value: result, direction: higher }
+  - { value: spread, panel: score, direction: lower }
+
+presentation:
+  hints:   # 7.7: by experience label; a host using other labels adds them here
+    - { category: experience, labels: [Beginner], range: { min: "6.0", max: "7.0" } }
+    - { category: experience, labels: [Intermediate], range: { min: "7.0", max: "8.0" } }
+    - { category: experience, labels: [Advanced], range: { min: "8.0", max: "10.0" } }
+  after-publish:
+    judges-see: [own-input, panel-component]
+  display:
+    show: [final, adjustments, rank]
+    panels:
+      - { panel: score, detail: inputs }
+
+examples:
+  - name: "D1: four scores take a plain mean"
+    inputs:
+      score: { "1": "8.5", "2": "8.7", "3": "8.6", "4": "9.0" }
+    expect:
+      result: "8.70"
+      components: { score: "8.700" }
+  - name: "D1: five scores drop the highest and lowest"
+    inputs:
+      score: { "1": "8.5", "2": "8.7", "3": "8.6", "4": "9.0", "5": "8.2" }
+    expect:
+      result: "8.60"
+      components: { score: "8.600" }
+  - name: "D1: six scores still drop one of each"
+    inputs:
+      score: { "1": "8.5", "2": "8.7", "3": "8.6", "4": "9.0", "5": "8.2", "6": "8.8" }
+    expect:
+      # drop 9.0 and 8.2; mean of 8.5 8.7 8.6 8.8 = 34.6 / 4 = 8.650
+      result: "8.65"
+      components: { score: "8.650" }
+  - name: "D9: four judges and the head judge's own score make five, so trimming starts"
+    inputs:
+      score: { "1": "8.5", "2": "8.7", "3": "8.6", "4": "9.0", head: "8.2" }
+    expect:
+      result: "8.60"
+      components: { score: "8.600" }
+  - name: "D8: the mean is rounded to three places half-up, the result to two"
+    inputs:
+      # 8.5 + 8.7 + 8.6 + 8.85 = 34.65 / 4 = 8.6625 → 8.663 → 8.66
+      score: { "1": "8.5", "2": "8.7", "3": "8.6", "4": "8.85" }
+    expect:
+      result: "8.66"
+      components: { score: "8.663" }
+  - name: "D8: a result landing on a half rounds up"
+    inputs:
+      # 8.51 + 8.52 + 8.52 + 8.55 = 34.10 / 4 = 8.525 → 8.525 → 8.53
+      score: { "1": "8.51", "2": "8.52", "3": "8.52", "4": "8.55" }
+    expect:
+      result: "8.53"
+      components: { score: "8.525" }
+  - name: "Head judge deductions come off the rounded mean"
+    inputs:
+      score: { "1": "8.5", "2": "8.7", "3": "8.6", "4": "9.0", "5": "8.2" }
+    adjustments:
+      - { value: "0.1", reason: "Out of bounds" }
+      - { value: "0.1", reason: "Over time" }
+    expect:
+      result: "8.40"
+      components: { score: "8.600" }
+  - name: "Both ends of the range are valid, and a zero result is a result (7.1, 10.8)"
+    inputs:
+      score: { "1": "0.00", "2": "0.00", "3": "0.00", "4": "10.00", "5": "0.00" }
+    expect:
+      result: "0.00"
+      components: { score: "0.000" }

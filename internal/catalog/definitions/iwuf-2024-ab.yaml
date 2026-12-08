@@ -1,0 +1,1092 @@
+# IWUF 2024 without difficulty (design.md §4.4). Panels A (quality of movements, 7.0) and B (overall performance, 3.00); no degree of difficulty.
+# Generated from one source for both IWUF definitions so that their tables
+# cannot drift; a test checks they are identical. Values follow decisions
+# D1–D9, D13 and D23 in requirements.md and the 2024 rules in ref/.
+format: 1
+id: iwuf-2024-ab
+version: 1
+name: IWUF 2024 without difficulty
+authority: IWUF
+edition: "2024"
+pairing: false   # 23.13
+
+style-groups:
+  changquan: [changquan, daoshu, jianshu, gunshu, qiangshu]
+  nanquan: [nanquan, nandao, nangun]
+  taiji: [taijiquan, taijijian, taijishan]
+
+panels:
+  - id: A
+    label: Quality of movements
+    input: timed-marks
+    codes: a-deductions
+    head-judge-codes: [choreography]   # 11.3: the head judge's choreography codes come off the A score
+    minimum-positions: 3      # D23: exactly three A judges
+    default-size: 3
+    sizes: [3]
+    aggregation:
+      - kind: timed-agreement   # D2: two of three within 3 s
+        window: 3s
+        minimum:
+          - { sizes: [3], judges: 2 }
+        base: "7.0"
+  - id: B
+    label: Overall performance
+    input: score
+    range: { min: "0.00", max: "3.00", increment: "0.01" }
+    minimum-positions: 1      # D23
+    default-size: 5           # D13
+    sizes: ["1+"]
+    aggregation:
+      - kind: trimmed-mean      # D1
+        drop:
+          - { sizes: ["1-4"], count: 0 }
+          - { sizes: ["5+"], count: 1 }
+        rounding: { places: 3, mode: half-up }   # D8; the rules show B to three places
+
+head-judge-panel: B   # D9
+
+code-tables:
+  a-deductions:
+    # Tables 10-1-1 to 10-1-3 (technique errors, worded per style family) and
+    # 10-1-6 (other errors) of the 2024 rules. The general wording covers every
+    # family; by-style gives the family's own wording where it differs.
+    # technique is the tables' Technique Name column: the hint shown for a code.
+    kind: deduction
+    codes:
+      - code: "01"
+        value: "0.1"
+        names: { en: "Face of fist uneven; The thumb is not pressing on the second segment of both the index and middle fingers", zh: "拳面不平；拇指未压在食指和中指第二指节上" }
+        technique: { en: "Fist", zh: "拳" }
+        by-style:
+          changquan: { names: { en: "Face of fist uneven; The thumb is not pressing on the second segment of both the index and middle fingers", zh: "拳面不平；拇指未压在食指和中指第二指节上" }, technique: { en: "Fist", zh: "拳" } }
+          nanquan: { names: { en: "Face of fist uneven; The thumb is not pressing on the second segment of both the index and middle fingers", zh: "拳面不平；拇指未压在食指和中指第二指节上" }, technique: { en: "Fist", zh: "拳" } }
+          taiji: { names: { en: "Face of fist uneven; The thumb is not pressing on the second segment of both the index and middle fingers", zh: "拳面不平；拇指未压在食指和中指第二指节上" }, technique: { en: "Fist", zh: "拳" } }
+      - code: "02"
+        value: "0.1"
+        names: { en: "Four fingers not straight and held together; Thumb is not bent and held in tightly; Five fingers not separated with the first and second segment of each finger not hooked and flexed; Center of the palm not pushed out", zh: "四指未伸直并拢；拇指未弯曲紧扣于虎口处；五指未弯曲分开后张；掌心未凸出" }
+        technique: { en: "Palm; Tiger’s Claw", zh: "掌；虎爪" }
+        by-style:
+          changquan: { names: { en: "Four fingers not straight and held together; Thumb is not bent and held in tightly", zh: "四指未伸直并拢；拇指未弯曲紧扣于虎口处" }, technique: { en: "Palm", zh: "掌" } }
+          nanquan: { names: { en: "Five fingers not separated with the first and second segment of each finger not hooked and flexed; Center of the palm not pushed out", zh: "五指未弯曲分开后张；掌心未凸出" }, technique: { en: "Tiger’s Claw", zh: "虎爪" } }
+          taiji: { names: { en: "Four fingers not separated (excluding special techniques); The fingers are straightened; “Tigers mouth” (Abductor Pollicis Transversus) not rounded (excluding special techniques); The center of the palm not drawn in and rounded (excluding special techniques)", zh: "手指并拢；手指伸翘；虎口未成弧形；掌心外凸" }, technique: { en: "Palm", zh: "掌" } }
+      - code: "03"
+        value: "0.1"
+        names: { en: "The five fingers are not pinched together; Wrist not hooked completely; Five Fingers not pinched together; Wrist flexed (bent) when striking", zh: "五指未捏拢；腕未屈；五指未捏拢；屈腕" }
+        technique: { en: "Hook; Crane’s Beak", zh: "勾手；鹤嘴（顶）手" }
+        by-style:
+          changquan: { names: { en: "The five fingers are not pinched together; Wrist not hooked completely", zh: "五指未捏拢；腕未屈" }, technique: { en: "Hook", zh: "勾手" } }
+          nanquan: { names: { en: "Five Fingers not pinched together; Wrist flexed (bent) when striking", zh: "五指未捏拢；屈腕" }, technique: { en: "Crane’s Beak", zh: "鹤嘴（顶）手" } }
+      - code: "04"
+        value: "0.1"
+        names: { en: "Index finger and middle finger not kept straight and together; Thumb not pressing on the ring finger and little finger; Index finger not Straight; The other 4 fingers not tightly bent/hooked", zh: "食指与中指未伸直并拢；拇指未压在无名指与小指上；食指未伸直；其余四指未弯曲扣紧" }
+        technique: { en: "Sword Fingers; Single Finger Palm", zh: "剑指；单指掌（手）" }
+        by-style:
+          changquan: { names: { en: "Index finger and middle finger not kept straight and together; Thumb not pressing on the ring finger and little finger", zh: "食指与中指未伸直并拢；拇指未压在无名指与小指上" }, technique: { en: "Sword Fingers", zh: "剑指" } }
+          nanquan: { names: { en: "Index finger not Straight; The other 4 fingers not tightly bent/hooked", zh: "食指未伸直；其余四指未弯曲扣紧" }, technique: { en: "Single Finger Palm", zh: "单指掌（手）" } }
+          taiji: { names: { en: "Index finger and middle finger not kept straight and together; Thumb not pressing on the ring finger and little finger", zh: "食指与中指未伸直并拢；拇指未压在无名指与小指上" }, technique: { en: "Sword Fingers", zh: "剑指" } }
+      - code: "05"
+        value: "0.1"
+        names: { en: "Elbow lifted; Arm straightened; Armpit closed", zh: "抬肘；直臂；夹腋" }
+        technique: { en: "Hand Techniques", zh: "手法" }
+        by-style:
+          taiji: { names: { en: "Elbow lifted; Arm straightened; Armpit closed", zh: "抬肘；直臂；夹腋" }, technique: { en: "Hand Techniques", zh: "手法" } }
+      - code: "06"
+        value: "0.1"
+        names: { en: "Head and body not aligned; Shoulders hunched, rounded lower back, buttocks sticking out; Shoulders shrugged; Waist twisted", zh: "头、身不正；驼背弓腰突臀；耸肩；扭腰摆臀" }
+        technique: { en: "Body Posture", zh: "身型" }
+        by-style:
+          taiji: { names: { en: "Head and body not aligned; Shoulders hunched, rounded lower back, buttocks sticking out; Shoulders shrugged; Waist twisted", zh: "头、身不正；驼背弓腰突臀；耸肩；扭腰摆臀" }, technique: { en: "Body Posture", zh: "身型" } }
+      - code: "10"
+        value: "0.1"
+        names: { en: "Supporting Leg Bent; Raised Leg Bent", zh: "支撑腿弯曲；上举腿弯曲" }
+        technique: { en: "Grasp the foot and bring it to head level with the leg held vertically while remaining standing; Side kick up to catch the foot at head level with the leg held vertically while remaining standing", zh: "搬脚朝天直立；侧踢抱脚直立" }
+        by-style:
+          changquan: { names: { en: "Supporting Leg Bent; Raised Leg Bent", zh: "支撑腿弯曲；上举腿弯曲" }, technique: { en: "Grasp the foot and bring it to head level with the leg held vertically while remaining standing; Side kick up to catch the foot at head level with the leg held vertically while remaining standing", zh: "搬脚朝天直立；侧踢抱脚直立" } }
+      - code: "12"
+        value: "0.1"
+        names: { en: "The raised leg is held below horizontal level", zh: "前举腿低于水平" }
+        technique: { en: "Backward Leaning Balance", zh: "仰身平衡" }
+        by-style:
+          changquan: { names: { en: "The raised leg is held below horizontal level", zh: "前举腿低于水平" }, technique: { en: "Backward Leaning Balance", zh: "仰身平衡" } }
+      - code: "13"
+        value: "0.1"
+        names: { en: "Supporting leg bent; The torso is below horizontal level", zh: "支撑腿弯曲；躯干低于水平" }
+        technique: { en: "Forward Leaning Balance with Arms Outspread", zh: "十字平衡" }
+        by-style:
+          changquan: { names: { en: "Supporting leg bent; The torso is below horizontal level", zh: "支撑腿弯曲；躯干低于水平" }, technique: { en: "Forward Leaning Balance with Arms Outspread", zh: "十字平衡" } }
+      - code: "14"
+        value: "0.1"
+        names: { en: "Thigh of supporting leg is not at horizontal level", zh: "支撑腿大腿未达水平" }
+        technique: { en: "Rear Cross-Legged Balance; Front Cross-Legged Balance", zh: "扣腿平衡；盘腿平衡" }
+        by-style:
+          changquan: { names: { en: "Thigh of supporting leg is not at horizontal level", zh: "支撑腿大腿未达水平" }, technique: { en: "Rear Cross-Legged Balance; Front Cross-Legged Balance", zh: "扣腿平衡；盘腿平衡" } }
+      - code: "15"
+        value: "0.1"
+        names: { en: "Supporting leg bent; Raised leg bent", zh: "支撑腿弯曲；后举腿弯曲" }
+        technique: { en: "Sideways Leaning Balance; Exploring the Ocean Balance", zh: "侧身平衡；探海平衡" }
+        by-style:
+          changquan: { names: { en: "Supporting leg bent; Raised leg bent", zh: "支撑腿弯曲；后举腿弯曲" }, technique: { en: "Sideways Leaning Balance; Exploring the Ocean Balance", zh: "侧身平衡；探海平衡" } }
+      - code: "16"
+        value: "0.1"
+        names: { en: "Torso held 45° or more above horizontal level; Waist not twisted toward the rear in the direction of the supporting leg; Instep of the raised bent leg not extended flat", zh: "躯干高于水平45°或超过45°；未向支撑腿侧拧腰后视；屈收腿脚背未绷平" }
+        technique: { en: "Gazing at the Moon Balance", zh: "望月平衡" }
+        by-style:
+          changquan: { names: { en: "Torso held 45° or more above horizontal level; Waist not twisted toward the rear in the direction of the supporting leg; Instep of the raised bent leg not extended flat", zh: "躯干高于水平45°或超过45°；未向支撑腿侧拧腰后视；屈收腿脚背未绷平" }, technique: { en: "Gazing at the Moon Balance", zh: "望月平衡" } }
+      - code: "17"
+        value: "0.1"
+        names: { en: "The heel of the supporting leg is raised; Kicking leg bent at knee; The foot of the kicking leg is not turned outwards", zh: "支撑腿脚跟离地；前腿膝部弯曲；脚尖未外展" }
+        technique: { en: "Forward Sole Kick with Low Step Balance", zh: "低势前蹬踩脚平衡" }
+        by-style:
+          taiji: { names: { en: "The heel of the supporting leg is raised; Kicking leg bent at knee; The foot of the kicking leg is not turned outwards", zh: "支撑腿脚跟离地；前腿膝部弯曲；脚尖未外展" }, technique: { en: "Forward Sole Kick with Low Step Balance", zh: "低势前蹬踩脚平衡" } }
+      - code: "18"
+        value: "0.1"
+        names: { en: "Forward stretched leg bends and/or drops below horizontal level at any point during the transition from standing to squatting", zh: "屈蹲过程中前举腿弯曲或低于水平" }
+        technique: { en: "Low Balance with Leg Stretched Forward", zh: "前举腿低势平衡" }
+        by-style:
+          taiji: { names: { en: "Forward stretched leg bends and/or drops below horizontal level at any point during the transition from standing to squatting", zh: "屈蹲过程中前举腿弯曲或低于水平" }, technique: { en: "Low Balance with Leg Stretched Forward", zh: "前举腿低势平衡" } }
+      - code: "19"
+        value: "0.1"
+        names: { en: "The foot of the leg crossed behind the supporting leg makes contact with the ground", zh: "插出腿脚触地" }
+        technique: { en: "Low Balance with Leg Crossed Behind", zh: "后插腿低势平衡" }
+        by-style:
+          taiji: { names: { en: "The foot of the leg crossed behind the supporting leg makes contact with the ground", zh: "插出腿脚触地" }, technique: { en: "Low Balance with Leg Crossed Behind", zh: "后插腿低势平衡" } }
+      - code: "20"
+        value: "0.1"
+        names: { en: "The thigh of supporting leg is above horizontal level; The sole of sweeping foot leaves the ground after making contact for the sweeping action; Sweeping leg bent 45° or more", zh: "支撑腿大腿高于水平；扫转腿脚掌在扫转时触地后离地；扫转腿弯曲45°或超过45°" }
+        technique: { en: "Front Sweep", zh: "前扫腿" }
+        by-style:
+          changquan: { names: { en: "The thigh of supporting leg is above horizontal level; The sole of sweeping foot leaves the ground after making contact for the sweeping action; Sweeping leg bent 45° or more", zh: "支撑腿大腿高于水平；扫转腿脚掌在扫转时触地后离地；扫转腿弯曲45°或超过45°" }, technique: { en: "Front Sweep", zh: "前扫腿" } }
+          nanquan: { names: { en: "The thigh of supporting leg is above horizontal level; The sole of sweeping foot leaves the ground after making contact for the sweeping action; Sweeping leg bent 45° or more", zh: "支撑腿大腿高于水平；扫转腿脚掌在扫转时触地后离地；扫转腿弯曲45°或超过45°" }, technique: { en: "Front Sweep", zh: "前扫腿" } }
+      - code: "21"
+        value: "0.1"
+        names: { en: "The sole of sweeping foot leaves the ground after making contact for the sweeping action; Sweeping leg bent 45° or more", zh: "扫转腿脚掌离地；扫转腿弯曲45°或超过45°" }
+        technique: { en: "Back Sweep", zh: "后扫腿" }
+        by-style:
+          changquan: { names: { en: "The sole of sweeping foot leaves the ground after making contact for the sweeping action; Sweeping leg bent 45° or more", zh: "扫转腿脚掌离地；扫转腿弯曲45°或超过45°" }, technique: { en: "Back Sweep", zh: "后扫腿" } }
+      - code: "22"
+        value: "0.1"
+        names: { en: "The sole of the front foot turns inward and touches the ground; Front and rear legs did not form two parallel straight line; Front foot turns in and touches the ground; Angle between the two legs is 45° or less", zh: "前脚内扣触地；两腿未前后形成两条平行直线；前脚内扣触地；后腿两大腿夹角小于45°" }
+        technique: { en: "Falling Front Split; Hurdler’s Split Position", zh: "跌竖叉；跌叉" }
+        by-style:
+          changquan: { names: { en: "The sole of the front foot turns inward and touches the ground; Front and rear legs did not form two parallel straight line", zh: "前脚内扣触地；两腿未前后形成两条平行直线" }, technique: { en: "Falling Front Split", zh: "跌竖叉" } }
+          taiji: { names: { en: "Front foot turns in and touches the ground; Angle between the two legs is 45° or less", zh: "前腿脚内扣触地；后腿两大腿夹角小于45°" }, technique: { en: "Hurdler’s Split Position", zh: "跌叉" } }
+      - code: "23"
+        value: "0.1"
+        names: { en: "The kicking leg does not transit from obvious bent (45° or more) to completely straight; The raised leg is below horizontal level; The raised leg is bent", zh: "弹（蹬、踹）腿由屈到伸摆动小于45°；上举腿低于水平；上举腿未伸直" }
+        technique: { en: "Snap/Spring Kick; Heel Push Kick; Side Kick; Horizontal Stamping Kick; Tiger Tail Kick; Parting Kick; Heel Kick", zh: "弹腿；蹬腿；踹腿；横踩腿；虎尾腿；分脚；蹬脚" }
+        by-style:
+          changquan: { names: { en: "The kicking leg does not transit from obvious bent (45° or more) to completely straight", zh: "弹（蹬、踹）腿由屈到伸摆动小于45°" }, technique: { en: "Snap/Spring Kick; Heel Push Kick; Side Kick", zh: "弹腿；蹬腿；踹腿" } }
+          nanquan: { names: { en: "The kicking leg does not transit from an obvious bent (45° or more) to completely straight", zh: "腿由屈至伸摆动小于45°" }, technique: { en: "Horizontal Stamping Kick; Heel Push Kick; Tiger Tail Kick", zh: "横踩腿；蹬腿；虎尾腿" } }
+          taiji: { names: { en: "The raised leg is below horizontal level; The raised leg is bent", zh: "上举腿低于水平；上举腿未伸直" }, technique: { en: "Parting Kick; Heel Kick", zh: "分脚；蹬脚" } }
+      - code: "24"
+        value: "0.1"
+        names: { en: "Knee/s bent at the apex of the kick; Heel of supporting leg off the floor", zh: "膝关节弯曲；支撑腿脚跟离地" }
+        technique: { en: "Front Stretch Kick; Side Stretch Kick", zh: "正踢腿；侧踢腿" }
+        by-style:
+          changquan: { names: { en: "Knee/s bent at the apex of the kick; Heel of supporting leg off the floor", zh: "膝关节弯曲；支撑腿脚跟离地" }, technique: { en: "Front Stretch Kick; Side Stretch Kick", zh: "正踢腿；侧踢腿" } }
+      - code: "25"
+        value: "0.1"
+        names: { en: "Toes of slapped foot not above shoulder height; Slap missed and/or inaudible; Kicking Leg Bent When Slapped; Kicking leg bent; Toes of the kicking leg not above waist level", zh: "击响腿脚尖未过肩；未击响；击响时摆动腿弯曲；后摆腿弯曲；后摆腿脚尖未过腰" }
+        technique: { en: "Inward Slap Kick; Lotus Slap Kick; Front Slap Kick; Turning Back Crescent Kick", zh: "里合拍脚；摆莲拍脚；单拍脚；转身后摆腿" }
+        by-style:
+          changquan: { names: { en: "Toes of slapped foot not above shoulder height; Slap missed and/or inaudible", zh: "击响腿脚尖未过肩；未击响" }, technique: { en: "Inward Slap Kick; Lotus Slap Kick; Front Slap Kick", zh: "里合拍脚；摆莲拍脚；单拍脚" } }
+          nanquan: { names: { en: "Kicking leg bent; Toes of the kicking leg not above waist level", zh: "后摆腿弯曲；后摆腿脚尖未过腰" }, technique: { en: "Turning Back Crescent Kick", zh: "转身后摆腿" } }
+          taiji: { names: { en: "Kicking Leg Bent When Slapped; Slap missed and/or inaudible", zh: "击响时摆动腿弯曲；未击响" }, technique: { en: "Lotus Slap Kick; Front Slap Kick", zh: "摆莲拍脚；单拍脚" } }
+      - code: "26"
+        value: "0.1"
+        names: { en: "Raised knee not above waist level; Raised shank/calf of the leg is not turning obliquely inwards; Raised foot's toes not pointed and hooking inwards", zh: "提膝未过腰；提起腿小腿未斜垂里扣；提起腿脚未崩平内收" }
+        technique: { en: "Single Knee Raised Position", zh: "提膝（独立）" }
+        by-style:
+          changquan: { names: { en: "Raised knee not above waist level; Raised shank/calf of the leg is not turning obliquely inwards; Raised foot's toes not pointed and hooking inwards", zh: "提膝未过腰；提起腿小腿未斜垂里扣；提起腿脚未崩平内收" }, technique: { en: "Single Knee Raised Position", zh: "提膝（独立）" } }
+          nanquan: { names: { en: "Raised knee not above waist level; Raised shank/calf of the leg is not turning obliquely inwards; Raised foot's toes not pointed and hooking inwards", zh: "提膝未过腰；提起腿小腿未斜垂里扣；提起腿脚未崩平内收" }, technique: { en: "Single Knee Raised Position", zh: "提膝（独立）" } }
+          taiji: { names: { en: "Raised knee not above waist level", zh: "提膝未过腰" }, technique: { en: "Single Knee Raised Position", zh: "提膝（独立）" } }
+      - code: "27"
+        value: "0.1"
+        names: { en: "The kicking leg does not transit from bent (angle less than 45°) to completely straight; The kicking leg does not travel horizontally across to the opposite side of the body; The toes of the kicking foot are not flexed inwards", zh: "摆动腿由屈至伸摆动小于45°；未用摆动腿前脚掌向异侧横向钉击；摆动腿脚尖未勾起" }
+        technique: { en: "Horizontal Nail Kick", zh: "横钉腿" }
+        by-style:
+          nanquan: { names: { en: "The kicking leg does not transit from bent (angle less than 45°) to completely straight; The kicking leg does not travel horizontally across to the opposite side of the body; The toes of the kicking foot are not flexed inwards", zh: "摆动腿由屈至伸摆动小于45°；未用摆动腿前脚掌向异侧横向钉击；摆动腿脚尖未勾起" }, technique: { en: "Horizontal Nail Kick", zh: "横钉腿" } }
+      - code: "30"
+        value: "0.1"
+        names: { en: "Toes of slapped foot not above shoulder level; Slap missed and/or inaudible", zh: "击响腿脚尖未过肩；未击响" }
+        technique: { en: "Jumping Front Slap Kick; Jumping Slant Kick; Jumping Double Front Slap Kick; Tornado Kick; Jumping Lotus Kick; Jumping Outer Crescent Kick", zh: "腾空飞脚；腾空斜飞脚；腾空双飞脚；旋风脚；腾空摆莲；腾空外摆腿" }
+        by-style:
+          changquan: { names: { en: "Toes of slapped foot not above shoulder level; Slap missed and/or inaudible", zh: "击响腿脚尖未过肩；未击响" }, technique: { en: "Jumping Front Slap Kick; Jumping Slant Kick; Jumping Double Front Slap Kick; Tornado Kick; Jumping Lotus Kick", zh: "腾空飞脚；腾空斜飞脚；腾空双飞脚；旋风脚；腾空摆莲" } }
+          nanquan: { names: { en: "Toes of the slapped foot or kicked leg not above shoulder level; Slap missed and/or inaudible (It is permitted to not slap the kicking foot during Téng Kōng Wài Bǎi Tuǐ (Jumping Lotus Kick))", zh: "击响腿或摆动腿脚尖未过肩；未击响（腾空外摆腿可不击响）" }, technique: { en: "Jumping Front Slap Kick; Tornado Kick; Jumping Outer Crescent Kick", zh: "腾空飞脚；旋风脚；腾空外摆腿" } }
+          taiji: { names: { en: "Toes of the slapped foot not above shoulder level; Slap missed and/or inaudible", zh: "击响腿脚尖未过肩；未击响" }, technique: { en: "Jumping Front Slap Kick; Tornado Kick; Jumping Lotus Kick", zh: "腾空飞脚；旋风脚；腾空摆莲" } }
+      - code: "31"
+        value: "0.1"
+        names: { en: "The hanging leg is bend at the moment the toes of the kicking leg touches the forehead or above the forehead; The angle between the torso and the hanging leg is less than 135° the moment the toes of the kicking leg touches the forehead or above the forehead", zh: "踢腿脚触及或超过前额瞬间悬垂腿弯曲；踢腿脚触及或超过前额瞬间躯干与悬垂腿夹角小于135°" }
+        technique: { en: "Jumping Front Straight Kick", zh: "腾空正踢腿" }
+        by-style:
+          changquan: { names: { en: "The hanging leg is bend at the moment the toes of the kicking leg touches the forehead or above the forehead; The angle between the torso and the hanging leg is less than 135° the moment the toes of the kicking leg touches the forehead or above the forehead", zh: "踢腿脚触及或超过前额瞬间悬垂腿弯曲；踢腿脚触及或超过前额瞬间躯干与悬垂腿夹角小于135°" }, technique: { en: "Jumping Front Straight Kick", zh: "腾空正踢腿" } }
+          taiji: { names: { en: "The hanging leg is bend at the moment the toes of the kicking leg touches the forehead or above the forehead; The angle between the torso and the hanging leg is less than 135° the moment the toes of the kicking leg touches the forehead or above the forehead", zh: "踢腿脚触及或超过前额瞬间悬垂腿弯曲；踢腿脚触及或超过前额瞬间躯干与悬垂腿夹角小于135°" }, technique: { en: "Jumping Front Straight Kick", zh: "腾空正踢腿" } }
+      - code: "32"
+        value: "0.1"
+        names: { en: "Leg/s bent 45° or more while in the air", zh: "空中腿弯曲45°或超过45°" }
+        technique: { en: "Aerial Cartwheel; Aerial Cartwheel Twist", zh: "侧空翻；侧空翻转体" }
+        by-style:
+          changquan: { names: { en: "Leg/s bent 45° or more while in the air", zh: "空中腿弯曲45°或超过45°" }, technique: { en: "Aerial Cartwheel; Aerial Cartwheel Twist", zh: "侧空翻；侧空翻转体" } }
+          nanquan: { names: { en: "Leg/s bent 45° or more while in the air", zh: "空中腿弯曲45°或超过45°" }, technique: { en: "Aerial Cartwheel", zh: "侧空翻" } }
+      - code: "33"
+        value: "0.1"
+        names: { en: "Leg/s obviously bent 45° or more while in the air; Angle of the torso is 45° or more above horizontal level during the twist", zh: "空中腿弯曲45°或超过45°；转体时躯干高于水平45°或超过45°" }
+        technique: { en: "Butterfly Kick; Butterfly Twist", zh: "旋子；旋子转体" }
+        by-style:
+          changquan: { names: { en: "Leg/s obviously bent 45° or more while in the air; Angle of the torso is 45° or more above horizontal level during the twist", zh: "空中腿弯曲45°或超过45°；转体时躯干高于水平45°或超过45°" }, technique: { en: "Butterfly Kick; Butterfly Twist", zh: "旋子；旋子转体" } }
+      - code: "34"
+        value: "0.1"
+        names: { en: "Snap/Spring (pushing) leg does not transit from an obvious bent (45° or more) to completely straight; Snap/Spring (pushing) leg below horizontal level", zh: "弹（蹬）腿由屈到伸摆动小于45°；弹（蹬）出腿低于水平" }
+        technique: { en: "Jumping Snap/Spring Kick; Jumping Heel Push Kick", zh: "腾空箭弹；腾空蹬腿" }
+        by-style:
+          changquan: { names: { en: "Snap/Spring (pushing) leg does not transit from an obvious bent (45° or more) to completely straight; Snap/Spring (pushing) leg below horizontal level", zh: "弹（蹬）腿由屈到伸摆动小于45°；弹（蹬）出腿低于水平" }, technique: { en: "Jumping Snap/Spring Kick; Jumping Heel Push Kick", zh: "腾空箭弹；腾空蹬腿" } }
+      - code: "40"
+        value: "0.1"
+        names: { en: "Toes of the kicking leg not above head level", zh: "摆动腿脚尖未过头" }
+        technique: { en: "Flying Cross-Legged Kick 360° to Landing on Side", zh: "腾空盘腿360°侧扑" }
+        by-style:
+          nanquan: { names: { en: "Toes of the kicking leg not above head level", zh: "摆动腿脚尖未过头" }, technique: { en: "Flying Cross-Legged Kick 360° to Landing on Side", zh: "腾空盘腿360°侧扑" } }
+      - code: "42"
+        value: "0.1"
+        names: { en: "The legs are not held close together when kicked out and/or are obviously bent when kicked out", zh: "踹出腿未并拢伸直" }
+        technique: { en: "Jumping Double Side Kick", zh: "腾空双侧踹" }
+        by-style:
+          nanquan: { names: { en: "The legs are not held close together when kicked out and/or are obviously bent when kicked out", zh: "踹出腿未并拢伸直" }, technique: { en: "Jumping Double Side Kick", zh: "腾空双侧踹" } }
+      - code: "50"
+        value: "0.1"
+        names: { en: "The knee of the front leg is not above the instep; The thigh of the bending (front) leg is not parallel to the ground; Any portion of the sole of the rear leg obviously off the floor; The rear foot is not hooked inwards with the toes pointing obliquely forwards", zh: "前腿膝部未达脚背；前腿大腿未达水平；后腿脚掌任一部位明显离地；后腿脚尖未内扣" }
+        technique: { en: "Bow Stance", zh: "弓步" }
+        by-style:
+          changquan: { names: { en: "The knee of the front leg is not above the instep; The thigh of the bending (front) leg is not parallel to the ground; Any portion of the sole of the rear leg obviously off the floor; The rear foot is not hooked inwards with the toes pointing obliquely forwards", zh: "前腿膝部未达脚背；前腿大腿未达水平；后腿脚掌任一部位明显离地；后腿脚尖未内扣" }, technique: { en: "Bow Stance", zh: "弓步" } }
+          nanquan: { names: { en: "The thigh of the bending (front) leg is not held at a range from horizontal level to 45° (excluding 45°) above horizontal level; The rear foot is not hooked inwards with the toes pointing obliquely forwards; Any portion of the sole of the rear leg obviously off the floor", zh: "前腿大腿高于水平45°或低于水平；后腿脚尖未内扣；后腿脚掌任一部位明显离地" }, technique: { en: "Bow Stance", zh: "弓步" } }
+          taiji: { names: { en: "Knee of front leg is not above the instep or in front of the toes; The thigh of the bending (front) leg is not held at a range from horizontal level to 45° degrees (excluding 45° degrees) above horizontal level; Any portion of the sole of the rear leg obviously off the floor; The rear foot is not hooked inwards with the toes pointing obliquely forwards; Obvious bending of the back legs", zh: "前腿膝未达脚背或超出脚尖；前腿大腿高于水平45°或低于水平；后腿脚掌任一部位明显离地；后腿脚尖未内扣；后腿跪膝" }, technique: { en: "Bow Stance", zh: "弓步" } }
+      - code: "51"
+        value: "0.1"
+        names: { en: "Thighs not horizontal; The distance between the inner portions of the two feet is narrower than performer's shoulder width; Knee/s buckling inwards; The heel/s raised off the ground; Toes of foot/feet pointing outward 45° or more", zh: "大腿未达水平；两脚内侧间距小于本人肩宽；膝内跪；脚跟离地；脚尖外展45°或超过45°" }
+        technique: { en: "Horse Stance", zh: "马步" }
+        by-style:
+          changquan: { names: { en: "Thighs not horizontal; The distance between the inner portions of the two feet is narrower than performer's shoulder width; Knee/s buckling inwards; The heel/s raised off the ground; Toes of foot/feet pointing outward 45° or more", zh: "大腿未达水平；两脚内侧间距小于本人肩宽；膝内跪；脚跟离地；脚尖外展45°或超过45°" }, technique: { en: "Horse Stance", zh: "马步" } }
+          nanquan: { names: { en: "The thigh/s not held at a range from horizontal level to 45° (excluding 45°) above horizontal level; The distance between the inner portions of the two feet is narrower than performer's shoulder width; Knee/s buckling inwards; Heel/s raised off the ground", zh: "大腿高于水平45°或低于水平；两脚内侧间距小于本人肩宽；膝内跪；脚跟离地" }, technique: { en: "Horse Stance", zh: "马步" } }
+          taiji: { names: { en: "The thigh/s are not held at a range from horizontal level to 45° (excluding 45°) above horizontal level; Knee/s collapsed inwards passed the medial portion of the foot/feet", zh: "大腿高于水平45°或低于水平；膝内扣" }, technique: { en: "Horse Stance", zh: "马步" } }
+      - code: "52"
+        value: "0.1"
+        names: { en: "Thigh of squatting leg is not parallel to the ground; The heel of supporting foot is raised off the ground; Knee and toes of supporting leg misaligned", zh: "屈蹲腿大腿未达水平；屈蹲腿脚跟离地；屈蹲腿膝与脚尖未对正" }
+        technique: { en: "Empty Stance", zh: "虚步" }
+        by-style:
+          changquan: { names: { en: "Thigh of squatting leg is not parallel to the ground; The heel of supporting foot is raised off the ground", zh: "屈蹲腿大腿未达水平；屈蹲腿脚跟离地" }, technique: { en: "Empty Stance", zh: "虚步" } }
+          nanquan: { names: { en: "The thigh of the supporting leg is not held at a range from horizontal level to 45° (excluding 45°) above horizontal level; The heel of supporting foot is raised off the ground", zh: "屈蹲腿高于水平45°或低于水平；屈蹲腿脚跟离地" }, technique: { en: "Empty Stance", zh: "虚步" } }
+          taiji: { names: { en: "Heel of front leg touches the floor; Knee and toes of supporting leg misaligned", zh: "前脚脚跟着地；屈蹲腿膝与脚尖未对正" }, technique: { en: "Empty Stance", zh: "虚步" } }
+      - code: "53"
+        value: "0.1"
+        names: { en: "The back of the thigh of the squatting leg is not in contact with the calf; The extended leg is not completely straight; Extended leg's foot is not turned inwards with the sole completely flat on the ground", zh: "屈蹲腿未全蹲；平铺腿未伸直；平铺腿全脚掌未内扣着地" }
+        technique: { en: "Crouching Stance", zh: "仆步" }
+        by-style:
+          changquan: { names: { en: "The back of the thigh of the squatting leg is not in contact with the calf; The extended leg is not completely straight; Extended leg's foot is not turned inwards with the sole completely flat on the ground", zh: "屈蹲腿未全蹲；平铺腿未伸直；平铺腿全脚掌未内扣着地" }, technique: { en: "Crouching Stance", zh: "仆步" } }
+          nanquan: { names: { en: "The back of the thigh of the squatting leg is not in contact with the calf; The extended leg is not completely straight; Extended leg's foot is not turned inwards with the sole completely flat on the ground", zh: "屈蹲腿未全蹲；平铺腿未伸直；平铺腿全脚掌未内扣着地" }, technique: { en: "Crouching Stance", zh: "仆步" } }
+          taiji: { names: { en: "Squatting leg is not in full squat with the back of the thigh in contact with the calf; The extended leg is not completely straight; Extended leg’s foot is not hooked inwards with the sole completely flat on the ground", zh: "屈蹲腿未全蹲；平铺腿未伸直；平铺腿全脚掌未内扣着地" }, technique: { en: "Crouching Stance", zh: "仆步" } }
+      - code: "54"
+        value: "0.1"
+        names: { en: "The two thighs are not crossed and closed together; The buttocks are not in contact with the calf of the sitting leg", zh: "两腿未交叉靠拢；臀部未贴坐小腿" }
+        technique: { en: "Cross-Legged Crouching Stance", zh: "歇步" }
+        by-style:
+          changquan: { names: { en: "The two thighs are not crossed and closed together; The buttocks are not in contact with the calf of the sitting leg", zh: "两腿未交叉靠拢；臀部未贴坐小腿" }, technique: { en: "Cross-Legged Crouching Stance", zh: "歇步" } }
+      - code: "55"
+        value: "0.1"
+        names: { en: "The inner part of the shank/calf of the splayed leg/s is not fully in contact with the ground; The inner part of the ankle/heel of the splayed leg/s is not fully in contact with the ground", zh: "后腿小腿内侧未着地；后腿脚踝内侧未着地" }
+        technique: { en: "Butterfly Stance", zh: "蝶步" }
+        by-style:
+          nanquan: { names: { en: "The inner part of the shank/calf of the splayed leg/s is not fully in contact with the ground; The inner part of the ankle/heel of the splayed leg/s is not fully in contact with the ground", zh: "后腿小腿内侧未着地；后腿脚踝内侧未着地" }, technique: { en: "Butterfly Stance", zh: "蝶步" } }
+      - code: "56"
+        value: "0.1"
+        names: { en: "The knee of the lower kneeling leg touches the ground; The buttock does not sit fully on the shank/calf of the lower kneeling leg", zh: "后腿膝部着地；臀部未坐在后腿小腿上" }
+        technique: { en: "Single Kneeling Stance", zh: "跪步" }
+        by-style:
+          nanquan: { names: { en: "The knee of the lower kneeling leg touches the ground; The buttock does not sit fully on the shank/calf of the lower kneeling leg", zh: "后腿膝部着地；臀部未坐在后腿小腿上" }, technique: { en: "Single Kneeling Stance", zh: "跪步" } }
+      - code: "57"
+        value: "0.1"
+        names: { en: "The thigh of the front leg is not held at a range from horizontal level to 45° (excluding 45°) above horizontal level; The knee of the back leg makes contact with the ground", zh: "前腿大腿高于水平45°或低于水平；后腿膝部着地" }
+        technique: { en: "Dragon Riding Stance", zh: "骑龙步" }
+        by-style:
+          nanquan: { names: { en: "The thigh of the front leg is not held at a range from horizontal level to 45° (excluding 45°) above horizontal level; The knee of the back leg makes contact with the ground", zh: "前腿大腿高于水平45°或低于水平；后腿膝部着地" }, technique: { en: "Dragon Riding Stance", zh: "骑龙步" } }
+      - code: "58"
+        value: "0.1"
+        names: { en: "Neither one of the buttocks are in contact with the floor; Either one of the feet is not in contact with the floor", zh: "臀部未贴坐地面；脚离地" }
+        technique: { en: "Cross-Legged Sitting", zh: "坐盘" }
+        by-style:
+          changquan: { names: { en: "Neither one of the buttocks are in contact with the floor; Either one of the feet is not in contact with the floor", zh: "臀部未贴坐地面；脚离地" }, technique: { en: "Cross-Legged Sitting", zh: "坐盘" } }
+      - code: "59"
+        value: "0.1"
+        names: { en: "Knee and toes of supporting leg misaligned; Foot is dragged when stepping (excluding special techniques); Center of gravity moving/fluctuating up and down when stepping; Toes of the raised foot is above the ankle of the other leg when advancing", zh: "支撑腿膝与脚尖未对正；脚拖地（特殊动作要求除外）；移动时重心起伏；上步时抬起脚脚尖高于踝关节" }
+        technique: { en: "Advancing Step; Retreating Step; Forward Step; Follow-up Step; Sideways Step", zh: "上步；退步；进步；跟步；侧行步" }
+        by-style:
+          taiji: { names: { en: "Knee and toes of supporting leg misaligned; Foot is dragged when stepping (excluding special techniques); Center of gravity moving/fluctuating up and down when stepping; Toes of the raised foot is above the ankle of the other leg when advancing", zh: "支撑腿膝与脚尖未对正；脚拖地（特殊动作要求除外）；移动时重心起伏；上步时抬起脚脚尖高于踝关节" }, technique: { en: "Advancing Step; Retreating Step; Forward Step; Follow-up Step; Sideways Step", zh: "上步；退步；进步；跟步；侧行步" } }
+      - code: "60"
+        value: "0.1"
+        names: { en: "Straight sword and forearm/wrist are aligned; No obvious vertical circle formed", zh: "直腕；未明显呈立圆" }
+        technique: { en: "Straight Sword Hooking Parry; Straight Sword Uppercut; Fan Hooking Parry; Fan Uppercut", zh: "挂剑；撩剑；挂扇；撩扇" }
+        by-style:
+          changquan: { names: { en: "Straight sword and forearm/wrist are aligned; No obvious vertical circle formed", zh: "直腕；未明显呈立圆" }, technique: { en: "Straight Sword Hooking Parry; Straight Sword Uppercut", zh: "挂剑；撩剑" } }
+          taiji: { names: { en: "Straight sword/Fan and forearm are aligned; No obvious vertical circle formed", zh: "直腕；未明显成立圆" }, technique: { en: "Straight Sword Hooking Parry; Straight Sword Uppercut; Fan Hooking Parry; Fan Uppercut", zh: "挂剑；撩剑；挂扇；撩扇" } }
+      - code: "61"
+        value: "0.1"
+        names: { en: "Any finger wraps around the top of the hand guard and touches the edge of the blade", zh: "手指触及剑刃" }
+        technique: { en: "Gripping the Straight Sword; Fan Opening; Fan Closing", zh: "握剑；开扇；合扇" }
+        by-style:
+          changquan: { names: { en: "Any finger wraps around the top of the hand guard and touches the edge of the blade", zh: "手指触及剑刃" }, technique: { en: "Gripping the Straight Sword", zh: "握剑" } }
+          taiji: { names: { en: "Any finger wraps around the top of the hand guard and touches the edge of the blade; When opening up the fan, the hand is not holding the bottom of the fan ribs, the fan surface is not fully opened (less than 180°), and the fan’s major ribs is not aligned with the arm when the fan surface is opened; The two major ribs are not closed together when the fan is fully collapsed", zh: "手指触及剑刃；开扇时手未握扇骨底部扇面未完全展开，臂与扇大骨未呈一直线；合扇时两扇大骨未合拢" }, technique: { en: "Gripping the Straight Sword; Fan Opening; Fan Closing", zh: "握剑；开扇；合扇" } }
+      - code: "62"
+        value: "0.1"
+        names: { en: "The back of the broadsword blade is not kept close to the body when wrapping or twining", zh: "刀背远离身体" }
+        technique: { en: "Broadsword Twining; Wrapping with the Broadsword", zh: "缠头；裹脑" }
+        by-style:
+          changquan: { names: { en: "The back of the broadsword blade is not kept close to the body when wrapping or twining", zh: "刀背远离身体" }, technique: { en: "Broadsword Twining; Wrapping with the Broadsword", zh: "缠头；裹脑" } }
+          nanquan: { names: { en: "The back of the broadsword blade is not kept close to the body when wrapping or twining", zh: "刀背远离身体" }, technique: { en: "Broadsword Twining; Wrapping with the Broadsword", zh: "缠头；裹脑" } }
+      - code: "63"
+        value: "0.1"
+        names: { en: "Spear head not travelling in a clearly defined arc; Rear handle of spear end protruding from grip (extending past rear grip); The thrusting arm and the spear shaft do not form a straight line horizontally; Arm and fan are not aligned", zh: "拦、拿枪枪尖未明显划弧；后手留把；平扎枪臂与枪身未成水平直线；臂与扇骨未呈一直线" }
+        technique: { en: "Outward Blocking with the Spear; Inward Blocking with the Spear; Spear Thrust; Fan Thrust; Fan Chop", zh: "拦枪；拿枪；扎枪；刺扇；劈扇" }
+        by-style:
+          changquan: { names: { en: "Spear head not travelling in a clearly defined arc; Rear handle of spear end protruding from grip (extending past rear grip); The thrusting arm and the spear shaft do not form a straight line horizontally", zh: "拦、拿枪枪尖未明显划弧；后手留把；平扎枪臂与枪身未成水平直线" }, technique: { en: "Outward Blocking with the Spear; Inward Blocking with the Spear; Spear Thrust", zh: "拦枪；拿枪；扎枪" } }
+          taiji: { names: { en: "Arm and fan are not aligned", zh: "臂与扇骨未呈一直线" }, technique: { en: "Fan Thrust; Fan Chop", zh: "刺扇；劈扇" } }
+      - code: "64"
+        value: "0.1"
+        names: { en: "No obvious horizontal circle formed", zh: "未明显呈平圆" }
+        technique: { en: "Horizontal Cudgel Windmill Waving with One Hand", zh: "平抡棍" }
+        by-style:
+          changquan: { names: { en: "No obvious horizontal circle formed", zh: "未明显呈平圆" }, technique: { en: "Horizontal Cudgel Windmill Waving with One Hand", zh: "平抡棍" } }
+      - code: "65"
+        value: "0.1"
+        names: { en: "The spear/cudgel does not rotate in an obvious vertical plane", zh: "未明显呈立圆" }
+        technique: { en: "Vertical Figure “8” with the Spear; Vertical Figure “8” with the Cudgel; Vertical Uppercutting Cudgel with Both Hands", zh: "立舞花枪；立舞花棍；双手提撩花棍" }
+        by-style:
+          changquan: { names: { en: "The spear/cudgel does not rotate in an obvious vertical plane", zh: "未明显呈立圆" }, technique: { en: "Vertical Figure “8” with the Spear; Vertical Figure “8” with the Cudgel; Vertical Uppercutting Cudgel with Both Hands", zh: "立舞花枪；立舞花棍；双手提撩花棍" } }
+      - code: "66"
+        value: "0.1"
+        names: { en: "Weapon caught in a hugging manner; Failure to catch the straight sword/broadsword by the handle; the cudgel/spear shaft with a single hand; Failure to catch the fan by the bottom/handle with a single hand", zh: "抱接器械；未单手接握剑柄、刀柄、枪身、棍身；未单手接握扇骨底部" }
+        technique: { en: "Weapon Throwing & Catching Techniques; Fan Toss/Throw & Catch", zh: "器械抛接；抛接扇" }
+        by-style:
+          changquan: { names: { en: "Weapon caught in a hugging manner; Failure to catch the straight sword/broadsword by the handle; the cudgel/spear shaft with a single hand", zh: "抱接器械；未单手接握剑柄、刀柄、枪身、棍身" }, technique: { en: "Weapon Throwing & Catching Techniques", zh: "器械抛接" } }
+          taiji: { names: { en: "Failure to catch the fan by the bottom/handle with a single hand", zh: "未单手接握扇骨底部" }, technique: { en: "Fan Toss/Throw & Catch", zh: "抛接扇" } }
+      - code: "67"
+        value: "0.1"
+        names: { en: "The end of the cudgel handle is not planted firmly on the ground; The tip of the cudgel is below the athlete's head level", zh: "把端未拄地；梢端低于头" }
+        technique: { en: "Cudgel Handle Planting", zh: "顶棍" }
+        by-style:
+          nanquan: { names: { en: "The end of the cudgel handle is not planted firmly on the ground; The tip of the cudgel is below the athlete's head level", zh: "把端未拄地；梢端低于头" }, technique: { en: "Cudgel Handle Planting", zh: "顶棍" } }
+      - code: "68"
+        value: "0.1"
+        names: { en: "Tip of the straight sword not travelling in a clearly- defined vertical circle", zh: "剑尖绕环未明显呈立圆" }
+        technique: { en: "Straight Sword Enveloping", zh: "绞剑" }
+        by-style:
+          taiji: { names: { en: "Tip of the straight sword not travelling in a clearly- defined vertical circle", zh: "剑尖绕环未明显呈立圆" }, technique: { en: "Straight Sword Enveloping", zh: "绞剑" } }
+      - code: "69"
+        value: "0.1"
+        names: { en: "No obvious wrist lift", zh: "手腕未明显上提" }
+        technique: { en: "Fan Pointing", zh: "点扇" }
+        by-style:
+          taiji: { names: { en: "No obvious wrist lift", zh: "手腕未明显上提" }, technique: { en: "Fan Pointing", zh: "点扇" } }
+      - code: "70A"
+        value: "0.05"
+        names: { en: "Torso sways", zh: "躯干晃动" }
+      - code: "70B"
+        value: "0.1"
+        names: { en: "Foot shuffles or skips", zh: "脚移动或跳动" }
+      - code: "71"
+        value: "0.2"
+        names: { en: "Additional Support", zh: "附加支撑" }
+      - code: "72"
+        value: "0.3"
+        names: { en: "Fall", zh: "倒地" }
+      - code: "73"
+        value: "0.1"
+        names: { en: "Weapon unintentionally makes contact with the floor; Loss of grip; Weapon strikes the body; Weapon deforms; Fan surface is detached from fan's ribs", zh: "器械触地、脱把、碰身、变形，扇面与扇骨脱离" }
+      - code: "74"
+        value: "0.2"
+        names: { en: "Weapon Broken; Main or minor ribs of the fan breaks, nails on the ribs falls off/detached", zh: "器械折断；扇大骨或扇小骨折断、扇钉脱落" }
+      - code: "75"
+        value: "0.3"
+        names: { en: "Weapon dropped on the floor", zh: "器械掉地" }
+      - code: "76"
+        value: "0.1"
+        names: { en: "Broad Sword Ribbon; Straight sword Tassel; Spear Tassel; Garment Item; Headwear dropped on the floor; Broad Sword Ribbon; Straight sword Tassel; Soft Weapon entangles hand or body; Costume torn or button opened up; Shoes dropped off", zh: "刀彩、剑穗、枪缨、服饰、头饰掉地；刀彩、剑穗、软器械缠手（缠身）；服装开纽或撕裂；鞋脱落" }
+      - code: "77"
+        value: "0.1"
+        names: { en: "Balance technique not completed rhythmically and quickly according to the characteristics of the event; Balance technique not maintained for at least 2 seconds", zh: "平衡动作未按项目特点有节奏快速完成；平衡动作静止时间不足2秒钟" }
+      - code: "78"
+        value: "0.1"
+        names: { en: "Out-of-bounds", zh: "出界" }
+      - code: "79"
+        value: "0.1"
+        names: { en: "Forgetting (Movement Forgotten)", zh: "遗忘" }
+  choreography:
+    # Table 10-4-1 of the 2024 rules: the head judge's own codes (11.3). Panel A
+    # names this table in head-judge-codes, so a code applied from it comes off
+    # the A score.
+    kind: deduction
+    codes:
+      - { code: "80", value: "0.2", names: { en: "For each missing/altering compulsory/mandatory technique in optional routines; For each missing/additional/altering compulsory/mandatory technique in compulsory routines", zh: "自选套路：每减少或改变一个规定动作；规定套路：每增加、减少或改变一个规定动作" } }
+      - { code: "81", value: "0.1", names: { en: "Compulsory Routines: Missing or additional step", zh: "规定套路：每增加或减少一步" } }
+      - { code: "82", value: "0.2", names: { en: "Nanquan, Nandao, Nangun Compulsory Routines: For each missing or additional vocalization or did not vocalize in accordance with the requirement", zh: "南拳、南刀、南棍规定套路：未按规定发声或每增加或减少一次发声" } }
+      - { code: "83", value: "0.1", names: { en: "A static state (excluding balance techniques) which is held for longer than 2 seconds; During Taijiquan or Taijijian there is an obvious unmethodical pause prior to the execution of Degree of Difficulty technique; Performing non-offensive or non-defensive actions that disrupts the routine's rhythm before executing the Degree of Difficulty techniques", zh: "静止姿势（平衡动作除外）停顿时间超过2秒；太极拳、太极剑难度动作前出现停顿；难度动作前出现影响套路节奏的无攻防动作演练" } }
+      - { code: "84", value: "0.1", names: { en: "For Changquan type and Nanquan Type events (including weapon routines), movements done in averted directions exceeding 90 degrees; For Taijiquan and Taijijian events, movements done in averted directions exceeding 45 degrees", zh: "长拳、南拳及其器械动作每偏向超过90°；太极拳、太极剑、太极扇动作每偏向超过45°" } }
+      - { code: "85", value: "0.1", names: { en: "Between 2 groups of Degree of Difficulty techniques, there are less than 2 complete technique movements", zh: "两组难度之间少于两个完整的技术动作" } }
+      - { code: "86", value: "0.5", names: { en: "Events Requiring Musical Accompaniment: No music or music which includes vocals/lyrics", zh: "要求配乐的项目未配乐或配乐伴有说唱" } }
+  difficulty:
+    # Tables 10-3-4 to 10-3-6 of the 2024 rules, all three style families in one
+    # table: a declared code is valid when it exists anywhere (2.10). Names
+    # differ per family for some codes (323A is 360° in changquan, 180° in taiji).
+    kind: difficulty
+    grades: [A, B, C]
+    codes:
+      - code: "111A"
+        value: "0.2"
+        grade: A
+        names: { en: "Grasp the foot and bring it to head level with the leg held vertically while remaining standing", zh: "搬腿朝天直立" }
+      - code: "112A"
+        value: "0.2"
+        grade: A
+        names: { en: "Side kick up to catch the foot at head level with the leg held vertically while remaining standing", zh: "侧踢抱脚直立" }
+      - code: "123A"
+        value: "0.2"
+        grade: A
+        names: { en: "Backward Leaning Balance", zh: "仰身平衡" }
+      - code: "133B"
+        value: "0.3"
+        grade: B
+        names: { en: "Forward Leaning Balance with Arms Outspread", zh: "十字平衡" }
+      - code: "142A"
+        value: "0.2"
+        grade: A
+        names: { en: "Forward Stepping Kick with Low Step Balance", zh: "低势前蹬踩脚平衡" }
+      - code: "143A"
+        value: "0.2"
+        grade: A
+        names: { en: "Low Balance with Leg Stretched Forward", zh: "前举腿低势平衡" }
+      - code: "143B"
+        value: "0.3"
+        grade: B
+        names: { en: "Low Balance with Leg Crossed Behind", zh: "后插腿低势平衡" }
+      - code: "153A"
+        value: "0.2"
+        grade: A
+        names: { en: "Exploring the Ocean Balance", zh: "探海平衡" }
+      - code: "163A"
+        value: "0.2"
+        grade: A
+        names: { en: "Gazing at the Moon Balance", zh: "望月平衡" }
+      - code: "212A"
+        value: "0.2"
+        grade: A
+        names: { en: "Parting Kick / Heel Kick", zh: "分脚 / 蹬脚" }
+      - code: "244A"
+        value: "0.2"
+        grade: A
+        names: { en: "Front Sweep 540°", zh: "前扫腿 540°" }
+      - code: "244B"
+        value: "0.3"
+        grade: B
+        names: { en: "Front Sweep 900°", zh: "前扫腿 900°" }
+      - code: "312A"
+        value: "0.2"
+        grade: A
+        names: { en: "Jumping Front Slap Kick", zh: "腾空飞脚" }
+      - code: "312B"
+        value: "0.3"
+        grade: B
+        names: { en: "Jumping Front Straight Kick", zh: "腾空正踢腿" }
+      - code: "323A"
+        value: "0.2"
+        grade: A
+        names: { en: "Tornado Kick 360°", zh: "旋风脚 360°" }
+        by-style:
+          taiji: { names: { en: "Tornado Kick 180°", zh: "旋风脚 180°" } }
+      - code: "323B"
+        value: "0.3"
+        grade: B
+        names: { en: "Tornado Kick 540°", zh: "旋风脚 540°" }
+        by-style:
+          taiji: { names: { en: "Tornado Kick 360°", zh: "旋风脚 360°" } }
+      - code: "323C"
+        value: "0.4"
+        grade: C
+        names: { en: "Tornado Kick 630° (F)/720°", zh: "旋风脚 630°（女）/720°" }
+        by-style:
+          taiji: { names: { en: "Tornado Kick 450° (F)/540°", zh: "旋风脚 450°（女）/540°" } }
+      - code: "324A"
+        value: "0.2"
+        grade: A
+        names: { en: "Jumping Lotus Kick 360°", zh: "腾空摆莲 360°" }
+        by-style:
+          nanquan: { names: { en: "Jumping Lotus Kick 360°", zh: "腾空外摆腿 360°" } }
+      - code: "324B"
+        value: "0.3"
+        grade: B
+        names: { en: "Jumping Lotus Kick 540°", zh: "腾空摆莲 540°" }
+        by-style:
+          nanquan: { names: { en: "Jumping Lotus Kick 540°", zh: "腾空外摆腿 540°" } }
+          taiji: { names: { en: "Jumping Lotus Kick 360°", zh: "腾空摆莲 360°" } }
+      - code: "324C"
+        value: "0.4"
+        grade: C
+        names: { en: "Jumping Lotus Kick 630° (F)/720°", zh: "腾空摆莲 630°（女）/720°" }
+        by-style:
+          nanquan: { names: { en: "Jumping Lotus Kick 630° (F)/720°", zh: "腾空外摆腿 630°（女）/720°" } }
+          taiji: { names: { en: "Jumping Lotus Kick 450° (F)/540°", zh: "腾空摆莲 450°（女）/540°" } }
+      - code: "333A"
+        value: "0.2"
+        grade: A
+        names: { en: "Butterfly Kick", zh: "旋子" }
+      - code: "335A"
+        value: "0.2"
+        grade: A
+        names: { en: "Aerial Cartwheel", zh: "侧空翻" }
+      - code: "346A"
+        value: "0.2"
+        grade: A
+        names: { en: "No-Step Back Flip", zh: "原地后空翻" }
+      - code: "346B"
+        value: "0.3"
+        grade: B
+        names: { en: "Single Step Back Flip", zh: "单跳后空翻" }
+      - code: "353B"
+        value: "0.3"
+        grade: B
+        names: { en: "Butterfly Twist 360°", zh: "旋子转体 360°" }
+      - code: "353C"
+        value: "0.4"
+        grade: C
+        names: { en: "Butterfly Twist 720°", zh: "旋子转体 720°" }
+      - code: "355B"
+        value: "0.3"
+        grade: B
+        names: { en: "Aerial Cartwheel Twist 360°", zh: "侧空翻转体 360°" }
+      - code: "415A"
+        value: "0.2"
+        grade: A
+        names: { en: "Jumping Double Side Kick", zh: "腾空双侧踹" }
+      - code: "423A"
+        value: "0.2"
+        grade: A
+        names: { en: "Flying Cross Legged 360° Kick to Falling on Side", zh: "腾空盘腿 360°侧扑" }
+      - code: "447A"
+        value: "0.2"
+        grade: A
+        names: { en: "Carp Kip-Up", zh: "鲤鱼打挺" }
+  connections:
+    # Tables 10-3-7 to 10-3-9 of the 2024 rules. A connection is written
+    # technique+landing or technique+technique. Several carry a different value
+    # and grade per style family (323A+3: B in changquan, C in nanquan, A in taiji).
+    # short is what the connection adds to the technique before it (the landing,
+    # or the step limit between two techniques): the checklist shows it (9.1).
+    kind: connection
+    grades: [A, B, C, D]
+    codes:
+      - code: "142A+3"
+        value: "0.1"
+        grade: A
+        names: { en: "Forward Stepping Kick with Low Step Balance + 180° Body Turn into Single Raised-Knee Stance", zh: "低势前蹬踩脚平衡+转体 180°成提膝独立" }
+        short: { en: "180° Body Turn into Single Raised-Knee Stance", zh: "转体 180°成提膝独立" }
+      - code: "143A+212A"
+        value: "0.1"
+        grade: A
+        names: { en: "Low Balance with Leg Stretched Forward + Heel Kick/Parting Kick", zh: "前举腿低势平衡+蹬脚/分脚" }
+      - code: "143A+3"
+        value: "0.1"
+        grade: A
+        names: { en: "Low Balance with Leg Stretched Forward + 180° Body Turn into Single Raised-Knee Stance", zh: "前举腿低势平衡+转体 180°成提膝独立" }
+        short: { en: "180° Body Turn into Single Raised-Knee Stance", zh: "转体 180°成提膝独立" }
+      - code: "143B+212A"
+        value: "0.15"
+        grade: B
+        names: { en: "Low Balance with Leg Crossed Behind + Heel Kick/Parting Kick", zh: "后插腿低势平衡+蹬脚/分脚" }
+      - code: "143B+3"
+        value: "0.15"
+        grade: B
+        names: { en: "Low Balance with Leg Crossed Behind + Lotus Kick into 180° Body Turn into Single Raised-Knee Stance", zh: "后插腿低势平衡+摆莲脚转体 180°成提膝独立" }
+        short: { en: "Lotus Kick into 180° Body Turn into Single Raised-Knee Stance", zh: "摆莲脚转体 180°成提膝独立" }
+      - code: "244A+6"
+        value: "0.1"
+        grade: A
+        names: { en: "Front Sweep 540° + Cross-Legged Sitting", zh: "前扫腿 540°+坐盘" }
+        short: { en: "Cross-Legged Sitting", zh: "坐盘" }
+      - code: "312A+3"
+        value: "0.1"
+        grade: A
+        names: { en: "Jumping Front Slap Kick + Single Raised-Knee Stance", zh: "腾空飞脚+提膝独立" }
+        short: { en: "Single Raised-Knee Stance", zh: "提膝独立" }
+      - code: "312A+323A"
+        value: "0.1"
+        grade: A
+        names: { en: "Jumping Front Slap Kick + (within 2 steps) Tornado Kick 360°", zh: "腾空飞脚+（2步内）旋风脚 360°" }
+        short: { en: "(within 2 steps)", zh: "（2步内）" }
+      - code: "312A+323B"
+        value: "0.15"
+        grade: B
+        names: { en: "Jumping Front Slap Kick + (within 2 steps) Tornado Kick 540°", zh: "腾空飞脚+（2步内）旋风脚 540°" }
+        short: { en: "(within 2 steps)", zh: "（2步内）" }
+      - code: "312A+323C"
+        value: "0.2"
+        grade: C
+        names: { en: "Jumping Front Slap Kick + (within 4 steps) Tornado Kick 630° (F)/720°", zh: "腾空飞脚+（4步内）旋风脚 630°（女）/720°" }
+        short: { en: "(within 4 steps)", zh: "（4步内）" }
+      - code: "312A+324A"
+        value: "0.1"
+        grade: A
+        names: { en: "Jumping Front Slap Kick + (within 2 steps) Jumping Lotus Kick 360°", zh: "腾空飞脚+（2步内）腾空摆莲 360°" }
+        short: { en: "(within 2 steps)", zh: "（2步内）" }
+      - code: "312A+324B"
+        value: "0.15"
+        grade: B
+        names: { en: "Jumping Front Slap Kick + Jumping Lotus Kick 540°", zh: "腾空飞脚+腾空摆莲 540°" }
+        by-style:
+          taiji: { value: "0.1", grade: A, names: { en: "Jumping Front Slap Kick + Jumping Lotus Kick 360°", zh: "腾空飞脚+腾空摆莲 360°" } }
+      - code: "312A+324C"
+        value: "0.2"
+        grade: C
+        names: { en: "Jumping Front Slap Kick + Jumping Lotus Kick 630° (F)/720°", zh: "腾空飞脚+腾空摆莲 630°（女）/720°" }
+        by-style:
+          taiji: { value: "0.15", grade: B, names: { en: "Jumping Front Slap Kick + Jumping Lotus Kick 450° (F)/540°", zh: "腾空飞脚+腾空摆莲 450°（女）/540°" } }
+      - code: "312A+335A"
+        value: "0.15"
+        grade: B
+        names: { en: "Jumping Front Slap Kick + (within 1 step) Aerial Cartwheel", zh: "腾空飞脚+（1步内）侧空翻" }
+        short: { en: "(within 1 step)", zh: "（1步内）" }
+      - code: "312A+346B"
+        value: "0.15"
+        grade: B
+        names: { en: "Jumping Front Slap Kick + (within 2 steps) Single Step Back Flip", zh: "腾空飞脚+（2步内）单跳后空翻" }
+        short: { en: "(within 2 steps)", zh: "（2步内）" }
+      - code: "312A+353B"
+        value: "0.1"
+        grade: A
+        names: { en: "Jumping Front Slap Kick + (within 4 steps) Butterfly Twist 360°", zh: "腾空飞脚+（4步内）旋子转体 360°" }
+        short: { en: "(within 4 steps)", zh: "（4步内）" }
+      - code: "312A+353C"
+        value: "0.2"
+        grade: C
+        names: { en: "Jumping Front Slap Kick + (within 4 steps) Butterfly Twist 720°", zh: "腾空飞脚+（4步内）旋子转体 720°" }
+        short: { en: "(within 4 steps)", zh: "（4步内）" }
+      - code: "312A+6"
+        value: "0.1"
+        grade: A
+        names: { en: "Jumping Front Slap Kick + Cross-Legged Sitting", zh: "腾空飞脚+坐盘" }
+        short: { en: "Cross-Legged Sitting", zh: "坐盘" }
+      - code: "312A+9"
+        value: "0.1"
+        grade: A
+        names: { en: "Throw + Jumping Front Slap Kick + Catch", zh: "抛+腾空飞脚+接" }
+        short: { en: "Throw + Catch", zh: "抛+接" }
+      - code: "312B+8"
+        value: "0.15"
+        grade: B
+        names: { en: "Jumping Front Straight Kick + Landing on takeoff foot", zh: "腾空正踢腿+起跳脚落地" }
+        short: { en: "Landing on takeoff foot", zh: "起跳脚落地" }
+      - code: "323A+1"
+        value: "0.1"
+        grade: A
+        names: { en: "Tornado Kick 360° + Horse Stance", zh: "旋风脚 360°+马步" }
+        short: { en: "Horse Stance", zh: "马步" }
+      - code: "323A+2"
+        value: "0.1"
+        grade: A
+        names: { en: "Tornado Kick 360° + Butterfly Stance", zh: "旋风脚 360°+蝶步" }
+        short: { en: "Butterfly Stance", zh: "蝶步" }
+      - code: "323A+3"
+        value: "0.15"
+        grade: B
+        names: { en: "Tornado Kick 360° + Single Raised-Knee Stance", zh: "旋风脚 360°+提膝独立" }
+        short: { en: "Single Raised-Knee Stance", zh: "提膝独立" }
+        by-style:
+          nanquan: { value: "0.2", grade: C }
+          taiji: { value: "0.1", grade: A, names: { en: "Tornado Kick 180° + Single Raised-Knee Stance", zh: "旋风脚 180°+提膝独立" } }
+      - code: "323A+312A"
+        value: "0.1"
+        grade: A
+        names: { en: "Tornado Kick 360° + (within 2 steps) Jumping Front Slap Kick", zh: "旋风脚 360°+（2步内）腾空飞脚" }
+        short: { en: "(within 2 steps)", zh: "（2步内）" }
+      - code: "323A+324A"
+        value: "0.1"
+        grade: A
+        names: { en: "Tornado Kick 360° + Jumping Lotus Kick 360°", zh: "旋风脚 360°+腾空摆莲 360°" }
+        by-style:
+          nanquan: { names: { en: "Tornado Kick 360° + Jumping Lotus Kick 360°", zh: "旋风脚 360°+腾空外摆腿 360°" } }
+      - code: "323A+324B"
+        value: "0.15"
+        grade: B
+        names: { en: "Tornado Kick 360° + Jumping Lotus Kick 540°", zh: "旋风脚 360°+腾空摆莲 540°" }
+        by-style:
+          nanquan: { names: { en: "Tornado Kick 360° + Jumping Lotus Kick 540°", zh: "旋风脚 360°+腾空外摆腿 540°" } }
+      - code: "323A+346B"
+        value: "0.2"
+        grade: C
+        names: { en: "Tornado Kick 360° + (within 2 steps) Single Step Back Flip", zh: "腾空外摆腿 540°+（2步内）单跳后空翻" }
+        short: { en: "(within 2 steps)", zh: "（2步内）" }
+      - code: "323A+353B"
+        value: "0.1"
+        grade: A
+        names: { en: "Tornado Kick 360° + (within 4 steps) Butterfly Twist 360°", zh: "旋风脚360°+（4步内）旋子转体360°" }
+        short: { en: "(within 4 steps)", zh: "（4步内）" }
+      - code: "323A+353C"
+        value: "0.2"
+        grade: C
+        names: { en: "Tornado Kick 360° + (within 4 steps) Butterfly Twist 720°", zh: "旋风脚 360°+（4步内）旋子转体 720°" }
+        short: { en: "(within 4 steps)", zh: "（4步内）" }
+      - code: "323A+4"
+        value: "0.1"
+        grade: A
+        names: { en: "Tornado Kick 360° + Falling Front Split", zh: "旋风脚 360°+跌竖叉" }
+        short: { en: "Falling Front Split", zh: "跌竖叉" }
+      - code: "323A+6"
+        value: "0.1"
+        grade: A
+        names: { en: "Tornado Kick 360° + Cross-Legged Sitting", zh: "旋风脚 360°+坐盘" }
+        short: { en: "Cross-Legged Sitting", zh: "坐盘" }
+      - code: "323A+9"
+        value: "0.15"
+        grade: B
+        names: { en: "Throw + Tornado Kick 360° + Catch", zh: "抛+旋风脚 360°+接" }
+        short: { en: "Throw + Catch", zh: "抛+接" }
+      - code: "323B+1"
+        value: "0.15"
+        grade: B
+        names: { en: "Tornado Kick 540° + Horse Stance", zh: "旋风脚 540°+马步" }
+        short: { en: "Horse Stance", zh: "马步" }
+      - code: "323B+2"
+        value: "0.15"
+        grade: B
+        names: { en: "Tornado Kick 540° + Butterfly Stance", zh: "旋风脚 540°+蝶步" }
+        short: { en: "Butterfly Stance", zh: "蝶步" }
+      - code: "323B+3"
+        value: "0.2"
+        grade: C
+        names: { en: "Tornado Kick 540° + Single Raised-Knee Stance", zh: "旋风脚 540°+提膝独立" }
+        short: { en: "Single Raised-Knee Stance", zh: "提膝独立" }
+        by-style:
+          taiji: { names: { en: "Tornado Kick 360° + Single Raised-Knee Stance", zh: "旋风脚 360°+提膝独立" } }
+      - code: "323B+324B"
+        value: "0.2"
+        grade: C
+        names: { en: "Tornado Kick 540° + Jumping Lotus Kick 540°", zh: "旋风脚 540°+腾空摆莲 540°" }
+        by-style:
+          nanquan: { names: { en: "Tornado Kick 540° + Jumping Lotus Kick 540°", zh: "旋风脚 540°+腾空外摆腿 540°" } }
+      - code: "323B+324C"
+        value: "0.25"
+        grade: D
+        names: { en: "Tornado Kick 540° + Jumping Lotus Kick 630° (F)/720°", zh: "旋风脚 540°+腾空摆莲 630°（女）/720°" }
+        by-style:
+          nanquan: { value: "0.2", grade: C, names: { en: "Tornado Kick 540° + Jumping Lotus Kick 630° (F)/720°", zh: "旋风脚 540°+腾空外摆腿 630°（女）/720°" } }
+      - code: "323B+4"
+        value: "0.15"
+        grade: B
+        names: { en: "Tornado Kick 540° + Falling Front Split", zh: "旋风脚 540°+跌竖叉" }
+        short: { en: "Falling Front Split", zh: "跌竖叉" }
+      - code: "323B+6"
+        value: "0.15"
+        grade: B
+        names: { en: "Tornado Kick 540° + Cross-Legged Sitting", zh: "旋风脚 540°+坐盘" }
+        short: { en: "Cross-Legged Sitting", zh: "坐盘" }
+      - code: "323B+8"
+        value: "0.1"
+        grade: A
+        names: { en: "Tornado Kick 360° + Landing on takeoff foot", zh: "旋风脚 360°+起跳脚落地" }
+        short: { en: "Landing on takeoff foot", zh: "起跳脚落地" }
+      - code: "323C+1"
+        value: "0.2"
+        grade: C
+        names: { en: "Tornado Kick 630° (F)/720° + Horse Stance", zh: "旋风脚 630°（女）/720°+马步" }
+        short: { en: "Horse Stance", zh: "马步" }
+        by-style:
+          nanquan: { value: "0.25", grade: D }
+      - code: "323C+3"
+        value: "0.25"
+        grade: D
+        names: { en: "Tornado Kick 450° (F)/540° + Single Raised-Knee Stance", zh: "旋风脚 450°（女）/540°+提膝独立" }
+        short: { en: "Single Raised-Knee Stance", zh: "提膝独立" }
+      - code: "323C+4"
+        value: "0.25"
+        grade: D
+        names: { en: "Tornado Kick 630° (F)/720° + Falling Front Split", zh: "旋风脚 630°（女）/720°+跌竖叉" }
+        short: { en: "Falling Front Split", zh: "跌竖叉" }
+      - code: "323C+6"
+        value: "0.2"
+        grade: C
+        names: { en: "Tornado Kick 630° (F)/720° + Cross-Legged Sitting", zh: "旋风脚 630°（女）/720°+坐盘" }
+        short: { en: "Cross-Legged Sitting", zh: "坐盘" }
+      - code: "324A+1"
+        value: "0.1"
+        grade: A
+        names: { en: "Jumping Lotus Kick 360° + Horse Stance", zh: "腾空摆莲 360°+马步" }
+        short: { en: "Horse Stance", zh: "马步" }
+        by-style:
+          nanquan: { names: { en: "Jumping Lotus Kick 360° + Horse Stance", zh: "腾空外摆腿 360°+马步" } }
+      - code: "324A+3"
+        value: "0.15"
+        grade: B
+        names: { en: "Jumping Lotus Kick 360° + Single Raised-Knee Stance", zh: "腾空摆莲 360°+提膝独立" }
+        short: { en: "Single Raised-Knee Stance", zh: "提膝独立" }
+        by-style:
+          nanquan: { value: "0.2", grade: C, names: { en: "Jumping Lotus Kick 360° + Single Raised-Knee Stance", zh: "腾空外摆腿 360°+提膝独立" } }
+      - code: "324A+346A"
+        value: "0.1"
+        grade: A
+        names: { en: "Jumping Lotus Kick 360° + No-Step Back Flip", zh: "腾空外摆腿 360°+原地后空翻" }
+      - code: "324A+346B"
+        value: "0.15"
+        grade: B
+        names: { en: "Jumping Lotus Kick 360° + (within 2 steps) Single Step Back Flip", zh: "腾空外摆腿 360°+（2步内）单跳后空翻" }
+        short: { en: "(within 2 steps)", zh: "（2步内）" }
+      - code: "324A+4"
+        value: "0.1"
+        grade: A
+        names: { en: "Jumping Lotus Kick 360° + Falling Front Split", zh: "腾空摆莲 360°+跌竖叉" }
+        short: { en: "Falling Front Split", zh: "跌竖叉" }
+      - code: "324A+6"
+        value: "0.1"
+        grade: A
+        names: { en: "Jumping Lotus Kick 360° + Cross-Legged Sitting", zh: "腾空摆莲360°+坐盘" }
+        short: { en: "Cross-Legged Sitting", zh: "坐盘" }
+      - code: "324A+7"
+        value: "0.1"
+        grade: A
+        names: { en: "Jumping Lotus Kick 360° + Bow Stance", zh: "腾空摆莲 360°+弓步" }
+        short: { en: "Bow Stance", zh: "弓步" }
+      - code: "324A+9"
+        value: "0.15"
+        grade: B
+        names: { en: "Throw + Jumping Lotus Kick 360° + Catch", zh: "抛+腾空摆莲 360°+接" }
+        short: { en: "Throw + Catch", zh: "抛+接" }
+      - code: "324B+0"
+        value: "0.2"
+        grade: C
+        names: { en: "Jumping Lotus Kick 540° + Crouching Stance", zh: "腾空摆莲 540°+仆步" }
+        short: { en: "Crouching Stance", zh: "仆步" }
+        by-style:
+          nanquan: { names: { en: "Jumping Lotus Kick 540° + Crouching Stance", zh: "腾空外摆腿 540°+仆步" } }
+      - code: "324B+1"
+        value: "0.15"
+        grade: B
+        names: { en: "Jumping Lotus Kick 540° + Horse Stance", zh: "腾空摆莲 540°+马步" }
+        short: { en: "Horse Stance", zh: "马步" }
+        by-style:
+          nanquan: { names: { en: "Jumping Lotus Kick 540° + Horse Stance", zh: "腾空外摆腿 540°+马步" } }
+      - code: "324B+3"
+        value: "0.2"
+        grade: C
+        names: { en: "Jumping Lotus Kick 540° + Single Raised-Knee Stance", zh: "腾空摆莲 540°+提膝独立" }
+        short: { en: "Single Raised-Knee Stance", zh: "提膝独立" }
+        by-style:
+          taiji: { names: { en: "Jumping Lotus Kick 360° + Single Raised-Knee Stance", zh: "腾空摆莲 360°+提膝独立" } }
+      - code: "324B+346B"
+        value: "0.2"
+        grade: C
+        names: { en: "Jumping Lotus Kick 540° + (within 2 steps) Single Step Back Flip", zh: "腾空外摆腿 540°+（2步内）单跳后空翻" }
+        short: { en: "(within 2 steps)", zh: "（2步内）" }
+      - code: "324B+5"
+        value: "0.15"
+        grade: B
+        names: { en: "Jumping Lotus Kick 360° + Hurdler's Split Position", zh: "腾空摆莲 360°+跌叉" }
+        short: { en: "Hurdler's Split Position", zh: "跌叉" }
+      - code: "324B+6"
+        value: "0.15"
+        grade: B
+        names: { en: "Jumping Lotus Kick 540° + Cross-Legged Sitting", zh: "腾空摆莲 540°+坐盘" }
+        short: { en: "Cross-Legged Sitting", zh: "坐盘" }
+      - code: "324B+8"
+        value: "0.1"
+        grade: A
+        names: { en: "Jumping Lotus Kick 540° + Landing on takeoff foot", zh: "腾空外摆腿 540°+起跳脚落地" }
+        short: { en: "Landing on takeoff foot", zh: "起跳脚落地" }
+      - code: "324C+1"
+        value: "0.25"
+        grade: D
+        names: { en: "Jumping Lotus Kick 630° (F)/720° + Horse Stance", zh: "腾空摆莲 630°（女）/720°+马步" }
+        short: { en: "Horse Stance", zh: "马步" }
+        by-style:
+          nanquan: { names: { en: "Jumping Lotus Kick 630° (F)/720° + Horse Stance", zh: "腾空外摆腿 630°（女）/720°+马步" } }
+      - code: "324C+3"
+        value: "0.25"
+        grade: D
+        names: { en: "Jumping Lotus Kick 450° (F)/540° + Single Raised-Knee Stance", zh: "腾空摆莲 450°（女）/540°+提膝独立" }
+        short: { en: "Single Raised-Knee Stance", zh: "提膝独立" }
+      - code: "324C+5"
+        value: "0.2"
+        grade: C
+        names: { en: "Jumping Lotus Kick 450° (F)/540° + Hurdler's Split Position", zh: "腾空摆莲 450°（女）/540°+跌叉" }
+        short: { en: "Hurdler's Split Position", zh: "跌叉" }
+      - code: "324C+6"
+        value: "0.2"
+        grade: C
+        names: { en: "Jumping Lotus Kick 630° (F)/720° + Cross-Legged Sitting", zh: "腾空摆莲 630°（女）/720°+坐盘" }
+        short: { en: "Cross-Legged Sitting", zh: "坐盘" }
+      - code: "333A+244A"
+        value: "0.15"
+        grade: B
+        names: { en: "Butterfly Kick + Front Sweep 540°", zh: "旋子+前扫腿 540°" }
+      - code: "333A+353B"
+        value: "0.1"
+        grade: A
+        names: { en: "Butterfly Kick + (within 1 step) Butterfly Twist 360°", zh: "旋子+（1步内）旋子转体 360°" }
+        short: { en: "(within 1 step)", zh: "（1步内）" }
+      - code: "333A+353C"
+        value: "0.2"
+        grade: C
+        names: { en: "Butterfly Kick + (within 4 steps) Butterfly Twist 720°", zh: "旋子+（4步内）旋子转体 720°" }
+        short: { en: "(within 4 steps)", zh: "（4步内）" }
+      - code: "333A+6"
+        value: "0.1"
+        grade: A
+        names: { en: "Butterfly Kick + Cross-Legged Sitting", zh: "旋子+坐盘" }
+        short: { en: "Cross-Legged Sitting", zh: "坐盘" }
+      - code: "335A+10"
+        value: "0.1"
+        grade: A
+        names: { en: "Aerial Cartwheel + Scissor Position", zh: "侧空翻+剪势" }
+        short: { en: "Scissor Position", zh: "剪势" }
+      - code: "335A+323B"
+        value: "0.15"
+        grade: B
+        names: { en: "Aerial Cartwheel + (within 4 steps) Tornado Kick 540°", zh: "侧空翻+（4步内）旋风脚 540°" }
+        short: { en: "(within 4 steps)", zh: "（4步内）" }
+      - code: "335A+323C"
+        value: "0.2"
+        grade: C
+        names: { en: "Aerial Cartwheel + (within 4 steps) Tornado Kick 630° (F)/720°", zh: "侧空翻+（4步内）旋风脚 630°（女）/720°" }
+        short: { en: "(within 4 steps)", zh: "（4步内）" }
+      - code: "335A+353B"
+        value: "0.1"
+        grade: A
+        names: { en: "Aerial Cartwheel + (within 4 steps) Butterfly Twist 360°", zh: "侧空翻+（4步内）旋子转体 360°" }
+        short: { en: "(within 4 steps)", zh: "（4步内）" }
+      - code: "335A+353C"
+        value: "0.2"
+        grade: C
+        names: { en: "Aerial Cartwheel + (within 4 steps) Butterfly Twist 720°", zh: "侧空翻+（4步内）旋子转体 720°" }
+        short: { en: "(within 4 steps)", zh: "（4步内）" }
+      - code: "335A+4"
+        value: "0.1"
+        grade: A
+        names: { en: "Aerial Cartwheel + Falling Front Split", zh: "侧空翻+跌竖叉" }
+        short: { en: "Falling Front Split", zh: "跌竖叉" }
+      - code: "346A+2"
+        value: "0.1"
+        grade: A
+        names: { en: "No-Step Back Flip + Butterfly Stance", zh: "原地后空翻+蝶步" }
+        short: { en: "Butterfly Stance", zh: "蝶步" }
+      - code: "346B+11"
+        value: "0.2"
+        grade: C
+        names: { en: "Single Step Back Flip + Scorpion Stance", zh: "单跳后空翻+蝎势" }
+        short: { en: "Scorpion Stance", zh: "蝎势" }
+      - code: "346B+2"
+        value: "0.15"
+        grade: B
+        names: { en: "Single Step Back Flip + Butterfly Stance", zh: "单跳后空翻+蝶步" }
+        short: { en: "Butterfly Stance", zh: "蝶步" }
+      - code: "353B+323B"
+        value: "0.15"
+        grade: B
+        names: { en: "Butterfly Twist 360° + (within 4 steps) Tornado Kick 540°", zh: "旋子转体 360°+（4步内）旋风脚 540°" }
+        short: { en: "(within 4 steps)", zh: "（4步内）" }
+      - code: "353B+323C"
+        value: "0.2"
+        grade: C
+        names: { en: "Butterfly Twist 360° + (within 4 steps) Tornado Kick 630° (F)/720°", zh: "旋子转体 360°+（4步内）旋风脚 630°（女）/720°" }
+        short: { en: "(within 4 steps)", zh: "（4步内）" }
+      - code: "353B+4"
+        value: "0.15"
+        grade: B
+        names: { en: "Butterfly Twist 360° + Falling Front Split", zh: "旋子转体 360°+跌竖叉" }
+        short: { en: "Falling Front Split", zh: "跌竖叉" }
+      - code: "353C+4"
+        value: "0.25"
+        grade: D
+        names: { en: "Butterfly Twist 720° + Falling Front Split", zh: "旋子转体 720°+跌竖叉" }
+        short: { en: "Falling Front Split", zh: "跌竖叉" }
+      - code: "445A+9"
+        value: "0.1"
+        grade: A
+        names: { en: "Throw + Forward Dive Roll + Catch", zh: "抛+抢背+接" }
+        short: { en: "Throw + Catch", zh: "抛+接" }
+      - code: "447A+2"
+        value: "0.15"
+        grade: B
+        names: { en: "Carp Kip-Up + Butterfly Stance", zh: "鲤鱼打挺+碟步" }
+        short: { en: "Butterfly Stance", zh: "碟步" }
+
+result:
+  formula: "A + B - adjustments"
+  rounding: { places: 2, mode: half-up }   # D8
+  adjustments:
+    increment: "0.05"
+    predefined: [choreography, a-deductions]   # 11.3: any code may also be applied by the head judge alone
+    time:   # Article 26 §1.1: 0.1 per started 2 s under or over time (5 s for the taiji family)
+      - { style-groups: [changquan, nanquan], per: 2s, value: "0.1" }
+      - { style-groups: [taiji], per: 5s, value: "0.1" }
+  time-limits:   # Article 11, optional routines, adult divisions. Junior, children and
+                 # compulsory routines have other limits; an event may override these.
+    - { style-groups: [changquan, nanquan], minimum: 1m20s, maximum: 1m35s }
+    - { style-groups: [taiji], minimum: 2m45s, maximum: 3m15s }
+
+tie-breaks:   # D7, Article 14 §5.2
+  - { value: result, direction: higher }
+  - { value: component, panel: B, direction: higher }
+  - { value: lowest-discarded, panel: B, direction: higher }
+
+presentation:
+  after-publish:
+    judges-see: [own-input, panel-component]
+  display:
+    show: [final, adjustments, rank]
+    panels:
+      - { panel: A, detail: codes }
+      - { panel: B, detail: component }
+
+examples:
+  - name: "D2, D13: quality of movements starts from 7.0 without a difficulty panel"
+    style: changquan
+    inputs:
+      A:
+        "1": [{ at: 10s, code: 30 }, { at: 20s, code: 72 }, { at: 21s, code: 72 }]
+        "2": [{ at: 13s, code: 30 }, { at: 22.5s, code: 72 }]
+        "3": [{ at: 13.5s, code: 30 }, { at: 30s }]
+      B: { "1": "2.60", "2": "2.70", "3": "2.65", "4": "2.80", "5": "2.50", head: "2.70" }
+    expect:
+      result: "9.26"   # 6.6 + 2.663 = 9.263
+      components: { A: "6.6", B: "2.663" }
+
+  - name: "D9, D13: the head judge's B score makes five, and a choreography code comes off the A score"
+    style: changquan
+    inputs:
+      B: { "1": "2.60", "2": "2.70", "3": "2.65", "4": "2.80", head: "2.50" }
+    adjustments:
+      - { code: 86, value: "0.5", reason: "No music" }
+    expect:
+      result: "9.15"   # A 7.0 − 0.5 = 6.5; 6.5 + 2.650
+      components: { A: "6.5", B: "2.650" }
+
+  - name: "11.3: a deduction code applied by the head judge alone is a deduction of the A score, an A-panel code and a choreography code alike; an amount with a reason is an adjustment of the result"
+    style: changquan
+    inputs:
+      A:
+        # Judges 1 and 2 agree on code 30 (0.1). No judge marked the fall: the
+        # head judge applies 72 (0.3), which needs no agreement, and the
+        # choreography code 80 (0.2).
+        "1": [{ at: 10s, code: 30 }]
+        "2": [{ at: 11s, code: 30 }]
+      B: { "1": "2.50", "2": "2.50", "3": "2.50", "4": "2.50", "5": "2.50" }
+    adjustments:
+      - { code: 72, value: "0.3", reason: "72 Fall" }
+      - { code: 80, value: "0.2", reason: "80 Missing compulsory technique" }
+      - { value: "0.1", reason: "Under time by 1 s: 0.1 per 2 s started" }
+    expect:
+      result: "8.80"   # A 7.0 − 0.1 − 0.3 − 0.2 = 6.4; 6.4 + 2.500 − 0.1
+      components: { A: "6.4", B: "2.500" }
+
+  - name: "No marks: quality of movements is the full 7.0"
+    style: taijiquan
+    inputs:
+      B: { "1": "2.50", "2": "2.50", "3": "2.50", "4": "2.50", "5": "2.50" }
+    expect:
+      result: "9.50"
+      components: { A: "7.0", B: "2.500" }

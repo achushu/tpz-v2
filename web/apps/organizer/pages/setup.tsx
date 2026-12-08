@@ -1,0 +1,197 @@
+// Setup (2.1, 1.4): the competition's name, theme and labels; the settings
+// that steer the day (join code, auto-advance, display time and language,
+// head judge abandonment, timing defaults); pause and resume (19.10);
+// exports (2.12, 17.5); the reset to before any event was judged (13.10).
+import { useEffect, useState } from 'preact/hooks';
+import { t } from '../../../shared/i18n';
+import { useStore } from '../../../shared/store';
+import { Button, Confirm } from '../../../shared/ui';
+import { api, command, download, state } from '../org';
+
+interface BackupStatus {
+  config: { location: string; interval: number; keep: number };
+  last?: { path: string; at: string; last_seq: number; size: number; scheduled: boolean };
+  last_error?: string; next_due?: string; kept: number; running: boolean;
+}
+
+const themes = ['red', 'blue', 'green', 'dark'];
+const categories = ['gender', 'age_group', 'experience'];
+
+export function SetupPage() {
+  const s = useStore(state);
+  const m = s.manage!;
+  const comp = m.competition;
+  const [name, setName] = useState(comp ? comp.name : '');
+  const [theme, setTheme] = useState(comp ? comp.theme : 'red');
+  const settings = (comp && comp.settings) || {};
+  const [labelText, setLabelText] = useState<Record<string, string>>({});
+
+  const create = () => void command('competition.create', 'competition', { name, theme });
+  const update = (patch: Record<string, unknown>) => void command('competition.update', 'competition', patch);
+  const setSetting = (key: string, value: unknown) => update({ settings: { [key]: value } });
+  const status = comp ? comp.status : '';
+
+  return (
+    <div class="page setup" data-testid="setup">
+      <AddressCard />
+      <section class="card">
+        <h2>{t('org.setup.competition')}</h2>
+        <div class="row-fields">
+          <label class="field"><span>{t('org.setup.name')}</span><input type="text" value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} data-testid="comp-name" /></label>
+          <label class="field"><span>{t('org.setup.theme')}</span>
+            <select value={theme} onChange={(e) => setTheme((e.target as HTMLSelectElement).value)} data-testid="comp-theme">{themes.map((x) => <option key={x} value={x}>{x}</option>)}</select></label>
+          {!comp ? <Button kind="primary" disabled={!name.trim()} onClick={create} testid="comp-create">{t('org.setup.create')}</Button>
+            : <Button kind="primary" disabled={!name.trim()} onClick={() => update({ name, theme })} testid="comp-save">{t('org.setup.save')}</Button>}
+        </div>
+        {comp ? (
+          <div class="row-fields">
+            <span class="muted">{t('org.setup.status')}: <strong data-testid="comp-status">{status}</strong></span>
+            {status !== 'running' ? <Button onClick={() => void command('competition.status', 'competition', { status: 'running' })} testid="status-running">{t('org.setup.resume')}</Button> : null}
+            {status === 'running' ? <Button onClick={() => void command('competition.status', 'competition', { status: 'paused' })} testid="status-paused">{t('org.setup.pause')}</Button> : null}
+            {status !== 'finished' && status !== 'setup' ? <Button onClick={() => void command('competition.status', 'competition', { status: 'finished' })} testid="status-finished">{t('org.setup.finish')}</Button> : null}
+          </div>
+        ) : null}
+      </section>
+      {comp ? (
+        <section class="card">
+          <h2>{t('org.setup.labels')}</h2>
+          <p class="muted">{t('org.setup.labels.text')}</p>
+          {categories.map((c) => (
+            <div class="row-fields" key={c}>
+              <label class="field"><span>{t('org.label.' + c)}</span>
+                <input type="text" value={labelText[c] !== undefined ? labelText[c] : (m.labels[c] || []).join(', ')} onInput={(e) => setLabelText({ ...labelText, [c]: (e.target as HTMLInputElement).value })} data-testid={'labels-' + c} /></label>
+              <Button onClick={() => { const values = (labelText[c] !== undefined ? labelText[c] : (m.labels[c] || []).join(', ')).split(',').map((x) => x.trim()).filter(Boolean); void command('labels.set', 'labels/' + c, { category: c, values }); }} testid={'labels-save-' + c}>{t('org.setup.save')}</Button>
+            </div>
+          ))}
+        </section>
+      ) : null}
+      {comp ? (
+        <section class="card">
+          <h2>{t('org.setup.settings')}</h2>
+          <Setting label={t('org.setting.join_code')} value={String(settings.join_code || '')} onSave={(v) => setSetting('join_code', v)} testid="setting-join-code" />
+          <Setting label={t('org.setting.auto_advance')} value={settings.auto_advance === false ? 'off' : 'on'} kind="toggle" onSave={(v) => setSetting('auto_advance', v === 'on')} testid="setting-auto-advance" />
+          <Setting label={t('org.setting.auto_advance_seconds')} value={String(settings.auto_advance_seconds ?? 8)} kind="number" onSave={(v) => setSetting('auto_advance_seconds', Number(v))} testid="setting-auto-advance-seconds" />
+          <Setting label={t('org.setting.display_result_seconds')} value={String(settings.display_result_seconds ?? 20)} kind="number" onSave={(v) => setSetting('display_result_seconds', Number(v))} testid="setting-display-seconds" />
+          <Setting label={t('org.setting.display_language')} value={String(settings.display_language || 'en')} kind="lang" onSave={(v) => setSetting('display_language', v)} testid="setting-display-language" />
+          <Setting label={t('org.setting.display_show_timer')} value={settings.display_show_timer === true ? 'on' : 'off'} kind="toggle" onSave={(v) => setSetting('display_show_timer', v === 'on')} testid="setting-display-timer" />
+          <Setting label={t('org.setting.head_judge_abandon_seconds')} value={String(settings.head_judge_abandon_seconds ?? 120)} kind="number" onSave={(v) => setSetting('head_judge_abandon_seconds', Number(v))} testid="setting-abandon" />
+          <Setting label={t('org.setting.default_cycle_seconds')} value={String(settings.default_cycle_seconds ?? 150)} kind="number" onSave={(v) => setSetting('default_cycle_seconds', Number(v))} testid="setting-cycle" />
+          <Setting label={t('org.setting.timing_outlier_seconds')} value={String(settings.timing_outlier_seconds ?? 900)} kind="number" onSave={(v) => setSetting('timing_outlier_seconds', Number(v))} testid="setting-outlier" />
+        </section>
+      ) : null}
+      {comp ? (
+        <section class="card">
+          <h2>{t('org.setup.exports')}</h2>
+          <div class="row-fields">
+            <Button onClick={() => void download('/api/export/competition-file', 'competition.yaml')} testid="export-file">{t('org.setup.export.file')}</Button>
+            <Button onClick={() => void download('/api/export/log', 'competition-log.zip')} testid="export-log">{t('org.setup.export.log')}</Button>
+          </div>
+          <p class="muted">{t('org.setup.exports.text')}</p>
+        </section>
+      ) : null}
+      {comp ? <BackupCard settings={settings} setSetting={setSetting} /> : null}
+      {comp ? <ResetCard name={comp.name} /> : null}
+    </div>
+  );
+}
+
+/** Scheduled and on-demand backups (17.5): location, interval, the last one taken. */
+function BackupCard(props: { settings: Record<string, unknown>; setSetting: (key: string, value: unknown) => void }) {
+  const [status, setStatus] = useState<BackupStatus | null>(null);
+  const [message, setMessage] = useState('');
+  const load = async () => { const r = await api<BackupStatus>('GET', '/api/backup'); if (r.ok) setStatus(r.data); };
+  useEffect(() => { void load(); const id = window.setInterval(() => void load(), 10000); return () => window.clearInterval(id); }, []);
+  const now = async () => {
+    setMessage('…');
+    const r = await api<{ path: string; last_seq: number } & { error?: string }>('POST', '/api/backup');
+    setMessage(r.ok ? t('org.backup.done', { path: r.data.path, n: r.data.last_seq }) : (r.data.error || t('org.backup.failed')));
+    void load();
+  };
+  const interval = props.settings.backup_interval_minutes;
+  return (
+    <section class="card" data-testid="backups">
+      <h2>{t('org.backup.title')}</h2>
+      <p class="muted">{t('org.backup.text')}</p>
+      <Setting label={t('org.setting.backup_location')} value={String(props.settings.backup_location || '')} onSave={(v) => props.setSetting('backup_location', v)} testid="setting-backup-location" />
+      <Setting label={t('org.setting.backup_interval_minutes')} value={String(interval === undefined ? 15 : interval)} kind="number" onSave={(v) => props.setSetting('backup_interval_minutes', Number(v))} testid="setting-backup-interval" />
+      <Setting label={t('org.setting.backup_keep')} value={String(props.settings.backup_keep ?? 96)} kind="number" onSave={(v) => props.setSetting('backup_keep', Number(v))} testid="setting-backup-keep" />
+      <div class="row-fields">
+        <Button kind="primary" disabled={!props.settings.backup_location} onClick={() => void now()} testid="backup-now">{t('org.backup.now')}</Button>
+        <span class="muted" data-testid="backup-message">{message}</span>
+      </div>
+      {status ? (
+        <p class="muted small" data-testid="backup-status">
+          {status.last ? t('org.backup.last', { time: new Date(status.last.at).toLocaleTimeString(), path: status.last.path, n: status.last.last_seq }) : t('org.backup.none')}
+          {status.last_error ? ' · ' + t('org.backup.error', { error: status.last_error }) : ''}
+          {status.next_due ? ' · ' + t('org.backup.next', { time: new Date(status.next_due).toLocaleTimeString() }) : ' · ' + t('org.backup.off')}
+          {' · ' + t('org.backup.kept', { n: status.kept })}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+/**
+ * Reset (13.10): back to before any event was judged, after a confirmation
+ * that states the effect. The setup stays; the audit trail keeps the rest.
+ */
+function ResetCard(props: { name: string }) {
+  const [asking, setAsking] = useState(false);
+  const [done, setDone] = useState(false);
+  const reset = async () => {
+    setAsking(false);
+    const a = await command('competition.reset', 'competition', { confirm: 'confirmed' });
+    setDone(a.accepted);
+  };
+  return (
+    <section class="card danger-zone" data-testid="reset">
+      <h2>{t('org.setup.reset.title')}</h2>
+      <p class="muted">{t('org.setup.reset.text')}</p>
+      <div class="row-fields">
+        <Button kind="danger" onClick={() => { setDone(false); setAsking(true); }} testid="reset-competition">{t('org.setup.reset.button')}</Button>
+        {done ? <span class="muted" data-testid="reset-done">{t('org.setup.reset.done')}</span> : null}
+      </div>
+      {asking ? <Confirm title={t('org.setup.reset.title')} text={t('org.setup.reset.confirm', { name: props.name })} yes={t('org.setup.reset.yes')} danger onYes={() => void reset()} onNo={() => setAsking(false)} testid="reset-confirm" /> : null}
+    </section>
+  );
+}
+
+/** The address clients open and its scannable code (1.3). */
+function AddressCard() {
+  const [info, setInfo] = useState<{ address: string; code: string; version: string } | null>(null);
+  useEffect(() => { void api<{ address: string; code: string; version: string }>('GET', '/api/address').then((r) => { if (r.ok) setInfo(r.data); }); }, []);
+  if (!info) return null;
+  return (
+    <section class="card address-card" data-testid="address">
+      <h2>{t('org.address.title')}</h2>
+      <div class="row-fields">
+        <img src={info.code} alt="" class="address-code" />
+        <div>
+          <p><strong data-testid="address-url">{info.address}</strong></p>
+          <p class="muted small">{t('org.address.text')}</p>
+          <p class="muted small">{t('org.address.version', { version: info.version })}</p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Setting(props: { label: string; value: string; kind?: 'text' | 'number' | 'toggle' | 'lang'; onSave: (v: string) => void; testid: string }) {
+  const [v, setV] = useState(props.value);
+  const [seen, setSeen] = useState(props.value);
+  if (seen !== props.value) { setSeen(props.value); setV(props.value); }
+  return (
+    <div class="row-fields setting">
+      <label class="field"><span>{props.label}</span>
+        {props.kind === 'toggle' ? (
+          <select value={v} onChange={(e) => setV((e.target as HTMLSelectElement).value)} data-testid={props.testid}><option value="on">on</option><option value="off">off</option></select>
+        ) : props.kind === 'lang' ? (
+          <select value={v} onChange={(e) => setV((e.target as HTMLSelectElement).value)} data-testid={props.testid}><option value="en">English</option><option value="zh">中文</option></select>
+        ) : (
+          <input type={props.kind === 'number' ? 'number' : 'text'} value={v} onInput={(e) => setV((e.target as HTMLInputElement).value)} data-testid={props.testid} />
+        )}
+      </label>
+      <Button disabled={v === props.value} onClick={() => props.onSave(v)} testid={props.testid + '-save'}>{t('org.setup.save')}</Button>
+    </div>
+  );
+}

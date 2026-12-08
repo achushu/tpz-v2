@@ -1,0 +1,3 @@
+# expect: version: version 0 is not a version this program knows
+format: tpz-competition
+version: 0

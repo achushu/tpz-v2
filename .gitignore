@@ -1,0 +1,24 @@
+# Built install and update packages
+# make-update.bat is the one maintained file there.
+/dist/*
+!/dist/make-update.bat
+
+# Third-party tooling: the portable Node and the npm packages (npm install restores these).
+tools/node/
+web/node_modules/
+
+# Build and run outputs.
+web/dist/
+web/test-results/
+tools/tpz.exe
+tools/comp/
+
+generate/data
+history/
+ref/
+specs/
+
+.DS_Store
+
+.claude/
+CLAUDE.md

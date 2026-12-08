@@ -1,0 +1,5 @@
+# expect: competitors[0]: missing property 'key'
+format: tpz-competition
+version: 1
+competitors:
+  - { name: "Wei Zhang" }

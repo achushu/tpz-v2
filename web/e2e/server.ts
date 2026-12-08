@@ -1,0 +1,124 @@
+// Runs the real server binary over a fresh competition location for a
+// scenario: imports the competition file through the task 11 pipeline
+// (`tpz import`), sets the seats and settings, serves on a fixed port, and
+// can be stopped and started again mid-scenario (17.2, 17.3).
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+export const root = resolve(here, '..', '..');
+export const scenario = (name: string): string => resolve(here, name);
+export const binary = resolve(root, 'tools', process.platform === 'win32' ? 'tpz.exe' : 'tpz');
+
+export class Server {
+  readonly location: string;
+  readonly port: number;
+  readonly url: string;
+  /** The feed listener (25.6) and a relay started with startRelay (25.8). */
+  readonly feedURL: string;
+  readonly relayURL: string;
+  private proc: ChildProcess | null = null;
+  private relay: ChildProcess | null = null;
+  private output = '';
+
+  constructor(port = 18090) {
+    this.location = mkdtempSync(join(tmpdir(), 'tpz-e2e-'));
+    this.port = port;
+    this.url = `http://127.0.0.1:${port}`;
+    this.feedURL = `http://127.0.0.1:${port + 1}/feed`;
+    this.relayURL = `http://127.0.0.1:${port + 2}`;
+  }
+
+  /** Runs a tpz subcommand against the location and fails on a non-zero exit. */
+  run(...args: string[]): string {
+    const r = spawnSync(binary, args, { encoding: 'utf8' });
+    if (r.status !== 0) throw new Error(`tpz ${args.join(' ')} failed: ${r.stderr || r.stdout}`);
+    return r.stdout;
+  }
+
+  setup(file: string, rings: { key: string; judges: number; timekeeper?: boolean }[], settings: Record<string, unknown> = {}): void {
+    this.run('import', '-location', this.location, file);
+    for (const r of rings) this.run('seats', '-location', this.location, '-ring', r.key, '-judges', String(r.judges), `-timekeeper=${r.timekeeper !== false}`);
+    for (const k of Object.keys(settings)) this.run('setting', '-location', this.location, k, JSON.stringify(settings[k]));
+  }
+
+  async start(): Promise<void> {
+    this.proc = spawn(binary, ['serve', '-no-open', '-location', this.location, '-listen', `127.0.0.1:${this.port}`, '-feed-listen', `127.0.0.1:${this.port + 1}`], { stdio: ['ignore', 'pipe', 'pipe'] });
+    this.proc.stdout!.on('data', (d) => { this.output += d; });
+    this.proc.stderr!.on('data', (d) => { this.output += d; });
+    const deadline = Date.now() + 20_000;
+    while (Date.now() < deadline) {
+      try {
+        const r = await fetch(this.url + '/api/time');
+        if (r.ok) return;
+      } catch { /* not yet */ }
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    throw new Error('server did not start: ' + this.output);
+  }
+
+  /** Stops the server abruptly, as a crash or power cut would (17.4). */
+  async stop(): Promise<void> {
+    const p = this.proc;
+    if (!p) return;
+    this.proc = null;
+    const exited = new Promise<void>((r) => p.once('exit', () => r()));
+    p.kill('SIGKILL');
+    await exited;
+    // The listening socket must be free again before a restart.
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline) {
+      try { await fetch(this.url + '/api/time'); } catch { return; }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+
+  async restart(): Promise<void> {
+    await this.stop();
+    await this.start();
+  }
+
+  /** Starts the same binary in relay mode against this server's feed (25.8). */
+  async startRelay(key: string): Promise<void> {
+    const copy = join(this.location, 'relay-feed.json');
+    this.relay = spawn(binary, ['relay', '-feed', this.feedURL, '-key', key, '-listen', `127.0.0.1:${this.port + 2}`, '-interval', '500ms', '-stale', '5s', '-copy', copy, '-config', join(this.location, 'no-relay.yaml')], { stdio: ['ignore', 'pipe', 'pipe'] });
+    this.relay.stdout!.on('data', (d) => { this.output += d; });
+    this.relay.stderr!.on('data', (d) => { this.output += d; });
+    const deadline = Date.now() + 20_000;
+    while (Date.now() < deadline) {
+      try {
+        const r = await fetch(this.relayURL + '/relay/status');
+        if (r.ok) return;
+      } catch { /* not yet */ }
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    throw new Error('relay did not start: ' + this.output);
+  }
+
+  async stopRelay(): Promise<void> {
+    const p = this.relay;
+    if (!p) return;
+    this.relay = null;
+    const exited = new Promise<void>((r) => p.once('exit', () => r()));
+    p.kill('SIGKILL');
+    await exited;
+  }
+
+  async dispose(): Promise<void> {
+    await this.stopRelay();
+    await this.stop();
+    try { rmSync(this.location, { recursive: true, force: true }); } catch { /* best effort */ }
+  }
+
+  log(): string { return this.output; }
+}
+
+export interface JoinInfo { competition: string; join_code_required: boolean; rings: { id: string; name: string; seats: { id: string; kind: string; label: string; held: boolean }[] }[] }
+
+export async function joinInfo(url: string): Promise<JoinInfo> {
+  const r = await fetch(url + '/api/join');
+  return (await r.json()) as JoinInfo;
+}

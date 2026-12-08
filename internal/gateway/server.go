@@ -1,0 +1,637 @@
+package gateway
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/skip2/go-qrcode"
+
+	"tpz/internal/auth"
+	"tpz/internal/backup"
+	"tpz/internal/clock"
+	"tpz/internal/command"
+	"tpz/internal/domain"
+	"tpz/internal/feed"
+	"tpz/internal/health"
+	"tpz/internal/store"
+)
+
+// Server is the gateway for one competition.
+type Server struct {
+	store   *store.Store
+	model   *domain.Model
+	handler *command.Handler
+	monitor *health.Monitor
+	// Address is the address clients open, recorded for 1.3.
+	Address string
+	// Version is the application version served, compared with devices'.
+	Version string
+	// Static serves the client applications for every path outside /api
+	// and /ws; nil serves none.
+	Static http.Handler
+	// Checks are the server's own readiness checks (19.11), set by the
+	// program; nil reports them as "check manually".
+	Checks health.ServerChecks
+	// Backups takes the scheduled and on-demand backups (17.5); nil means
+	// none. OnRestore runs after a first-start restore replaced the store
+	// (17.6), so that the program can restart what reads it.
+	Backups   *backup.Service
+	OnRestore func()
+	// OnThresholds is told of every threshold change, so that the program
+	// can keep them across restarts (19.3).
+	OnThresholds func(health.Thresholds)
+	Logf         func(format string, args ...any)
+
+	mu       sync.Mutex
+	conns    map[*conn]bool
+	presence map[string]*presence // by device id
+	jump     clock.JumpDetector
+	// The feed's per-key rate limiter and the fetches seen this run (25.5, 25.14).
+	feedLimiter *feed.Limiter
+	fetches     map[string]time.Time
+	// AllowInsecureOrigins lets tests dial without an Origin check.
+	AllowInsecureOrigins bool
+}
+
+type presence struct {
+	conns int
+	since time.Time
+	gone  time.Time
+}
+
+// New makes a gateway. The monitor may be nil in tests that do not need it.
+func New(s *store.Store, m *domain.Model, mon *health.Monitor) *Server {
+	g := &Server{store: s, model: m, monitor: mon, conns: map[*conn]bool{}, presence: map[string]*presence{}, Logf: log.Printf}
+	g.handler = command.New(s, command.DomainPolicy{}, command.Management{Model: m})
+	g.handler.Logf = func(format string, args ...any) { g.Logf(format, args...) }
+	domain.DeviceOffline = g.offline
+	domain.ServerNow = func() domain.Instant {
+		st := s.Now()
+		return domain.Instant{Run: st.Run, Mono: st.Mono, Wall: st.Wall}
+	}
+	s.Subscribe(g.onCommit)
+	g.syncPaused()
+	return g
+}
+
+// syncPaused tells the monitor whether the competition is paused (19.10),
+// at start and whenever the status changes.
+func (g *Server) syncPaused() {
+	if g.monitor == nil {
+		return
+	}
+	paused := false
+	g.store.Read(context.Background(), func(tx *sql.Tx) error {
+		if c, _ := domain.GetCompetition(tx); c != nil {
+			paused = c.Status == domain.StatusPaused
+		}
+		return nil
+	})
+	g.monitor.SetPaused(paused)
+}
+
+// Handler returns the HTTP handler: the WebSocket endpoint, the organizer's
+// sign-in, the join information and seat codes.
+func (g *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/ws", g.serveWS)
+	mux.HandleFunc("GET /api/join", g.serveJoin)
+	mux.HandleFunc("GET /api/seat-code/{seat}", g.serveSeatCode)
+	mux.HandleFunc("GET /api/address", g.serveAddress)
+	mux.HandleFunc("GET /api/address.png", g.serveAddressCode)
+	mux.HandleFunc("GET /api/first-start", g.serveFirstStart)
+	mux.HandleFunc("POST /api/first-start", g.serveSetCredential)
+	mux.HandleFunc("POST /api/restore", g.serveRestore)
+	mux.HandleFunc("POST /api/login", g.serveLogin)
+	mux.HandleFunc("POST /api/logout", g.serveLogout)
+	mux.HandleFunc("GET /api/time", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, serverTime(g.store.Now()))
+	})
+	mux.HandleFunc("GET /api/ruleset/{id}/{version}", g.serveRuleset)
+	g.organizerRoutes(mux)
+	if g.Static != nil {
+		mux.Handle("/", g.Static)
+	}
+	return mux
+}
+
+// serveRuleset gives the applications a ruleset definition: the code tables
+// with their names per language (8.2, 20.5), the panels, the declared
+// content and the presentation. The worked examples are left out.
+func (g *Server) serveRuleset(w http.ResponseWriter, r *http.Request) {
+	version, err := strconv.Atoi(r.PathValue("version"))
+	if err != nil {
+		http.Error(w, "version must be a number", http.StatusBadRequest)
+		return
+	}
+	ref := domain.RulesetRef{ID: r.PathValue("id"), Version: version}
+	var def any
+	g.store.Read(r.Context(), func(tx *sql.Tx) error {
+		d, _ := g.model.Rulesets().Get(tx, ref)
+		if d != nil {
+			copy := *d
+			copy.Examples = nil
+			def = &copy
+		}
+		return nil
+	})
+	if def == nil {
+		http.Error(w, "no such ruleset", http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Cache-Control", "max-age=3600")
+	writeJSON(w, http.StatusOK, def)
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(v)
+}
+
+func (g *Server) serveJoin(w http.ResponseWriter, r *http.Request) {
+	var info *domain.JoinInfo
+	err := g.store.Read(r.Context(), func(tx *sql.Tx) error {
+		var err error
+		info, err = domain.GetJoinInfo(tx, g.model.Rulesets())
+		return err
+	})
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot read the competition"})
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+// serveAddress gives the address clients open and its scannable code's
+// path (1.3), for the organizer's setup page.
+func (g *Server) serveAddress(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"address": g.Address, "code": "/api/address.png", "version": g.Version})
+}
+
+func (g *Server) serveAddressCode(w http.ResponseWriter, r *http.Request) {
+	png, err := qrcode.Encode(g.Address, qrcode.Medium, 512)
+	if err != nil {
+		http.Error(w, "cannot render the code", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Write(png)
+}
+
+// serveSeatCode renders the seat's scannable code (4.7): address, ring,
+// seat, and the join code where one is set.
+func (g *Server) serveSeatCode(w http.ResponseWriter, r *http.Request) {
+	seatID := r.PathValue("seat")
+	var target string
+	err := g.store.Read(r.Context(), func(tx *sql.Tx) error {
+		seat, err := domain.GetSeat(tx, seatID)
+		if err != nil || seat == nil {
+			return errors.New("no such seat")
+		}
+		comp, err := domain.GetCompetition(tx)
+		if err != nil {
+			return err
+		}
+		code := ""
+		if comp != nil {
+			code, _ = comp.Settings[domain.SettingJoinCode].(string)
+		}
+		target = domain.JoinURL(g.Address, seat.RingID, seat.ID, code)
+		return nil
+	})
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	if r.URL.Query().Get("format") == "text" {
+		w.Header().Set("Content-Type", "text/plain")
+		fmt.Fprintln(w, target)
+		return
+	}
+	png, err := qrcode.Encode(target, qrcode.Medium, 512)
+	if err != nil {
+		http.Error(w, "cannot render the code", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Write(png)
+}
+
+func (g *Server) serveFirstStart(w http.ResponseWriter, r *http.Request) {
+	var first bool
+	g.store.Read(r.Context(), func(tx *sql.Tx) error {
+		var err error
+		first, err = auth.FirstStart(tx)
+		return err
+	})
+	writeJSON(w, http.StatusOK, map[string]bool{"first_start": first})
+}
+
+type credentials struct {
+	Name     string `json:"name"`
+	Password string `json:"password"`
+}
+
+func (g *Server) serveSetCredential(w http.ResponseWriter, r *http.Request) {
+	var c credentials
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&c); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "name and password expected"})
+		return
+	}
+	err := g.store.Aside(r.Context(), func(tx *sql.Tx) error {
+		return auth.SetFirstCredential(tx, c.Name, c.Password, time.Now())
+	})
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (g *Server) serveLogin(w http.ResponseWriter, r *http.Request) {
+	var c credentials
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&c); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "name and password expected"})
+		return
+	}
+	var token string
+	err := g.store.Aside(r.Context(), func(tx *sql.Tx) error {
+		var err error
+		token, err = auth.Login(tx, c.Name, c.Password, time.Now())
+		return err
+	})
+	if err != nil {
+		status := http.StatusUnauthorized
+		if errors.Is(err, auth.ErrFirstStart) {
+			status = http.StatusConflict
+		}
+		writeJSON(w, status, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"session": token})
+}
+
+func (g *Server) serveLogout(w http.ResponseWriter, r *http.Request) {
+	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	err := g.store.Aside(r.Context(), func(tx *sql.Tx) error { return auth.Logout(tx, token) })
+	if err != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// serveWS accepts a connection and runs it until it closes.
+func (g *Server) serveWS(w http.ResponseWriter, r *http.Request) {
+	opts := &websocket.AcceptOptions{}
+	if g.AllowInsecureOrigins {
+		opts.InsecureSkipVerify = true
+	}
+	ws, err := websocket.Accept(w, r, opts)
+	if err != nil {
+		return
+	}
+	c := newConn(g, ws)
+	g.mu.Lock()
+	g.conns[c] = true
+	g.mu.Unlock()
+	c.run(r.Context())
+	g.mu.Lock()
+	delete(g.conns, c)
+	g.mu.Unlock()
+	c.close()
+}
+
+// ---- presence ----
+
+func (g *Server) connected(device string) {
+	g.mu.Lock()
+	p := g.presence[device]
+	if p == nil {
+		p = &presence{}
+		g.presence[device] = p
+	}
+	p.conns++
+	if p.conns == 1 {
+		p.since = time.Now()
+	}
+	g.mu.Unlock()
+}
+
+func (g *Server) disconnected(device string) {
+	g.mu.Lock()
+	if p := g.presence[device]; p != nil {
+		p.conns--
+		if p.conns <= 0 {
+			p.conns, p.gone = 0, time.Now()
+		}
+	}
+	g.mu.Unlock()
+}
+
+// IsConnected reports whether a device has a connection.
+func (g *Server) IsConnected(device string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	p := g.presence[device]
+	return p != nil && p.conns > 0
+}
+
+// offline is domain.DeviceOffline: how long a device has had no connection.
+func (g *Server) offline(device string) (time.Duration, bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	p := g.presence[device]
+	if p == nil {
+		return 0, false
+	}
+	if p.conns > 0 {
+		return 0, true
+	}
+	return time.Since(p.gone), true
+}
+
+// ---- commits and view refresh ----
+
+// onCommit refreshes every connection's views after a commit, and raises the
+// organizer alert for a head judge handover (4.9).
+func (g *Server) onCommit(entries []store.Entry) {
+	for _, e := range entries {
+		if e.Kind == "seat.claim" || e.Kind == "seat.assign" {
+			if g.monitor != nil {
+				g.headJudgeHandover(e)
+			}
+			g.tellReplaced(e)
+		}
+		if e.Kind == "entry.update" || e.Kind == "event.update" {
+			g.tellLiveChange(e)
+		}
+		if e.Kind == "competition.status" || e.Kind == domain.KindCompetitionReset {
+			g.syncPaused()
+		}
+	}
+	g.refresh(g.scopeOf(entries))
+}
+
+// scope names the connections a change can have touched (22.2): with 120
+// devices, recomputing every connection's views on every commit would cost
+// more than the commit itself, so a change scoped to a ring refreshes that
+// ring's devices and display, plus the organizer, public and venue views
+// that span rings. all refreshes everything; neither all nor rings
+// refreshes the organizer's connections only, which is what the tick's
+// health figures need.
+type scope struct {
+	all   bool
+	rings map[string]bool
+}
+
+// scopeOf derives the scope of a batch of log entries from what each
+// command targets: a ring, a seat (whose ring is read), a routine (whose
+// event's ring is read); anything else is competition-wide.
+func (g *Server) scopeOf(entries []store.Entry) scope {
+	sc := scope{rings: map[string]bool{}}
+	g.store.Read(context.Background(), func(tx *sql.Tx) error {
+		for _, e := range entries {
+			if sc.all {
+				return nil
+			}
+			kind := e.Kind
+			switch {
+			case strings.HasPrefix(kind, "ring."), strings.HasPrefix(kind, "pair."), strings.HasPrefix(kind, "layout."), kind == "display.mode":
+				sc.rings[e.Target] = true
+			case strings.HasPrefix(kind, "seat."):
+				s, _ := domain.GetSeat(tx, e.Target)
+				if s == nil {
+					sc.all = true
+					break
+				}
+				sc.rings[s.RingID] = true
+				var p struct {
+					MovedFrom string `json:"moved_from"`
+				}
+				if json.Unmarshal(e.Payload, &p) == nil && p.MovedFrom != "" {
+					if from, _ := domain.GetSeat(tx, p.MovedFrom); from != nil {
+						sc.rings[from.RingID] = true
+					}
+				}
+			case kind == "score.submit", strings.HasPrefix(kind, "checklist."), kind == "publish", kind == "reopen", kind == "marks.done",
+				strings.HasPrefix(kind, "mark."), strings.HasPrefix(kind, "adjustment."), strings.HasPrefix(kind, "timer."), strings.HasPrefix(kind, "panel."):
+				en, _ := domain.GetEntry(tx, e.Target)
+				var ev *domain.Event
+				if en != nil {
+					ev, _ = domain.GetEvent(tx, en.EventID)
+				}
+				if ev == nil {
+					sc.all = true
+					break
+				}
+				sc.rings[ev.RingID] = true
+			default:
+				sc.all = true
+			}
+		}
+		return nil
+	})
+	return sc
+}
+
+// refreshDevice refreshes after a device connected, disconnected or
+// answered: its ring's connections, and the organizer's.
+func (g *Server) refreshDevice(device string) {
+	sc := scope{rings: map[string]bool{}}
+	if seat := g.seatOf(context.Background(), device); seat != nil {
+		sc.rings[seat.RingID] = true
+	}
+	g.refresh(sc)
+}
+
+// refreshOrganizers refreshes the organizer connections only.
+func (g *Server) refreshOrganizers() { g.refresh(scope{}) }
+
+// refresh recomputes and pushes the views of the connections in scope.
+func (g *Server) refresh(sc scope) {
+	g.mu.Lock()
+	conns := make([]*conn, 0, len(g.conns))
+	for c := range g.conns {
+		conns = append(conns, c)
+	}
+	g.mu.Unlock()
+	var seatRing map[string]string
+	if !sc.all {
+		seatRing = map[string]string{}
+		g.store.Read(context.Background(), func(tx *sql.Tx) error {
+			rows, err := tx.Query("SELECT device, ring_id FROM seats WHERE device<>''")
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var device, ring string
+				if rows.Scan(&device, &ring) == nil {
+					seatRing[device] = ring
+				}
+			}
+			return nil
+		})
+	}
+	cache := &viewCache{data: map[string]json.RawMessage{}}
+	for _, c := range conns {
+		c.mu.Lock()
+		organizer, public, display, device := c.organizer, c.public, c.display, c.device
+		c.mu.Unlock()
+		if !sc.all {
+			switch {
+			case organizer:
+			case len(sc.rings) == 0:
+				continue // the organizer's connections only
+			case public, display == "venue":
+			case display != "":
+				if !sc.rings[display] {
+					continue
+				}
+			case device != "":
+				// A seated device follows its ring; a device without a
+				// seat follows any change, since its join and status views
+				// are small.
+				if ring, seated := seatRing[device]; seated && !sc.rings[ring] {
+					continue
+				}
+			default:
+				continue
+			}
+		}
+		c.refresh(cache)
+	}
+}
+
+// tellLiveChange notifies a ring's head judge of a confirmed organizer
+// change to its current routine (13.4).
+func (g *Server) tellLiveChange(e store.Entry) {
+	var lc domain.LiveChange
+	if json.Unmarshal(e.Payload, &lc) != nil || lc.AffectsRing == "" || g.monitor == nil {
+		return
+	}
+	var head *domain.Seat
+	g.store.Read(context.Background(), func(tx *sql.Tx) error {
+		seats, _ := domain.ListSeats(tx, lc.AffectsRing)
+		for i := range seats {
+			if seats[i].Kind == domain.SeatHead && seats[i].Device != "" {
+				head = &seats[i]
+			}
+		}
+		return nil
+	})
+	if head == nil {
+		return
+	}
+	what := "the current entry"
+	if e.Kind == "event.update" {
+		what = "the current event"
+	}
+	n := g.monitor.Notify(head.Device, "message", fmt.Sprintf("The organizer changed %s while it is on the floor (%s).", what, e.Actor.ID))
+	g.deliver(head.Device, n)
+}
+
+// tellReplaced sends the replaced notice to the device a handover displaced.
+func (g *Server) tellReplaced(e store.Entry) {
+	var p struct {
+		Replaced string `json:"replaced"`
+		When     string `json:"when"`
+	}
+	if json.Unmarshal(e.Payload, &p) != nil || p.Replaced == "" || p.When == "next-event" {
+		return
+	}
+	g.mu.Lock()
+	var targets []*conn
+	for c := range g.conns {
+		if c.device == p.Replaced {
+			targets = append(targets, c)
+		}
+	}
+	g.mu.Unlock()
+	for _, c := range targets {
+		c.markReplaced()
+	}
+}
+
+func (g *Server) headJudgeHandover(e store.Entry) {
+	var p struct {
+		Seat     string `json:"seat"`
+		Device   string `json:"device"`
+		Replaced string `json:"replaced"`
+		Ground   string `json:"ground"`
+		When     string `json:"when"`
+	}
+	if json.Unmarshal(e.Payload, &p) != nil || p.Replaced == "" || p.When == "next-event" {
+		return
+	}
+	var seat *domain.Seat
+	var ring string
+	g.store.Read(context.Background(), func(tx *sql.Tx) error {
+		seat, _ = domain.GetSeat(tx, p.Seat)
+		if seat != nil {
+			if r, _ := domain.GetRing(tx, seat.RingID); r != nil {
+				ring = r.Name
+			}
+		}
+		return nil
+	})
+	if seat == nil || seat.Kind != domain.SeatHead {
+		return
+	}
+	ground := "by the organizer"
+	if p.Ground != "" {
+		ground = p.Ground
+	}
+	g.monitor.Raise(health.Alert{Kind: "handover", Seat: seat.Label(), Ring: ring, Device: p.Device,
+		Message: fmt.Sprintf("head judge seat of %s moved from device %s to %s (%s)", ring, p.Replaced, p.Device, ground)})
+}
+
+// refreshAll recomputes subscribed views on every connection. Views are
+// computed once per distinct key per refresh and shared.
+func (g *Server) refreshAll() { g.refresh(scope{all: true}) }
+
+// Tick runs the periodic work: the monitor's evaluation and the server's
+// own clock jump detection (6.6). The server program calls it every
+// heartbeat interval.
+func (g *Server) Tick() {
+	now := g.store.Now()
+	if j := g.jump.Observe(now); j != 0 && g.monitor != nil {
+		g.Logf("server wall clock corrected by %s (monotonic time unaffected)", j)
+		g.monitor.Raise(health.Alert{Kind: "server-clock", Message: fmt.Sprintf("the server's wall clock was corrected by %s; results are unaffected", j.Round(time.Millisecond))})
+	}
+	if g.monitor != nil {
+		g.monitor.Tick()
+	}
+	g.checkRelays()
+	if g.Backups != nil {
+		g.store.Read(context.Background(), func(tx *sql.Tx) error { g.configureBackups(tx); return nil })
+		g.Backups.Tick(context.Background())
+	}
+	// Only the health figures changed: the organizer's views (19.2).
+	g.refreshOrganizers()
+}
+
+// resultsPublic reads whether results are public (15.7).
+func (g *Server) resultsPublic(tx *sql.Tx) bool {
+	comp, _ := domain.GetCompetition(tx)
+	return comp != nil && domain.PublicOptionsOf(comp.Settings).Results
+}
+
+// Connections counts open connections.
+func (g *Server) Connections() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return len(g.conns)
+}

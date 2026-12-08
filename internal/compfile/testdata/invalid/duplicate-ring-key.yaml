@@ -1,0 +1,6 @@
+# expect: rings[1].key: ring "ring-1": record key is used twice
+format: tpz-competition
+version: 1
+rings:
+  - { key: ring-1, name: "Ring 1" }
+  - { key: ring-1, name: "Ring 1 again" }

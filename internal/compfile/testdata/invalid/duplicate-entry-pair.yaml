@@ -1,0 +1,13 @@
+# expect: entries[1]: entry "second": competitor "c1" is entered in event "e2" twice
+format: tpz-competition
+version: 1
+rings:
+  - { key: ring-1, name: "Ring 1" }
+competitors:
+  - { key: c1, name: "Wei Zhang", gender: Male }
+events:
+  - { key: e1, name: "IWUF event", ring: ring-1, ruleset: { id: iwuf-2024, version: 1 }, style: changquan }
+  - { key: e2, name: "USWU event", ring: ring-1, ruleset: { id: uswu-ten-point, version: 1 } }
+entries:
+  - { key: first, event: e2, competitor: c1 }
+  - { key: second, event: e2, competitor: c1 }

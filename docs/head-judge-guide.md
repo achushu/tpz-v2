@@ -1,0 +1,126 @@
+# Head judge's guide
+
+Running a ring from the head judge application (task 52; Requirements 5, 6, 9, 11, 12, 23). The
+application runs on the ring's laptop at the address on the head judge seat's code; scanning the code
+or opening its link takes the seat (4.7). The organizer's guide is [operator-guide.md](operator-guide.md).
+
+## The screen
+
+The header shows the ring, the seat, the current event and competitor, and at the right the connection
+badge and **Leave**. Hovering the badge shows this device's id and the last ping to the server. Leave
+frees the seat after one confirmation and returns to the join screen, where another seat — and the
+language — can be chosen; everything the seat entered stays with the seat. The main area shows the
+current routine — both routines for a pair, each under its competitor's name — as three panels in a
+row: **Timer**, **Result** (the calculated result with its components), and a panel with **Publish** above
+**Explain score**, which opens how the result is made up in a dialog over the page (**Close**, Esc or
+a tap outside it closes it). Until every panel has a score the result
+reads `--`, and a panel without one reads 0 among the components (`A: 5 B: 0 C: 0`). Below them are every input as it arrives,
+a score panel's heading showing the spread between its highest and lowest score, and the publish
+control again; either **Publish** opens the same confirmation, and once the routine is published
+**Reopen** stands in its place. The running order is at the side under **Event order**, numbered down the list, with each routine's state;
+it follows the current competitor when the ring moves on.
+
+## A routine (5, 6, 11)
+
+1. When you take the head judge seat of a ring that has not started, its first entry is called for you
+   (5.10): you sit down to the first competitor. **Next** calls the next unpublished entry in running
+   order (5.3), crossing into the next event when this one is done (5.7). Every device follows.
+   **Previous** and the running order let you go to any entry, including one already published.
+2. **Timing.** The timekeeper starts and stops the timer; you can too, and so can both at once (6.1).
+   Timed marks do not depend on the timer (8.1).
+3. **Inputs arrive** position by position. A score position shows its value; a position that has not
+   finished is named. A difficulty panel is a **matrix** (11.15): a column for each declared movement
+   and connection, in the order of the sheet, and a row for each judge, with ✓ where the judge
+   confirmed the element and ✗ where the judge failed it. An element the judge left untouched
+   counts as confirmed (9.3) and shows ✓. You see each ✓ and ✗ as the judge marks it (9.2): until
+   the judge presses **Submit** the marks are faint, the row still reads *Waiting*, the elements
+   not marked yet are empty and nothing counts toward the result. Each
+   row ends with that position's **Reopen**. Above the matrix the declared difficulty reads as it
+   was declared, sections separated by a bar: `Nandu: 312A+324B 323B+1 | 323A+3 | 143B`. A marks panel is a **time graph** (11.14)
+   with one line for each judge, headed by the position, its seat, whether its device is connected
+   and *Done* when the judge has finished (8.8). On the line an empty
+   circle is a mark without a code yet and a filled circle carries its code above it, stepped upwards
+   where marks crowd together; a pair of vertical bars stands at the first and last matched marks of
+   each deduction the panel agreed on. Time runs from the timer's start, or from the first mark when
+   the routine is not being timed. Above the graph, under the panel's title, the codes of the matched deductions are listed in order.
+4. **Your own score** is optional and counts on the ruleset's head judge panel (11.11).
+5. **Entering a score on a position's behalf** (11.9): for a score position whose device has failed,
+   **Enter on behalf** takes the number the judge shows you on paper. It is marked as entered on behalf,
+   everywhere, with your seat and the position; on your screen it reads *From head judge*. Once
+   the position has a score its button is **Reopen**: reopen it, and **Enter on behalf** is back for
+   the corrected number.
+6. **Adjustments** (11.3, 11.4): by an amount and a reason, in the ruleset's increment. A time
+   deduction is added this way too: the application shows the duration against the limits and does
+   not offer or apply the deduction (6.7). Typing a deduction code as the reason (`70A` or `70a`: codes
+   are taken in either case) fills in the code's value and records the adjustment under that code;
+   change the amount and it is added as typed instead. In IWUF events a deduction added by its code —
+   an A-panel code or a choreography code (80 to 86) — counts as a deduction of the **A score**, as
+   if the panel had agreed on it: the A component drops, the explanation lists it under A as the
+   head judge's, and the A panel's graph names it under *Head judge's deductions*. The time
+   deduction and anything added as an amount and a reason are taken off the result instead. The
+   result is the same either way.
+7. **Publish** (11.5, 11.6). The confirmation shows the result and the components, and names every
+   problem: a position without input, a judge not *Done*, a declaration issue. Read it; it is the one
+   confirmation in the system built to be re-read rather than tapped through (20.8). Confirming
+   publishes: the display shows the result for the configured time (14.3), the result goes into the
+   standings, and the ring moves to the next entry by itself after the auto-advance delay — 8 seconds
+   unless the organizer changed it — while the display still shows the result (5.8, D24). Pressing
+   **Next**, **Previous** or a row in that time is your move instead. If the organizer has turned
+   auto-advance off, the ring stays on the published routine until you press **Next**.
+
+The result is calculated by the ruleset as data (3): what you see is what the display and the results
+show, to the same rounding (D8).
+
+## Per-seat and per-panel reopen (7.5)
+
+A judge cannot change a submitted score. If a judge needs to: **Reopen** on the position's row (or
+reopen the whole panel) and the judge enters it again — or you do, on the position's behalf; the
+earlier value is kept in the trail as superseded. Your own score is changed the same way. A panel is
+re-judged the same way, by reopening it.
+
+## Pairs (23)
+
+For events whose ruleset allows pairing (USWU; not IWUF) and where the organizer has not turned it
+off: point at a competitor in the event order and press **Pair** on that row to put them on the floor
+with the current competitor. The button is on every row that can be the partner — any other
+unpublished entry of the ring, in this event or another, whose event allows pairing under the same
+ruleset — and on no other; on a touch screen it is always shown. Forming the pair does not move
+the cursor. Each competitor has a floor position, *Front* and *Back* by default, swappable; every
+judge device shows both and takes an input for each. Both start timing together and stop separately.
+Publish each on its own, or **Publish both** with one confirmation showing both results; the display
+shows each result in turn for the full time (23.11). **Unpair** keeps every input given. A routine of a
+pair that must be redone is unpaired and redone alone; the partner is unaffected (23.8). After a pair,
+**Next** continues from the entry you had navigated to, skipping the partner (23.9).
+
+## Correcting a published result (12)
+
+Make the entry current (navigate to it), **Reopen** with a reason, change what must change — an
+adjustment, a score re-entered after a reopen, a corrected declaration — and publish again. The
+result is marked *under review* in between, and both versions stay in the trail with the reason (12.3,
+18.1). Standings and the public results follow the new result.
+
+## Declarations (9)
+
+A checklist judge sees the declared content as the ruleset lays it out and confirms each element;
+each one shows in your matrix as it is marked, and the judge still presses **Submit** when done
+(9.2); an element the judge never touched counts as confirmed and is shown so (9.3, D6). An invalid
+declaration is reported to you and the judge at once; proceed with a difficulty of zero (9.4). The
+declared difficulty is shown above the difficulty panel's matrix, after *Nandu:*, but is not changed
+from this application: ask the
+organizer to correct it on the **Events** page ([operator-guide.md](operator-guide.md)).
+
+## When something goes wrong
+
+- **A judge's device fails.** Tell the organizer to swap it for a standby device, or enter a score on
+  the position's behalf. For a marks or checklist position, the two remaining judges' agreement
+  carries the panel; nothing stops (D2, D5).
+- **Offline.** The badge changes at once and a notice says inputs are queued. Keep working: your
+  commands, including a confirmed publish, are sent when the connection returns (16.4). Nothing is
+  lost on a reload either (16.7).
+- **The server restarts.** The ring returns to exactly where it was and your device resumes its seat
+  (17.2, 17.3).
+- **Ready?** The organizer can ask the ring's devices to confirm they are ready; every seat, yours
+  included, answers with one tap and the organizer's readiness check shows who has (19.13).
+- **Handing over the head judge seat** to another device: leave the seat with **Leave** and take it on
+  the other device; or the organizer moves it; or the other device takes it once yours has been
+  disconnected past the abandonment threshold (4.9, 6.6). The new device shows everything the seat had.

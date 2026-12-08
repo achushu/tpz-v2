@@ -1,0 +1,131 @@
+# Organizer's guide
+
+Running the day from the organizer application (task 52; Requirements 2, 13, 15, 17, 19, 24, 25).
+Setup beforehand is in [competition-setup.md](competition-setup.md). This guide is written from the
+system as built; it is revised after each rehearsal ([rehearsal.md](rehearsal.md)) with what the day
+showed.
+
+The organizer application runs on the laptop at `<address>/organizer`; the server opens it in the
+laptop's browser when it starts. Its pages are in the header;
+the connection badge shows whether the server is reachable. Unlike the judging applications, it
+disables its controls while offline and says so: an organizer change is never queued (16.4).
+
+## Before the first routine
+
+1. **Operations → Readiness.** Every item should pass. *Warn* on a seat means the device is
+   degraded; *fail* means the seat is empty or its device is disconnected or failing. The server items
+   cover the store, the disk, the backup location, power and the address.
+2. **Operations → Rings.** Each ring card shows the seats with their devices and ratings. Use
+   **Ready?** to ask a ring's devices to confirm; each judge taps once, and the seat shows *answered
+   Ready* (19.13).
+3. **Setup → Backups.** Confirm the location and interval, and press **Back up now** once so that the
+   first file exists (17.5).
+4. **Setup → Settings → Auto-advance after publishing.** It is *on* unless you turn it off: each ring
+   moves to its next entry 8 seconds after a publish (the delay is the setting below it), into the next
+   event too, without the head judge pressing **Next** (5.7, 5.8). Turn it *off* if head judges are to
+   call every entry themselves.
+5. **Results → Public results** if results are to be shown outside the venue: make results public,
+   choose the name format, turn the feed on and issue a key for each relay (25).
+
+## During the day
+
+- **Watch the Operations page.** The alert count is on its tab. An alert names the seat and ring and
+  suggests the remedy (19.5): most often *put a standby device into the seat*. Dismiss alerts you
+  have dealt with; they stay in the list for review.
+- **Device actions** (Operations → Devices): identify (the device shows its label full-screen), send a
+  message, reload the application, release the seat, move the device to a seat or a ring. The
+  message is non-blocking on the judge's screen (20.8).
+
+### Swapping a device (4.10, 19.7)
+
+1. Have the standby tablet join the ring as standby (scan the ring's standby code, or *Join as
+   standby*). It appears under the ring card.
+2. In the seat's menu choose the standby device. That is the whole action: the seat moves, the new
+   device shows the seat's inputs so far, and the old device shows a blocking "replaced" message.
+3. If the old device later comes back with inputs it never sent, they are reported, never applied
+   (16.8).
+
+### A failing device mid-routine (11.9, 19.4)
+
+- A **score** position: the head judge can enter the judge's score on the position's behalf, marked as
+  such everywhere; or swap the device.
+- A **marks or checklist** position: swap the device; until then the two remaining judges' agreement
+  carries the panel, and the routine still completes (D2, D5).
+
+### Day-of changes (13)
+
+The **Roster**, **Events** and **Rings** boards edit everything that can be imported: add, rename,
+reorder, withdraw and reinstate, move an event to another ring, split an event. A change that touches
+a ring's current routine asks for confirmation and is told to that ring's head judge (13.4). Every
+change has an **Undo** in the header for its compensating change (13.9). Changes appear on the
+devices without any action by the judges (20.10).
+
+A wrong **declared difficulty** is yours to correct, on the **Events** page: the head judge sees the
+declaration but cannot change it. Correcting it for a routine on the floor discards the checklists
+given against the old one, after a warning, and tells the head judge (9.5).
+
+### A corrected roster from the host (2.6)
+
+Import the corrected file on the **Import** page. The preview shows what changes; routines with
+inputs are shown as conflicts and skipped; nothing changes until you confirm. Resemblances (same
+normalised name, different key) are yours to resolve; they are never merged automatically (2.8).
+
+### Changing a ring's judges or ruleset (D23)
+
+A ring moving from an IWUF event (ten judges) to a USWU event (five) first has its spare seats
+released (Operations → Devices → release) and then its seat count reduced on the **Rings** page. The
+layout for the next event is proposed for the seats that remain; the judges' positions change on their
+screens when the ring moves to the event. The other direction — five seats to an IWUF event — is not
+possible: the ruleset needs ten.
+
+### Pause and resume (19.10)
+
+**Pause** at lunch and overnight: health is still recorded but no alerts are raised for devices that
+sleep or drop. **Resume** runs the readiness check again.
+
+### Backups and a crashed server (17)
+
+Backups run on the schedule without pausing anything; **Back up now** before a risky change. If the
+server program stops, start it again over the same location: every ring returns to its state and the
+devices reconnect by themselves (17.2, 17.3). If the machine is lost, follow
+[backup-and-swap.md](backup-and-swap.md).
+
+## Results (15, 24)
+
+- **Results → Standings** shows each event's standings as published, with ties marked and the
+  tie-break values shown. A tie the ruleset cannot break is resolved here, with the order and a
+  reason, and is recorded as manual (15.3). Where an event's ruleset has deduction codes, a
+  **Deduction codes** column lists the codes that counted against each competitor's result; point at
+  a code for its panel and amount. Only the organizer sees it: the public results never list them
+  (15.8).
+- **All-around** needs the labels its groups use (age group and gender by default) on every
+  competitor; those without are listed as unassigned (24.7). Count, qualifying minimum, grouping and
+  counted events are on the tab.
+- **Exports**: CSV per event or for the competition, with judges' inputs and adjustments in the
+  detailed export (15.5, 15.6); the all-around CSV; the printable page at `<address>/results`.
+- **Audit**: the trail for a routine, event, ring or seat, exportable; *how was this calculated* on any
+  published result (18).
+
+## The relay (25)
+
+A relay serves the public results page to phones on the venue's guest Wi-Fi or any other network,
+from its own copy of the feed. Issue it a key on **Results → Public results**, give the relay machine
+the feed address and the key ([relay-host.md](relay-host.md)), and watch it on the Operations page:
+its last fetch and how many revisions behind it is. A silent relay raises an alert; revoke a key the
+moment a relay is lost.
+
+## End of day
+
+1. Finish the last ring; export the results CSV and the competition log file (Setup → Exports).
+2. Set the competition **Finished** (or **Paused** for a multi-day event).
+3. Leave the server running until the last device has synced; then stop it with Ctrl-C.
+
+## Starting over after a rehearsal
+
+**Setup → Reset competition** puts the competition back to where it stood before any event was judged:
+every score, mark, timing, adjustment and result is discarded, no ring keeps its place in the running
+order, and the competition returns to setup. Rings, seats, layouts, the devices in their seats, the
+roster, events and entries stay, so the hall does not have to be set up again. It asks once before it
+acts. The audit trail keeps what was discarded, but the application has no way back: download the
+competition log file first (Setup → Exports) if the results may be wanted. Press **Resume** when
+judging is to start.

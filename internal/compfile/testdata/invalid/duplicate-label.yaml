@@ -1,0 +1,5 @@
+# expect: labels.gender: items at 0 and 1 are equal
+format: tpz-competition
+version: 1
+labels:
+  gender: [Male, Male]

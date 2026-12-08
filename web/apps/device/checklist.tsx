@@ -1,0 +1,138 @@
+// Declared difficulty confirmation (task 31; 9.1–9.4): elements and
+// connections in performance order, grouped by section, with code and name;
+// each set confirmed or failed, changeable until submitted; the submission
+// summary says how untouched elements were counted (D6); no valid
+// declaration says so. A connection is named by what it adds to the
+// technique boxes beside it: one that ends in a landing by the landing, one
+// between two techniques is titled "(Connection)" in place of its code, with
+// its step limit beneath.
+//
+// Each confirmed or failed is sent as it is set (checklist.mark), so that the
+// head judge sees it at once (11.15) and the checklist in progress stays
+// with the seat through a reload or a change of device (4.9); like a timed
+// mark it is queued through a network gap. Nothing counts until Submit (9.3).
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { nameOf, t } from '../../shared/i18n';
+import { sync } from '../../shared/device';
+import { Button } from '../../shared/ui';
+import type { Element, Outcome, Panel, Routine } from '../../shared/types';
+
+// The combination as it was declared ("353B+323B+6"), rebuilt from its
+// elements: a connection's code repeats the technique before it, and a
+// technique after a connection repeats the connection's second half.
+function comboCode(combo: Element[]): string {
+  const tokens: string[] = [];
+  for (const e of combo) {
+    for (const part of e.code.split('+')) {
+      if (tokens[tokens.length - 1] !== part) tokens.push(part);
+    }
+  }
+  return tokens.join('+');
+}
+
+export function ChecklistView(props: { routine: Routine; panel: Panel; position: string }) {
+  const { routine } = props;
+  const own = ((routine.inputs && routine.inputs.Checklists) || [])[0];
+  const elements = routine.declaration || [];
+  // The checklist as the server holds it for this position: in progress, or
+  // what was submitted and has been reopened, or untouched.
+  const draft = ((routine.inputs && routine.inputs.ChecklistDrafts) || [])[0];
+  const held: Outcome[] = draft ? draft.outcomes : own && own.reopened ? own.outcomes : [];
+  const heldNow = useRef(held);
+  heldNow.current = held;
+  // What the judge sees is kept here so that a touch never waits for the
+  // server (16.4). The server's copy is taken up for a new routine, a
+  // submission or a reopen, and otherwise whenever no mark of this device's
+  // is still on its way, which is how a device taking over the seat
+  // continues the checklist.
+  const [outcomes, setOutcomes] = useState<Outcome[]>([]);
+  const [status, setStatus] = useState<string>('');
+  const sending = useRef(0);
+  const shownFor = useRef('');
+  const identity = `${routine.entry}|${own ? own.id : ''}|${own && own.reopened ? 'reopened' : ''}`;
+  useEffect(() => {
+    if (shownFor.current !== identity) { shownFor.current = identity; setStatus(''); } else if (sending.current > 0) return;
+    setOutcomes(held.slice());
+  }, [identity, held.join(',')]);
+
+  if (routine.no_declaration) {
+    return <p class="warn" data-testid="no-declaration">{t('checklist.none')}</p>;
+  }
+  const locked = !!own && !own.reopened;
+  const editable = routine.state !== 'published' && !locked;
+  const outcomeOf = (i: number): Outcome => (locked ? own!.outcomes[i] || '' : outcomes[i] || '');
+  const set = (i: number, o: Outcome) => {
+    if (!editable) return;
+    // A second touch of the same button takes the outcome off again.
+    const value: Outcome = (outcomes[i] || '') === o ? '' : o;
+    setOutcomes((prev) => { const next = prev.slice(); while (next.length < elements.length) next.push(''); next[i] = value; return next; });
+    setStatus('');
+    sending.current++;
+    void sync().command('checklist.mark', routine.entry, { entry: routine.entry, element: i, outcome: value }).then((a) => {
+      sending.current--;
+      if (a.accepted) return;
+      // A refused mark is said, and the checklist shows what the server holds again.
+      setStatus(a.message || a.code || 'rejected');
+      if (sending.current === 0) setOutcomes(heldNow.current.slice());
+    });
+  };
+  const submit = async () => {
+    setStatus('sending');
+    const full = elements.map((_, i) => outcomes[i] || '');
+    const a = await sync().command('checklist.submit', routine.entry, { entry: routine.entry, outcomes: full });
+    setStatus(a.accepted ? '' : a.message || a.code || 'rejected');
+  };
+
+  const sections = new Map<number, Map<number, Element[]>>();
+  for (const e of elements) {
+    if (!sections.has(e.section)) sections.set(e.section, new Map());
+    const combos = sections.get(e.section)!;
+    if (!combos.has(e.combination)) combos.set(e.combination, []);
+    combos.get(e.combination)!.push(e);
+  }
+  const summary = (os: Outcome[]) => {
+    let confirmed = 0, failed = 0, untouched = 0;
+    elements.forEach((_, i) => { const o = os[i] || ''; if (o === 'confirmed') confirmed++; else if (o === '') untouched++; else failed++; });
+    return t('checklist.summary', { confirmed, failed, untouched });
+  };
+
+  return (
+    <div class="checklist" data-testid="checklist" data-locked={locked ? 'true' : 'false'}>
+      {Array.from(sections.keys()).sort((a, b) => a - b).map((sec) => (
+        <div class="section" key={sec}>
+          <h3>{t('checklist.section', { n: sec + 1 })}</h3>
+          {Array.from(sections.get(sec)!.values()).map((combo, ci) => (
+            <div class="combination" key={ci}>
+              <h4 data-testid="combination-code">{comboCode(combo)}</h4>
+              {combo.map((e, i) => {
+                const o = outcomeOf(e.index);
+                const connection = e.class === 'connection';
+                const joins = connection && i + 1 < combo.length && combo[i + 1].class !== 'connection';
+                const short = nameOf(e.short);
+                const name = (connection && short) || nameOf(e.names, connection ? t('checklist.connection') : t('checklist.technique'));
+                return (
+                  <div class={`element ${e.class}`} key={e.index} data-testid={'element-' + e.index} data-outcome={o}>
+                    <div class="code" data-testid="element-title">{joins ? t('checklist.connection') : e.code}</div>
+                    {joins ? null : <div class="val" data-testid="element-name">{name}</div>}
+                    {joins && short ? <small class="val" data-testid="element-steps">{short}</small> : null}
+                    <div class="outcomes">
+                      <button type="button" class={`confirmed ${o === 'confirmed' ? 'on' : ''}`} disabled={!editable} onClick={() => set(e.index, 'confirmed')} data-testid="confirm">{t('checklist.confirmed')}</button>
+                      <button type="button" class={`failed ${o === 'failed' || o === 'mismatch' ? 'on' : ''}`} disabled={!editable} onClick={() => set(e.index, 'failed')} data-testid="fail">{t('checklist.failed')}</button>
+                    </div>
+                    {locked && o === '' ? <small>{t('checklist.untouched')}</small> : null}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      ))}
+      {locked ? (
+        <p class="status received" data-testid="checklist-submitted">{t('checklist.submitted')}: {summary(own!.outcomes)}</p>
+      ) : editable ? (
+        <Button kind="primary" class="done" disabled={status === 'sending'} onClick={() => void submit()} testid="checklist-submit">{t('checklist.submit')}</Button>
+      ) : null}
+      {status && status !== 'sending' ? <p class="bad">{status}</p> : null}
+    </div>
+  );
+}

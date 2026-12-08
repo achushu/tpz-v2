@@ -1,0 +1,206 @@
+# Synchronisation protocol
+
+How clients talk to the server (design §6, stack.md S4). One WebSocket per device at `/ws`, JSON text
+messages, one ordered writer per connection on the server. The semantics here are what the shared client
+sync module (`web/sync/sync.ts`) and the test clients implement; the transport is the detail.
+
+## Connection and identity
+
+The first message is `hello`. Three kinds of client:
+
+| Client | hello | What the server resolves |
+|---|---|---|
+| Device (judge, head judge, timekeeper tablet) | `{"type":"hello","device":{"id","secret"}}`, or no `device` the first time | The seat the device holds now, or "device without a seat". A new device is registered (`device.register` in the log) and issued an identity it keeps in IndexedDB per server address (4.6, 1.3). An unknown id or wrong secret is never taken for the device it names: the connection is registered as a new device without a seat, and the `welcome` carries a fresh identity with its `secret`. A client that presented an identity and receives a secret replaces what it held, drops its queued commands and forgets its remembered seat, since they belong to another competition served on this address; it then takes a seat as any new device does (4.7). |
+| Organizer | `{"type":"hello","session":"<token>"}` | The signed-in user. Tokens come from `POST /api/login` and end with `POST /api/logout` (21.4). |
+| Display | `{"type":"hello","display":"<ring id>"}` | Read-only, no identity (14.1). |
+
+The answer is `welcome`: `{"type":"welcome","device":{...},"actor":{"kind","id"},"seat","ring","server":{run,mono,wall},"run"}`.
+Notices that waited for the device follow at once (19.7).
+
+A device's seat is resolved again for every command and view, so a seat move by the organizer (4.5), a
+handover (4.9) or a new layout at an event change (4.4) takes effect with no action on the device
+(20.10).
+
+## Commands and answers
+
+```json
+{"type":"command","id":"<client unique>","kind":"score.submit","target":"<entry id>","payload":{...}}
+{"type":"answer","answer":{"id":"...","accepted":true,"seq":1234,"details":{"target":"<id>"}}}
+{"type":"answer","answer":{"id":"...","accepted":false,"code":"stale","field":"result","message":"...","details":{...}}}
+```
+
+Every command is answered exactly once (16.5). An accepted answer's `details.target` is the target as
+logged: for a create, the identifier the server assigned, which clients never choose themselves. The same `id` always gets the same answer and has no
+further effect (16.6), so the client resends its queue with the same ids after a reconnect (16.7).
+Rejection codes: `malformed`, `unknown-kind`, `not-entitled`, `internal` from the handler;
+`invalid`, `not-found`, `duplicate`, `in-use`, `wrong-state`, `needs-confirmation`, `ruleset`, `stale`
+from the domain. `details` carries what the client needs to act: a publish confirmation's competitor,
+result and problems; a layout's problems; the holder of a seat.
+
+Commands that could be ambiguous on retry name their routine and expected state (`expect` on cursor
+moves, `state`/`result` on publish), so a stale retry is rejected rather than applied elsewhere (16.7).
+
+## Views
+
+```json
+{"type":"subscribe","views":["ring","join"]}
+{"type":"view","view":"ring","revision":1,"snapshot":true,"data":{...}}
+{"type":"view","view":"ring","revision":2,"data":{...}}
+{"type":"snapshot","view":"ring"}
+```
+
+A view is complete state for one purpose, computed on the server after every commit for the connections
+the commit can have touched — a ring command, seat command or routine input refreshes that ring's
+devices and display together with the organizer's, public and venue views; a competition-wide change
+refreshes every connection; the heartbeat tick refreshes the organizer's connections only (22.2) — and
+filtered by the viewer's entitlement: a judge's `ring` view carries its own inputs only; the head judge's and the
+organizer's carry everything, with each seat's connection state (11.10). Views: `ring` (the seat's
+ring; the organizer may name one as `ring:<id>`), `display:<ring id>`, `ops` (organizer only), `join`,
+and `me` (a device's own status: its seat and ring now, whether it stands by for a ring, and whether it
+was replaced in a seat it held, 4.8-4.10, 20.10), and `manage` (organizer only: every record including
+retired and withdrawn ones, with seats, layouts, breaks, the cursor, each entry's state and inputs, and
+the loaded rulesets; the boards are built from it), `results` (event standings with the ruleset's
+tie-breaks applied, shared ranks marked tied, manual resolutions, unranked entries, the all-around
+standings, each ring's events with their status and the competitors on the floor, and recent results;
+the organizer's copy carries tie-break values, on-behalf marks and the public settings, the public copy
+is filtered to 25.2–25.4 with names formatted on the server and is empty (`available: false`) until the
+organizer makes results public, 15.4, 15.7, 24.8) and `venue` (the venue-wide display: every active
+ring's current state and last result, and the venue's recent results, 14.7).
+
+A hello may say `{"type":"hello","public":true}`: the public results application, with no identity and no
+seat, which may subscribe to `results` only (and `venue`). A display may say hello for `"display":"venue"`
+and subscribe to `venue`. A device application subscribes to `me` and `join`
+until it holds a seat, then to `me` and `ring`; the seat the device holds now decides what the page
+renders, with no action on the device.
+
+The judge's `ring` view carries its panel with the range or code table name (7.1, 8.2), the scoring
+hint for the event's labels (7.7), the declared elements for a checklist position (9.1) and, after a
+publish, the comparison of its own input with the published panel result (7.8). A checklist position
+sends `checklist.mark` (`element`, the index on the declared sheet, and `outcome`: `confirmed`,
+`failed` or `""` for not set) as each element is marked, and `checklist.submit` when the judge is done
+(9.2, 9.3); its inputs carry the checklist in progress as `ChecklistDrafts`, apart from the submitted
+`Checklists`. The head judge's carries
+every panel and every position's checklist in progress (11.15), the adjustment increment and whether pairing is open. The display's carries the result
+queue with each result's publish time, the last result, the standings and the organizer's mode (14.3-14.5).
+
+Revisions are per connection and per view, consecutive. A client that receives a revision other than the
+next one discards it and requests a snapshot (16.2). Updates are full snapshots (S4). The display works
+out what to show from the result queue and the server time, so a result is never cut short by the ring
+moving on (14.3, D24).
+
+## Clock and heartbeat
+
+```json
+{"type":"heartbeat","t":<client monotonic ns>,"figures":{...}}
+{"type":"clock","t":<echoed>,"server":{"run":"...","mono":<ns>,"wall":"2026-11-07T09:00:00.000000000Z"}}
+```
+
+The client keeps the sample with the least round trip as its anchor and estimates server time as anchor
+server time plus its own monotonic time elapsed (design §6.4). Its wall clock is never used. Every timed
+input carries the estimated server time and the uncertainty (half the round trip). A client without an
+estimate — after loading, after a gap, after a reconnect — refuses to time until it has one (6.6,
+22.7). Timed marks alone carry on through a network gap: the client keeps the anchor it had, stamps
+each mark from it, and sends the marks when the connection returns (8.1); it has no anchor to keep
+after loading or after the device may have slept. A `run` other than the anchor's means the server restarted; the anchor is replaced.
+
+The figures are design §6.5's: unacknowledged commands, queued inputs, applied revisions, reconnects and
+reloads since the last heartbeat (each load of the page counts once), time since load, errors, wall offset and jump, application version,
+visibility, wake lock, battery; browser, OS and screen on the first. The server measures the round trip
+itself with a WebSocket ping and rates the device (19.3).
+
+## Notices
+
+```json
+{"type":"notice","notice":{"id":1,"kind":"message","text":"...","created":"..."}}
+```
+
+Kinds: `message`, `identify`, `reload`, `ready` (19.7, 19.13), and `replaced`, which the server sends
+to a device whose seat another device took (4.9, 4.10): the one blocking screen a judge ever sees (20.8).
+The organizer sends them as `{"type":"notice","to":"<device>","kind":"message","text":"..."}`; a device
+answers Ready with `{"type":"notice","kind":"ready"}` to the organizer's request (`POST
+/api/ops/ready/{ring}`, 19.13); a device whose queued command was rejected on resend
+reports it with `{"type":"notice","kind":"rejected","text":"..."}`, which reaches the ring's head judge
+as a message (16.8). A confirmed organizer change to a ring's current routine (an entry withdrawn,
+moved or reordered; the current event's ruleset, style, ring, order or status) reaches the head judge
+the same way (13.4): the command's logged payload carries `affects_ring`. Notices never take focus on a
+judge device (20.8).
+
+## Errors
+
+`{"type":"error","message":"..."}` means this connection sent something the server could not use. It
+affects no other connection (16.11). A connection that cannot keep up with its outbound queue is closed.
+
+## HTTP endpoints
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/join` | Rings and seats for the join screen (4.7) |
+| `GET /api/seat-code/{seat}` | The seat's scannable code as PNG; `?format=text` gives the URL it encodes |
+| `GET /api/first-start`, `POST /api/first-start` | Whether the organizer credential is set; set it (21.3) |
+| `POST /api/restore` (body: a competition log file) | Restores the file into this server's location at first start only — no organizer account and no log entries yet (17.6, 2.12); 409 otherwise. The state is rebuilt from the file's log and checked before the empty store is replaced; the health history comes with it |
+| `GET /api/address`, `GET /api/address.png` | The address clients open, the server version, and the address as a scannable code (1.3) |
+| `POST /api/login`, `POST /api/logout` | Organizer sessions (21.4) |
+| `GET /api/time` | The server's current stamp |
+| `GET /api/ruleset/{id}/{version}` | A ruleset definition without its examples: code tables with names per language, panels, declared content, presentation (8.2, 20.5) |
+| `/`, `/join`, `/judge`, `/timekeeper` | The device application (join, judge, timekeeper by the seat held) |
+| `/head` | The head judge application |
+| `/display` | The rings to choose from, each linking to its display, and the venue board |
+| `/display/{ring id}` | A ring's display |
+| `/text/{lang}.json` | The text catalog (20.5) |
+| `/organizer` | The organizer application |
+
+### Organizer endpoints
+
+All need the session token as `Authorization: Bearer <token>` (21.1) and answer JSON unless noted.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/session` | The signed-in user |
+| `POST /api/import/preview` `{source, options}` | The import preview (2.4): items with action create / change / skip / conflict / error, field changes, reasons, resemblances; `options` = `{Resolutions: {"<kind>/<key>": "same"\|"different"}, ContinueWithErrors, Source}` |
+| `POST /api/import/apply` `{source, id, options}` | Applies the preview as one batch, all or none (2.4, 2.6); `id` makes a retried confirmation apply once |
+| `POST /api/check` `{source}` | Validates a file against the open competition without importing (2.14): problems with record, key, path, line and message (2.5) |
+| `GET /api/export/competition-file` | The setup as a competition file (2.12) |
+| `GET /api/export/log` | The whole competition as a competition log file, zip (2.12, 17.5) |
+| `GET /api/backup`, `POST /api/backup` `[{location}]` | The backup schedule's status — configuration, last backup, last error, next due, files kept — and a backup on demand into the configured location or the folder given (17.5) |
+| `GET /api/rulesets`, `POST /api/rulesets` `{source}` | The loaded versions; add a definition, refused with its problems (3.3, 3.4) |
+| `GET /api/ops/readiness` | The readiness report, venue and per ring (19.11) |
+| `GET`/`PUT /api/ops/thresholds` | The health thresholds (19.3); a change is kept in the competition location across restarts |
+| `POST /api/ops/alerts/{id}/dismiss` | Dismiss an alert (19.5) |
+| `GET /api/ops/history/{device}?since=` | A device's health history (19.8) |
+| `POST /api/ops/ready/{ring}` | The Ready? request to a ring (19.13) |
+| `GET /api/audit?routine=\|event=\|ring=\|seat=[&format=csv]` | The audit trail (18.2) |
+| `GET /api/audit/result/{entry}/{seq}` | How a published result was calculated: its record and the inputs logged before it (18.3) |
+| `GET /api/timing`, `GET /api/timing.csv?per=routine\|summary` | The timing page and its CSV exports (26) |
+| `GET /api/results/deductions` | `{entries}`: by entry id, the `deductions` and `adjustments` that counted against each ranked entry's result, as the ring's display lists them (14.3); an entry with none is left out, as is a result under review. The organizer's alone whatever the public settings (15.8) |
+| `GET /api/feed/keys`, `POST /api/feed/keys` `{name}`, `POST /api/feed/keys/{id}/revoke` | Relay keys (25.5): list with each relay's last fetch and revisions behind (25.14); issue one (the key is in the answer once); revoke |
+
+### Results endpoints
+
+Open to a signed-in organizer, and to anyone when the organizer has made results public (15.7); the
+routine detail and `detail=1` need the show-inputs setting for the public (25.3).
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/results` | The results view as JSON |
+| `GET /api/results.csv[?event=<id>][&detail=1]` | Standings per event or for the whole competition as CSV; `detail=1` adds each routine's inputs with on-behalf marks, components, adjustments with reasons, duration and ruleset version (15.5, 15.6) |
+| `GET /api/all-around.csv` | The all-around standings (24.8) |
+| `GET /api/results/routine/{entry}` | One routine's inputs by position, adjustments, duration and result history (15.6, 11.9) |
+
+### The public feed
+
+Served on its own listener (`tpz serve -feed-listen <addr>`, default `:8081`; 25.6), `GET /feed` with the
+relay key as `Authorization: Bearer <key>` (or `?key=`) and `?revision=<n>` for the revision the relay
+holds. Answers: 401 without a valid key; 404 while the public feed is off; 429 beyond one request a
+second per key (burst five); 304 when the revision named is current (25.7); else the feed document: the
+public results view with `format: "tpz-feed"`, `format_version: 1`, `revision` (the log's last sequence
+number) and `generated`, carrying nothing outside 25.2–25.4. Every fetch updates the relay's record;
+a relay that has not fetched for 15 s while the feed is on and the competition is not paused raises an
+alert (25.14).
+
+In relay mode (`tpz relay`) the program serves `GET /relay/state?revision=<n>` (304 when unchanged, else
+the copy with `revision`, `fetched`, `contact`, `stale`), `GET /relay/status`, the results page at `/`
+and `/results`, and that page's files; every other path is 404 (25.9).
+
+Organizer commands over the WebSocket beyond Phase 5's: `competitor.merge`, `ring.break`,
+`ring.break.remove`, `display.mode`, the record commands of design §7, and organizer notices
+(`identify`, `message`, `reload`) to a device.

@@ -1,0 +1,807 @@
+// Package importer is the import pipeline of design §8.1: a competition file
+// is validated, matched against the competition by record key, previewed as
+// creates, field-level changes, skips, conflicts and errors, and, once the
+// organizer confirms, applied as one batch of ordinary management commands
+// (Requirement 2.4–2.8). The setup export (2.12) is the same reader and
+// writer in reverse. Whole-competition export and restore are the store's log
+// file, not this pipeline.
+package importer
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+
+	"tpz/internal/compfile"
+	"tpz/internal/domain"
+)
+
+// Action is what the import will do with a record.
+type Action string
+
+const (
+	Create   Action = "create"
+	Change   Action = "change"
+	Skip     Action = "skip"     // nothing to change
+	Conflict Action = "conflict" // needs the organizer's decision, or touches a routine with inputs
+	Error    Action = "error"    // invalid, or depends on a record that is not imported
+)
+
+// Resolution is the organizer's answer to a resemblance conflict (2.8).
+type Resolution string
+
+const (
+	// Same says the file's record is the existing one: it is updated and
+	// takes the file's key.
+	Same Resolution = "same"
+	// Different says it is a new record.
+	Different Resolution = "different"
+)
+
+// Options steer a plan.
+type Options struct {
+	// Resolutions answers resemblance conflicts, keyed by the file record's
+	// key as "<kind>/<key>", e.g. "competitor/reg-1042".
+	Resolutions map[string]Resolution
+	// ContinueWithErrors imports the valid records when some are invalid
+	// (2.5); otherwise an error anywhere stops the import.
+	ContinueWithErrors bool
+	// Source names the file for the audit log's reason texts.
+	Source string
+}
+
+// FieldChange is one field's old and new value.
+type FieldChange struct {
+	Field string `json:"field"`
+	From  string `json:"from"`
+	To    string `json:"to"`
+}
+
+// Resemblance is an existing record a new one resembles.
+type Resemblance struct {
+	Key  string `json:"key"`
+	Name string `json:"name"`
+}
+
+// Item is one record of the preview.
+type Item struct {
+	Kind    string        `json:"kind"` // competition, labels, ring, competitor, event, entry
+	Key     string        `json:"key"`
+	Name    string        `json:"name"`
+	Action  Action        `json:"action"`
+	Changes []FieldChange `json:"changes,omitempty"`
+	// Reason explains a skip, conflict or error.
+	Reason    string       `json:"reason,omitempty"`
+	Resembles *Resemblance `json:"resembles,omitempty"`
+
+	// existing is the matched record's server id, "" for a new record.
+	existing string
+	// skipped is true when the record will not be imported: an error, an
+	// unresolved conflict, or a dependency on one.
+	skipped bool
+	cmd     domain.Command
+}
+
+// Preview is what the organizer confirms (2.4).
+type Preview struct {
+	Items []Item `json:"items"`
+	// Problems are problems that concern the file as a whole, not a record;
+	// any of them stops the import.
+	Problems []string       `json:"problems,omitempty"`
+	Counts   map[Action]int `json:"counts"`
+	// NewLabels are label values the import will define, per category.
+	NewLabels map[string][]string `json:"new_labels,omitempty"`
+}
+
+// CanApply reports whether the preview can be applied with the options it
+// was planned under.
+func (p *Preview) CanApply(opts Options) bool {
+	if len(p.Problems) > 0 {
+		return false
+	}
+	if p.Counts[Error] > 0 && !opts.ContinueWithErrors {
+		return false
+	}
+	return true
+}
+
+// commands returns the management commands of the records that will be
+// imported, in dependency order.
+func (p *Preview) commands() []domain.Command {
+	var out []domain.Command
+	for _, it := range p.Items {
+		if it.cmd != nil && !it.skipped {
+			out = append(out, it.cmd)
+		}
+	}
+	return out
+}
+
+// Plan validates a file against the competition and matches it, producing
+// the preview. It reads through q and changes nothing.
+func Plan(q domain.DB, rulesets *domain.Rulesets, src []byte, opts Options) (*Preview, error) {
+	p := &Preview{Counts: map[Action]int{}}
+	doc, ps := compfile.Parse(src)
+	if len(ps) > 0 {
+		for _, pr := range ps {
+			p.Problems = append(p.Problems, pr.Error())
+		}
+		return p, nil
+	}
+	problems := doc.Validate(&compfile.StoreContext{Q: q, Rulesets: rulesets})
+	pl := &planner{q: q, rulesets: rulesets, f: doc.File, opts: opts, p: p, problems: map[string][]string{}}
+	for _, pr := range problems {
+		if pr.Record == "" || pr.Key == "" {
+			p.Problems = append(p.Problems, pr.Error())
+			continue
+		}
+		k := pr.Record + "/" + pr.Key
+		pl.problems[k] = append(pl.problems[k], pr.Message)
+	}
+	if err := pl.run(); err != nil {
+		return nil, err
+	}
+	for _, it := range p.Items {
+		p.Counts[it.Action]++
+	}
+	return p, nil
+}
+
+type planner struct {
+	q        domain.DB
+	rulesets *domain.Rulesets
+	f        *compfile.File
+	opts     Options
+	p        *Preview
+	// problems from validation per "<kind>/<key>".
+	problems map[string][]string
+	// imported records per "<kind>/<key>": true when the record will exist
+	// after the import (existing, or created by it).
+	available map[string]bool
+	labels    map[string][]string // existing labels per category
+	newLabels map[string]map[string]bool
+}
+
+func (pl *planner) add(it Item) {
+	if it.Action == Error || (it.Action == Conflict) {
+		it.skipped = true
+	}
+	pl.p.Items = append(pl.p.Items, it)
+}
+
+func (pl *planner) run() error {
+	pl.available = map[string]bool{}
+	pl.newLabels = map[string]map[string]bool{}
+	var err error
+	if pl.labels, err = domain.GetLabels(pl.q); err != nil {
+		return err
+	}
+	if err := pl.competition(); err != nil {
+		return err
+	}
+	afterCompetition := len(pl.p.Items)
+	if err := pl.rings(); err != nil {
+		return err
+	}
+	if err := pl.competitors(); err != nil {
+		return err
+	}
+	if err := pl.events(); err != nil {
+		return err
+	}
+	if err := pl.entries(); err != nil {
+		return err
+	}
+	// Labels come after the competition and before the records that use
+	// them; they are planned last because the records say which values are
+	// new.
+	labels := pl.labelItems()
+	items := append([]Item{}, pl.p.Items[:afterCompetition]...)
+	items = append(items, labels...)
+	pl.p.Items = append(items, pl.p.Items[afterCompetition:]...)
+	return nil
+}
+
+func (pl *planner) competition() error {
+	cur, err := domain.GetCompetition(pl.q)
+	if err != nil {
+		return err
+	}
+	fc := pl.f.Competition
+	if cur == nil {
+		if fc == nil || fc.Name == "" {
+			pl.p.Problems = append(pl.p.Problems, "this location has no competition yet; the file must name one under competition.name")
+			return nil
+		}
+		pl.add(Item{Kind: "competition", Key: "competition", Name: fc.Name, Action: Create,
+			Changes: []FieldChange{{Field: "name", To: fc.Name}, {Field: "theme", To: fc.Theme}},
+			cmd:     &domain.CompetitionCreate{Name: fc.Name, Theme: fc.Theme}})
+		return nil
+	}
+	if fc == nil {
+		return nil
+	}
+	upd := &domain.CompetitionUpdate{}
+	var changes []FieldChange
+	if fc.Name != "" && fc.Name != cur.Name {
+		upd.Name = &fc.Name
+		changes = append(changes, FieldChange{"name", cur.Name, fc.Name})
+	}
+	if fc.Theme != "" && fc.Theme != cur.Theme {
+		upd.Theme = &fc.Theme
+		changes = append(changes, FieldChange{"theme", cur.Theme, fc.Theme})
+	}
+	if len(changes) == 0 {
+		pl.add(Item{Kind: "competition", Key: "competition", Name: cur.Name, Action: Skip, Reason: "unchanged"})
+		return nil
+	}
+	pl.add(Item{Kind: "competition", Key: "competition", Name: cur.Name, Action: Change, Changes: changes, cmd: upd})
+	return nil
+}
+
+// useLabel records a label value the import needs, returning false when it
+// is already defined.
+func (pl *planner) useLabel(category, value string) {
+	if value == "" {
+		return
+	}
+	for _, x := range pl.labels[category] {
+		if x == value {
+			return
+		}
+	}
+	if pl.newLabels[category] == nil {
+		pl.newLabels[category] = map[string]bool{}
+	}
+	pl.newLabels[category][value] = true
+}
+
+func (pl *planner) labelItems() []Item {
+	// File-declared labels are defined even when no record uses them.
+	for cat, values := range pl.f.Labels {
+		for _, v := range values {
+			pl.useLabel(cat, v)
+		}
+	}
+	var items []Item
+	for _, cat := range domain.Categories {
+		added := pl.newLabels[cat]
+		if len(added) == 0 {
+			continue
+		}
+		// New values in file order: the file's list first, then as records use them.
+		var ordered []string
+		seen := map[string]bool{}
+		push := func(v string) {
+			if added[v] && !seen[v] {
+				seen[v] = true
+				ordered = append(ordered, v)
+			}
+		}
+		for _, v := range pl.f.Labels[cat] {
+			push(v)
+		}
+		for _, c := range pl.f.Competitors {
+			push(c.Labels()[cat])
+		}
+		for _, e := range pl.f.Events {
+			push(e.Labels[cat])
+		}
+		values := append(append([]string{}, pl.labels[cat]...), ordered...)
+		var changes []FieldChange
+		for _, v := range ordered {
+			changes = append(changes, FieldChange{Field: "value", To: v})
+		}
+		if pl.p.NewLabels == nil {
+			pl.p.NewLabels = map[string][]string{}
+		}
+		pl.p.NewLabels[cat] = ordered
+		items = append(items, Item{Kind: "labels", Key: cat, Name: cat + " labels", Action: Change, Changes: changes,
+			cmd: &domain.LabelsSet{Category: cat, Values: values}})
+	}
+	return items
+}
+
+// invalid returns the validation problems of a record as an error item.
+func (pl *planner) invalid(kind, key, name string) (Item, bool) {
+	msgs := pl.problems[kind+"/"+key]
+	if len(msgs) == 0 {
+		return Item{}, false
+	}
+	return Item{Kind: kind, Key: key, Name: name, Action: Error, Reason: strings.Join(msgs, "; ")}, true
+}
+
+func (pl *planner) rings() error {
+	prevKey := ""
+	for _, r := range pl.f.Rings {
+		key := string(r.Key)
+		if it, bad := pl.invalid("ring", key, r.Name); bad {
+			pl.add(it)
+			continue
+		}
+		id, err := domain.IDByKey(pl.q, "rings", key)
+		if err != nil {
+			return err
+		}
+		pl.available["ring/"+key] = true
+		if id == "" {
+			pl.add(Item{Kind: "ring", Key: key, Name: r.Name, Action: Create,
+				Changes: []FieldChange{{Field: "name", To: r.Name}},
+				cmd:     &domain.RingCreate{Key: key, Name: r.Name, Place: afterKey(prevKey)}})
+			prevKey = key
+			continue
+		}
+		cur, err := domain.GetRing(pl.q, id)
+		if err != nil {
+			return err
+		}
+		upd := &domain.RingUpdate{ID: id}
+		var changes []FieldChange
+		if cur.Name != r.Name {
+			upd.Name = &r.Name
+			changes = append(changes, FieldChange{"name", cur.Name, r.Name})
+		}
+		if cur.Status != domain.StatusActive {
+			s := domain.StatusActive
+			upd.Status = &s
+			changes = append(changes, FieldChange{"status", cur.Status, s})
+		}
+		pl.finishUpdate(Item{Kind: "ring", Key: key, Name: r.Name, existing: id}, changes, upd)
+		prevKey = key
+	}
+	return nil
+}
+
+// finishUpdate adds a change or skip item for an existing record.
+func (pl *planner) finishUpdate(it Item, changes []FieldChange, cmd domain.Command) {
+	if len(changes) == 0 {
+		it.Action, it.Reason = Skip, "unchanged"
+		pl.add(it)
+		return
+	}
+	it.Action, it.Changes, it.cmd = Change, changes, cmd
+	pl.add(it)
+}
+
+func afterKey(key string) *domain.Place {
+	if key == "" {
+		return nil
+	}
+	return &domain.Place{AfterKey: key}
+}
+
+func (pl *planner) competitors() error {
+	existing, err := domain.ListCompetitors(pl.q)
+	if err != nil {
+		return err
+	}
+	byNorm := map[string][]domain.Competitor{}
+	for _, c := range existing {
+		n := Normalize(c.Name)
+		byNorm[n] = append(byNorm[n], c)
+	}
+	for _, c := range pl.f.Competitors {
+		key := string(c.Key)
+		if it, bad := pl.invalid("competitor", key, c.Name); bad {
+			pl.add(it)
+			continue
+		}
+		id, err := domain.IDByKey(pl.q, "competitors", key)
+		if err != nil {
+			return err
+		}
+		if id == "" {
+			// Resemblance: an existing competitor with the same normalised name (2.8).
+			if like := byNorm[Normalize(c.Name)]; len(like) > 0 {
+				res := pl.opts.Resolutions["competitor/"+key]
+				switch res {
+				case Same:
+					id = like[0].ID
+				case Different:
+				default:
+					pl.add(Item{Kind: "competitor", Key: key, Name: c.Name, Action: Conflict,
+						Reason:    fmt.Sprintf("resembles existing competitor %q (%s); say whether it is the same record", like[0].Name, like[0].Key),
+						Resembles: &Resemblance{Key: like[0].Key, Name: like[0].Name}})
+					continue
+				}
+			}
+		}
+		for cat, v := range c.Labels() {
+			pl.useLabel(cat, v)
+		}
+		pl.available["competitor/"+key] = true
+		if id == "" {
+			pl.add(Item{Kind: "competitor", Key: key, Name: c.Name, Action: Create,
+				Changes: competitorFields(domain.Competitor{}, c, true),
+				cmd: &domain.CompetitorCreate{Key: key, Name: c.Name, Bib: string(c.Bib), Team: c.Team, Gender: c.Gender,
+					AgeGroup: c.AgeGroup, Experience: c.Experience, Contact: c.Contact, PublicBibOnly: c.PublicBibOnly}})
+			continue
+		}
+		cur, err := domain.GetCompetitor(pl.q, id)
+		if err != nil {
+			return err
+		}
+		changes := competitorFields(*cur, c, false)
+		upd := &domain.CompetitorUpdate{ID: id}
+		for _, ch := range changes {
+			to := ch.To
+			switch ch.Field {
+			case "key":
+				upd.Key = &to
+			case "name":
+				upd.Name = &to
+			case "bib":
+				upd.Bib = &to
+			case "team":
+				upd.Team = &to
+			case domain.CategoryGender:
+				upd.Gender = &to
+			case domain.CategoryAgeGroup:
+				upd.AgeGroup = &to
+			case domain.CategoryExperience:
+				upd.Experience = &to
+			case "contact":
+				upd.Contact = &to
+			case "public-bib-only":
+				b := c.PublicBibOnly
+				upd.PublicBibOnly = &b
+			}
+		}
+		pl.finishUpdate(Item{Kind: "competitor", Key: key, Name: c.Name, existing: id}, changes, upd)
+	}
+	return nil
+}
+
+// competitorFields lists the fields of the file's record that differ from
+// the existing one; for a new record, every set field. A field the file
+// leaves empty does not change an existing value: the format has no way to
+// say "clear this", and a host export that omits a column must not wipe
+// what the organizer entered.
+func competitorFields(cur domain.Competitor, c compfile.Competitor, create bool) []FieldChange {
+	var out []FieldChange
+	field := func(name, from, to string) {
+		if to == "" {
+			return
+		}
+		if create || from != to {
+			out = append(out, FieldChange{name, from, to})
+		}
+	}
+	if !create && cur.Key != string(c.Key) {
+		field("key", cur.Key, string(c.Key))
+	}
+	field("name", cur.Name, c.Name)
+	field("bib", cur.Bib, string(c.Bib))
+	field("team", cur.Team, c.Team)
+	field(domain.CategoryGender, cur.Gender, c.Gender)
+	field(domain.CategoryAgeGroup, cur.AgeGroup, c.AgeGroup)
+	field(domain.CategoryExperience, cur.Experience, c.Experience)
+	field("contact", cur.Contact, c.Contact)
+	if (create && c.PublicBibOnly) || (!create && cur.PublicBibOnly != c.PublicBibOnly) {
+		out = append(out, FieldChange{"public-bib-only", fmt.Sprint(cur.PublicBibOnly), fmt.Sprint(c.PublicBibOnly)})
+	}
+	return out
+}
+
+func (pl *planner) events() error {
+	prevKey := map[string]string{} // previous file event per ring key
+	for _, e := range pl.f.Events {
+		key := string(e.Key)
+		if it, bad := pl.invalid("event", key, e.Name); bad {
+			pl.add(it)
+			continue
+		}
+		ringKey := string(e.Ring)
+		if !pl.available["ring/"+ringKey] {
+			// Validation found the ring; it must be an existing one unless its
+			// own import failed.
+			if exists, err := domain.IDByKey(pl.q, "rings", ringKey); err != nil {
+				return err
+			} else if exists == "" {
+				pl.add(Item{Kind: "event", Key: key, Name: e.Name, Action: Error, Reason: fmt.Sprintf("depends on ring %q, which is not imported", ringKey)})
+				continue
+			}
+		}
+		for cat, v := range e.Labels {
+			pl.useLabel(cat, v)
+		}
+		id, err := domain.IDByKey(pl.q, "events", key)
+		if err != nil {
+			return err
+		}
+		if id == "" {
+			changes := []FieldChange{{Field: "name", To: e.Name}, {Field: "ring", To: ringKey}, {Field: "ruleset", To: e.Ruleset.String()}}
+			if e.Style != "" {
+				changes = append(changes, FieldChange{Field: "style", To: e.Style})
+			}
+			for _, cat := range sortedKeys(e.Labels) {
+				changes = append(changes, FieldChange{Field: cat, To: e.Labels[cat]})
+			}
+			if e.Pairing != nil {
+				changes = append(changes, FieldChange{Field: "pairing", To: fmt.Sprint(*e.Pairing)})
+			}
+			pl.available["event/"+key] = true
+			pl.add(Item{Kind: "event", Key: key, Name: e.Name, Action: Create, Changes: changes,
+				cmd: &domain.EventCreate{Key: key, Name: e.Name, RingKey: ringKey, Ruleset: e.Ruleset, Style: e.Style,
+					Labels: copyLabels(e.Labels), PairingAllowed: e.Pairing, Place: afterKey(prevKey[ringKey])}})
+			prevKey[ringKey] = key
+			continue
+		}
+		pl.available["event/"+key] = true
+		cur, err := domain.GetEvent(pl.q, id)
+		if err != nil {
+			return err
+		}
+		curRing, err := domain.GetRing(pl.q, cur.RingID)
+		if err != nil {
+			return err
+		}
+		upd := &domain.EventUpdate{ID: id}
+		var changes []FieldChange
+		if cur.Name != e.Name {
+			upd.Name = &e.Name
+			changes = append(changes, FieldChange{"name", cur.Name, e.Name})
+		}
+		if curRing.Key != ringKey {
+			upd.RingKey = ringKey
+			changes = append(changes, FieldChange{"ring", curRing.Key, ringKey})
+		}
+		if cur.Ruleset != e.Ruleset {
+			has, err := domain.RoutinesHaveInputs(pl.q, id)
+			if err != nil {
+				return err
+			}
+			if has {
+				pl.add(Item{Kind: "event", Key: key, Name: e.Name, Action: Conflict, existing: id,
+					Reason: fmt.Sprintf("changes the ruleset from %s to %s, but routines in this event have inputs; change it in the organizer app", cur.Ruleset, e.Ruleset)})
+				prevKey[ringKey] = key
+				continue
+			}
+			r := e.Ruleset
+			upd.Ruleset = &r
+			changes = append(changes, FieldChange{"ruleset", cur.Ruleset.String(), e.Ruleset.String()})
+		}
+		if e.Style != "" && cur.Style != e.Style {
+			upd.Style = &e.Style
+			changes = append(changes, FieldChange{"style", cur.Style, e.Style})
+		}
+		if merged, changed := mergeLabels(cur.Labels, e.Labels); changed {
+			upd.Labels = &merged
+			for _, cat := range domain.Categories {
+				if v, ok := e.Labels[cat]; ok && v != "" && cur.Labels[cat] != v {
+					changes = append(changes, FieldChange{cat, cur.Labels[cat], v})
+				}
+			}
+		}
+		if e.Pairing != nil && *e.Pairing != cur.PairingAllowed {
+			upd.PairingAllowed = e.Pairing
+			changes = append(changes, FieldChange{"pairing", fmt.Sprint(cur.PairingAllowed), fmt.Sprint(*e.Pairing)})
+		}
+		if cur.Status != domain.StatusActive {
+			s := domain.StatusActive
+			upd.Status = &s
+			changes = append(changes, FieldChange{"status", cur.Status, s})
+		}
+		pl.finishUpdate(Item{Kind: "event", Key: key, Name: e.Name, existing: id}, changes, upd)
+		prevKey[ringKey] = key
+	}
+	return nil
+}
+
+func copyLabels(m map[string]string) map[string]string {
+	out := map[string]string{}
+	for k, v := range m {
+		if v != "" {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// mergeLabels applies the file's set label values over the existing ones.
+func mergeLabels(cur, file map[string]string) (map[string]string, bool) {
+	merged := copyLabels(cur)
+	changed := false
+	for cat, v := range file {
+		if v != "" && merged[cat] != v {
+			merged[cat] = v
+			changed = true
+		}
+	}
+	return merged, changed
+}
+
+func (pl *planner) entries() error {
+	// Running order (design §8.2): within each event the file's entries are in
+	// running order. Walking them, an existing entry stays where it is when
+	// it is after the last entry that stayed; otherwise it is moved after
+	// the entry before it in the file. A new entry goes after the entry
+	// before it in the file, or before the next existing one when it is
+	// first, or at the end. Entries not in the file keep their places.
+	order := map[string]*eventOrder{}
+	for _, en := range pl.f.Entries {
+		ek := string(en.Event)
+		if order[ek] == nil {
+			order[ek] = &eventOrder{}
+		}
+		order[ek].keys = append(order[ek].keys, string(en.Key))
+	}
+	for _, en := range pl.f.Entries {
+		key := string(en.Key)
+		if it, bad := pl.invalid("entry", key, key); bad {
+			pl.add(it)
+			continue
+		}
+		eventKey, compKey := string(en.Event), string(en.Competitor)
+		if dep, missing := pl.missingDependency(eventKey, compKey); missing {
+			pl.add(Item{Kind: "entry", Key: key, Name: key, Action: Error, Reason: dep})
+			continue
+		}
+		id, err := domain.IDByKey(pl.q, "entries", key)
+		if err != nil {
+			return err
+		}
+		eo := order[eventKey]
+		declared := en.Declared.Strings()
+		if id == "" {
+			changes := []FieldChange{{Field: "event", To: eventKey}, {Field: "competitor", To: compKey}}
+			if declared != nil {
+				changes = append(changes, FieldChange{Field: "declared", To: joinDeclared(declared)})
+			}
+			place, err := pl.placeNew(eo, key)
+			if err != nil {
+				return err
+			}
+			pl.add(Item{Kind: "entry", Key: key, Name: key, Action: Create, Changes: changes,
+				cmd: &domain.EntryCreate{Key: key, EventKey: eventKey, CompetitorKey: compKey, Declared: declared, Place: place}})
+			eo.anchor = key
+			continue
+		}
+		cur, err := domain.GetEntry(pl.q, id)
+		if err != nil {
+			return err
+		}
+		curEvent, err := domain.GetEvent(pl.q, cur.EventID)
+		if err != nil {
+			return err
+		}
+		curComp, err := domain.GetCompetitor(pl.q, cur.CompetitorID)
+		if err != nil {
+			return err
+		}
+		if curComp.Key != compKey {
+			pl.add(Item{Kind: "entry", Key: key, Name: key, Action: Error, existing: id,
+				Reason: fmt.Sprintf("the existing entry %q belongs to competitor %q, not %q; an entry cannot change competitor", key, curComp.Key, compKey)})
+			continue
+		}
+		upd := &domain.EntryUpdate{ID: id}
+		var changes []FieldChange
+		moving := curEvent.Key != eventKey
+		if moving {
+			upd.EventKey = eventKey
+			changes = append(changes, FieldChange{"event", curEvent.Key, eventKey})
+		}
+		if en.Declared != nil && joinDeclared(cur.Declared) != joinDeclared(declared) {
+			d := declared
+			if d == nil {
+				d = []string{}
+			}
+			upd.Declared = &d
+			changes = append(changes, FieldChange{"declared", joinDeclared(cur.Declared), joinDeclared(declared)})
+		}
+		if cur.Status != domain.StatusActive {
+			s := domain.StatusActive
+			upd.Status = &s
+			changes = append(changes, FieldChange{"status", cur.Status, s})
+		}
+		stays := !moving && (eo.lastStay == "" || cur.Order > eo.lastStay)
+		if !stays {
+			if eo.anchor != "" {
+				upd.Place = &domain.Place{AfterKey: eo.anchor}
+				changes = append(changes, FieldChange{"order", "", "after " + eo.anchor})
+			} else if !moving {
+				// First in the file but not first among the file's entries now.
+				if next := eo.nextExisting(pl, key); next != "" {
+					upd.Place = &domain.Place{BeforeKey: next}
+					changes = append(changes, FieldChange{"order", "", "before " + next})
+				}
+			}
+		}
+		if len(changes) > 0 {
+			has, err := domain.RoutineHasInputs(pl.q, id)
+			if err != nil {
+				return err
+			}
+			routine, err := domain.GetRoutine(pl.q, id)
+			if err != nil {
+				return err
+			}
+			switch {
+			case has && (moving || upd.Declared != nil):
+				pl.add(Item{Kind: "entry", Key: key, Name: key, Action: Conflict, existing: id, Changes: changes,
+					Reason: "the routine has inputs; changes to its event or declared content are not imported (2.6)"})
+				eo.anchor = key
+				continue
+			case routine != nil && routine.State == domain.RoutinePublished && moving:
+				pl.add(Item{Kind: "entry", Key: key, Name: key, Action: Conflict, existing: id, Changes: changes,
+					Reason: "the routine has a published result; moving it changes rankings and needs confirmation in the organizer app (13.6)"})
+				eo.anchor = key
+				continue
+			}
+		}
+		pl.finishUpdate(Item{Kind: "entry", Key: key, Name: key, existing: id}, changes, upd)
+		eo.anchor = key
+		if stays {
+			eo.lastStay = cur.Order
+		}
+	}
+	return nil
+}
+
+// eventOrder tracks the running-order walk over one event's file entries.
+type eventOrder struct {
+	keys     []string // the event's entries in file order
+	anchor   string   // the previous file entry (record key), "" at the start
+	lastStay string   // current order key of the last existing entry that stays
+}
+
+// nextExisting finds the first entry after key in the file's order for this
+// event that already exists in the competition.
+func (eo *eventOrder) nextExisting(pl *planner, key string) string {
+	seen := false
+	for _, k := range eo.keys {
+		if k == key {
+			seen = true
+			continue
+		}
+		if !seen {
+			continue
+		}
+		if id, err := domain.IDByKey(pl.q, "entries", k); err == nil && id != "" {
+			return k
+		}
+	}
+	return ""
+}
+
+// placeNew says where a new entry goes.
+func (pl *planner) placeNew(eo *eventOrder, key string) (*domain.Place, error) {
+	if eo.anchor != "" {
+		return &domain.Place{AfterKey: eo.anchor}, nil
+	}
+	if next := eo.nextExisting(pl, key); next != "" {
+		return &domain.Place{BeforeKey: next}, nil
+	}
+	return nil, nil
+}
+
+// missingDependency says whether an entry's event or competitor will not be
+// there after the import.
+func (pl *planner) missingDependency(eventKey, compKey string) (string, bool) {
+	for _, dep := range []struct{ kind, table, key string }{{"event", "events", eventKey}, {"competitor", "competitors", compKey}} {
+		if pl.available[dep.kind+"/"+dep.key] {
+			continue
+		}
+		id, err := domain.IDByKey(pl.q, dep.table, dep.key)
+		if err != nil || id == "" {
+			return fmt.Sprintf("depends on %s %q, which is not imported", dep.kind, dep.key), true
+		}
+	}
+	return "", false
+}
+
+func joinDeclared(sections []string) string {
+	if sections == nil {
+		return ""
+	}
+	return strings.Join(sections, " | ")
+}
+
+func sortedKeys(m map[string]string) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}

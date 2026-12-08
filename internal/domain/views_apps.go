@@ -1,0 +1,250 @@
+package domain
+
+import (
+	"encoding/json"
+	"time"
+
+	"tpz/internal/engine"
+	"tpz/internal/ruleset"
+)
+
+// What the ring applications need beyond the raw state: the declared
+// elements laid out for the checklist view (9.1), the viewer's panel with
+// its range and code table (7.1, 8.2), the scoring hint (7.7), the
+// post-publish comparison (7.8), and the display's mode, last result and
+// standings (14.3–14.5).
+
+// ViewElement is one declared element in performance order (9.1).
+type ViewElement struct {
+	Index       int               `json:"index"`
+	Section     int               `json:"section"`
+	Combination int               `json:"combination"`
+	Code        string            `json:"code"`
+	Class       string            `json:"class"`
+	Value       string            `json:"value"`
+	Grade       string            `json:"grade,omitempty"`
+	Names       map[string]string `json:"names,omitempty"`
+	// Short is a connection's short name: its landing, or the step limit
+	// between the techniques it joins (9.1).
+	Short map[string]string `json:"short,omitempty"`
+}
+
+// ViewRange is a score panel's range (7.1).
+type ViewRange struct {
+	Min       string `json:"min"`
+	Max       string `json:"max"`
+	Increment string `json:"increment"`
+}
+
+// ViewPanel is a panel as the applications need it.
+type ViewPanel struct {
+	ID    string     `json:"id"`
+	Label string     `json:"label"`
+	Input string     `json:"input"`
+	Range *ViewRange `json:"range,omitempty"`
+	// Codes names the code table a timed-marks panel uses; the table itself
+	// comes from /api/ruleset.
+	Codes string `json:"codes,omitempty"`
+	// HeadJudge marks the panel the head judge may score on (11.11).
+	HeadJudge bool `json:"head_judge,omitempty"`
+}
+
+// ViewHint is the scoring hint for the event's labels (7.7).
+type ViewHint struct {
+	Min string `json:"min"`
+	Max string `json:"max"`
+}
+
+// Comparison is a judge's own input against the published panel result
+// (7.8), for the last routine published in the ring.
+type Comparison struct {
+	Entry      string    `json:"entry"`
+	Competitor string    `json:"competitor"`
+	Result     string    `json:"result,omitempty"`
+	Panel      string    `json:"panel"`
+	Component  string    `json:"component,omitempty"`
+	Own        []string  `json:"own,omitempty"`
+	Published  time.Time `json:"published"`
+}
+
+// DisplayStanding is one line of the event standings the display shows
+// (14.5): the ranking of Requirement 15, with shared ranks marked.
+type DisplayStanding struct {
+	Rank       int            `json:"rank"`
+	Tied       bool           `json:"tied,omitempty"`
+	Competitor ViewCompetitor `json:"competitor"`
+	Value      string         `json:"value"`
+	Status     string         `json:"status,omitempty"`
+}
+
+func viewPanel(def *ruleset.Definition, p *ruleset.Panel) ViewPanel {
+	vp := ViewPanel{ID: p.ID, Label: p.Label, Input: p.Input, Codes: p.Codes, HeadJudge: def.HeadJudgePanel == p.ID}
+	if p.Range != nil {
+		vp.Range = &ViewRange{Min: p.Range.Min.String(), Max: p.Range.Max.String(), Increment: p.Range.Increment.String()}
+	}
+	return vp
+}
+
+func viewPanels(def *ruleset.Definition) []ViewPanel {
+	var out []ViewPanel
+	for i := range def.Panels {
+		out = append(out, viewPanel(def, &def.Panels[i]))
+	}
+	return out
+}
+
+// viewElements lays the parsed declaration out for the checklist view.
+func viewElements(d *engine.Declaration) []ViewElement {
+	if d == nil {
+		return nil
+	}
+	out := make([]ViewElement, 0, len(d.Elements))
+	for _, e := range d.Elements {
+		out = append(out, ViewElement{Index: e.Index, Section: e.Section, Combination: e.Combination, Code: string(e.Code),
+			Class: e.Class, Value: e.Value.String(), Grade: e.Grade, Names: e.Names, Short: e.Short})
+	}
+	return out
+}
+
+// hintFor finds the scoring hint for a panel and the event's labels (7.7).
+func hintFor(def *ruleset.Definition, panel string, labels map[string]string) *ViewHint {
+	for _, h := range def.Presentation.Hints {
+		if h.Panel != "" && h.Panel != panel {
+			continue
+		}
+		value, ok := labels[h.Category]
+		if !ok {
+			continue
+		}
+		for _, l := range h.Labels {
+			if l == value {
+				return &ViewHint{Min: h.Range.Min.String(), Max: h.Range.Max.String()}
+			}
+		}
+	}
+	return nil
+}
+
+// lastRingResult finds the entry of the result most recently published in
+// a ring, "" when none.
+func lastRingResult(q DB, ringID string) (entryID string, err error) {
+	rows, err := q.Query(`SELECT r.entry_id FROM results r JOIN entries e ON e.id=r.entry_id JOIN events ev ON ev.id=e.event_id
+		WHERE ev.ring_id=? ORDER BY r.published_wall DESC, r.seq DESC LIMIT 1`, ringID)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	if rows.Next() {
+		err = rows.Scan(&entryID)
+	}
+	return entryID, err
+}
+
+// comparisonFor builds a judge seat's post-publish comparison (7.8) for the
+// ring's last published routine, as the ruleset's after-publish
+// presentation allows.
+func (m *Model) comparisonFor(q DB, ringID string, seat *Seat) (*Comparison, error) {
+	entryID, err := lastRingResult(q, ringID)
+	if err != nil || entryID == "" {
+		return nil, err
+	}
+	rec, err := LatestResult(q, entryID)
+	if err != nil || rec == nil {
+		return nil, err
+	}
+	entry, err := GetEntry(q, entryID)
+	if err != nil || entry == nil {
+		return nil, err
+	}
+	event, err := GetEvent(q, entry.EventID)
+	if err != nil || event == nil {
+		return nil, err
+	}
+	def, _ := m.rulesets.Get(q, event.Ruleset)
+	layout, err := LayoutFor(q, m.rulesets, ringID, event.Ruleset)
+	if err != nil || def == nil {
+		return nil, err
+	}
+	a := layout.Assignments[seat.Number]
+	if a.Standby() {
+		return nil, nil
+	}
+	cmp := &Comparison{Entry: entryID, Panel: a.Panel, Published: rec.PublishedWall}
+	if comp, _ := GetCompetitor(q, entry.CompetitorID); comp != nil {
+		cmp.Competitor = comp.Name
+	}
+	sees := map[string]bool{}
+	if def.Presentation.AfterPublish != nil {
+		for _, s := range def.Presentation.AfterPublish.JudgesSee {
+			sees[s] = true
+		}
+	} else {
+		sees["own-input"], sees["panel-component"] = true, true
+	}
+	if sees["final"] {
+		cmp.Result = rec.Value
+	}
+	if sees["panel-component"] {
+		cmp.Component = rec.Components[a.Panel]
+	}
+	if sees["own-input"] {
+		in, err := GetInputs(q, entryID)
+		if err != nil {
+			return nil, err
+		}
+		own := ownInputs(in, a)
+		for _, s := range own.Scores {
+			cmp.Own = append(cmp.Own, s.Value)
+		}
+		for _, mk := range own.Marks {
+			if mk.Code != "" {
+				cmp.Own = append(cmp.Own, mk.Code)
+			}
+		}
+		for _, c := range own.Checklists {
+			n := 0
+			for _, o := range c.Outcomes {
+				if o == engine.Failed {
+					n++
+				}
+			}
+			cmp.Own = append(cmp.Own, itoa(len(c.Outcomes)-n)+" confirmed, "+itoa(n)+" failed")
+		}
+	}
+	return cmp, nil
+}
+
+// displayResult renders a result record for the display.
+func displayResult(q DB, rec *ResultRecord) DisplayResult {
+	dr := DisplayResult{QueuedResult: QueuedResult{ResultID: rec.ID, EntryID: rec.EntryID, Published: rec.PublishedWall},
+		Value: rec.Value, Components: rec.Components, Status: rec.Status}
+	if entry, _ := GetEntry(q, rec.EntryID); entry != nil {
+		if comp, _ := GetCompetitor(q, entry.CompetitorID); comp != nil {
+			dr.Competitor = ViewCompetitor{ID: comp.ID, Name: comp.Name, Bib: comp.Bib, Team: comp.Team}
+		}
+		if ev, _ := GetEvent(q, entry.EventID); ev != nil {
+			dr.Event = ev.Name
+		}
+	}
+	return dr
+}
+
+// standings lists an event's standings for the display (14.3, 14.5): the
+// ranking of 15.1 with shared ranks marked tied.
+func (m *Model) standings(q DB, eventID string) ([]DisplayStanding, error) {
+	ev, err := GetEvent(q, eventID)
+	if err != nil || ev == nil {
+		return nil, err
+	}
+	es, err := m.EventStandings(q, ev, nil)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]DisplayStanding, 0, len(es.Ranked))
+	for _, s := range es.Ranked {
+		out = append(out, DisplayStanding{Rank: s.Rank, Tied: s.Tied, Competitor: s.Competitor, Value: s.Value, Status: s.Status})
+	}
+	return out, nil
+}
+
+var _ = json.Marshal

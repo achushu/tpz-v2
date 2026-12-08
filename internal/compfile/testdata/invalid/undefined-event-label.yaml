@@ -1,0 +1,9 @@
+# expect: events[0].labels.experience: event "e1": experience "Pro" is not in the file's experience labels
+format: tpz-competition
+version: 1
+labels:
+  experience: [Beginner, Advanced]
+rings:
+  - { key: ring-1, name: "Ring 1" }
+events:
+  - { key: e1, name: "One", ring: ring-1, ruleset: { id: uswu-ten-point, version: 1 }, labels: { experience: Pro } }

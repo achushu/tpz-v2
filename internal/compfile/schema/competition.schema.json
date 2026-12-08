@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tenpointzero.org/schemas/competition-1.json",
+  "title": "Ten Point Zero competition file, version 1",
+  "description": "Structural schema for a competition file (design.md section 8.2): the one format the server imports setup data from. Record keys must be unique for their type, references must resolve, rulesets must be loaded and declared content must parse; those rules are checked by the validator after this schema passes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version"],
+  "properties": {
+    "format": { "const": "tpz-competition" },
+    "version": { "type": "integer", "minimum": 1 },
+    "source": { "type": "string", "description": "Where the data came from, for people: host, export date, converter." },
+    "competition": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "theme": { "type": "string" }
+      }
+    },
+    "labels": {
+      "description": "The category labels this competition uses (2.9). A category listed here must list every value the file uses for it; a category left out is collected from the records.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "gender": { "$ref": "#/$defs/labelList" },
+        "age-group": { "$ref": "#/$defs/labelList" },
+        "experience": { "$ref": "#/$defs/labelList" }
+      }
+    },
+    "rings": { "type": "array", "items": { "$ref": "#/$defs/ring" } },
+    "competitors": { "type": "array", "items": { "$ref": "#/$defs/competitor" } },
+    "events": { "type": "array", "items": { "$ref": "#/$defs/event" } },
+    "entries": { "type": "array", "items": { "$ref": "#/$defs/entry" } }
+  },
+  "$defs": {
+    "key": {
+      "description": "A record key: any text, unique for its record type (2.7). Numbers are read as text.",
+      "type": ["string", "number"],
+      "minLength": 1
+    },
+    "text": { "type": ["string", "number"] },
+    "labelList": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "ring": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "name"],
+      "properties": {
+        "key": { "$ref": "#/$defs/key" },
+        "name": { "type": "string", "minLength": 1 }
+      }
+    },
+    "competitor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "name"],
+      "properties": {
+        "key": { "$ref": "#/$defs/key" },
+        "name": { "type": "string", "minLength": 1 },
+        "bib": { "$ref": "#/$defs/text" },
+        "team": { "type": "string" },
+        "gender": { "type": "string" },
+        "age-group": { "type": "string" },
+        "experience": { "type": "string" },
+        "contact": { "type": "string" },
+        "public-bib-only": { "type": "boolean", "description": "Show this competitor by bib only in the public feed (25.4)." }
+      }
+    },
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "name", "ring", "ruleset"],
+      "properties": {
+        "key": { "$ref": "#/$defs/key" },
+        "name": { "type": "string", "minLength": 1 },
+        "ring": { "$ref": "#/$defs/key", "description": "The ring's record key, in this file or in the competition." },
+        "ruleset": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "version"],
+          "properties": {
+            "id": { "type": "string", "minLength": 1 },
+            "version": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "style": { "type": "string" },
+        "labels": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "gender": { "type": "string" },
+            "age-group": { "type": "string" },
+            "experience": { "type": "string" }
+          }
+        },
+        "pairing": { "type": "boolean", "description": "The per-event pairing switch (23.14). Left out: on where the ruleset allows pairing." }
+      }
+    },
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "event", "competitor"],
+      "properties": {
+        "key": { "$ref": "#/$defs/key" },
+        "event": { "$ref": "#/$defs/key" },
+        "competitor": { "$ref": "#/$defs/key" },
+        "declared": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sections"],
+          "properties": {
+            "sections": {
+              "description": "One text per section in the ruleset's notation (2.10).",
+              "type": "array",
+              "items": { "$ref": "#/$defs/text" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

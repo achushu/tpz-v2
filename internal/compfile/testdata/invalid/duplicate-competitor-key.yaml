@@ -1,0 +1,6 @@
+# expect: competitors[1].key: competitor "1042": record key is used twice
+format: tpz-competition
+version: 1
+competitors:
+  - { key: 1042, name: "Wei Zhang" }
+  - { key: "1042", name: "Another Zhang" }

@@ -1,0 +1,4 @@
+# expect: : did not find expected
+format: tpz-competition
+version: 1
+rings: [ { key: ring-1, name: "Ring 1"

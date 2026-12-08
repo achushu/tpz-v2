@@ -1,0 +1,3 @@
+# expect: version: newer than this program reads
+format: tpz-competition
+version: 99

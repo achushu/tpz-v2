@@ -1,0 +1,162 @@
+# An IWUF 2024 style definition with difficulty, used by the loader tests. The
+# tables hold a handful of codes; the shipped definition (task 7) transcribes
+# the full 2024 tables.
+format: 1
+id: iwuf-2024-test
+version: 1
+name: IWUF 2024 with difficulty (test fixture)
+authority: IWUF
+edition: "2024"
+pairing: false
+
+style-groups:
+  changquan: [changquan, daoshu, jianshu, gunshu, qiangshu]
+  nanquan: [nanquan, nandao, nangun]
+  taiji: [taijiquan, taijijian]
+
+panels:
+  - id: A
+    label: Quality of movements
+    input: timed-marks
+    codes: a-deductions
+    minimum-positions: 3
+    default-size: 3
+    sizes: [3]
+    aggregation:
+      - kind: timed-agreement
+        window: 3s
+        minimum:
+          - { sizes: [3], judges: 2 }
+        base: "5.0"
+  - id: B
+    label: Overall performance
+    input: score
+    range: { min: "0.00", max: "3.00", increment: "0.01" }
+    minimum-positions: 1
+    default-size: 5
+    sizes: ["1+"]
+    aggregation:
+      - kind: trimmed-mean
+        drop:
+          - { sizes: ["1-4"], count: 0 }
+          - { sizes: ["5+"], count: 1 }
+        rounding: { places: 3, mode: half-up }
+  - id: C
+    label: Difficulty
+    input: checklist
+    minimum-positions: 3
+    default-size: 3
+    sizes: [3]
+    aggregation:
+      - kind: element-agreement
+        minimum:
+          - { sizes: [3], judges: 2 }
+        untouched: confirmed
+      - kind: capped-sum
+        caps: { technique: "1.4", connection: "0.6" }
+        positional: true
+        connection-depends-on-techniques: true
+        mismatch-voids-technique: true
+        rounding: { places: 2, mode: half-up }
+
+head-judge-panel: B
+
+code-tables:
+  a-deductions:
+    kind: deduction
+    codes:
+      - code: 10
+        value: "0.1"
+        names: { en: "Hand form", zh: "手型" }
+        by-style:
+          changquan: { names: { en: "Fist not clenched, palm not flat", zh: "拳不紧，掌不平" } }
+          nanquan: { names: { en: "Fist not clenched, fingers apart", zh: "拳不紧，指不并" } }
+      - { code: 70A, value: "0.05", names: { en: "Torso sways" } }
+      - { code: 72, value: "0.3", names: { en: "Fall" } }
+  choreography:
+    kind: deduction
+    codes:
+      - { code: 80, value: "0.2", names: { en: "Missing a compulsory movement" } }
+      - { code: 86, value: "0.5", names: { en: "No music" } }
+  difficulty:
+    kind: difficulty
+    grades: [A, B, C]
+    codes:
+      - code: 312A
+        value: "0.2"
+        grade: A
+        names: { en: "Jumping front slap kick", zh: "腾空飞脚" }
+      - { code: 312B, value: "0.3", grade: B, names: { en: "Jumping front straight kick", zh: "腾空正踢腿" } }
+      - code: 323C
+        value: "0.4"
+        grade: C
+        names: { en: "Tornado kick 720°", zh: "旋风脚 720°" }
+        by-style:
+          taiji: { names: { en: "Tornado kick 540°", zh: "旋风脚 540°" } }
+  connections:
+    kind: connection
+    grades: [A, B, C, D]
+    codes:
+      - { code: 312A+1, value: "0.1", grade: A, names: { en: "Jumping front slap kick + horse stance" } }
+      - { code: 312B+1, value: "0.15", grade: B, names: { en: "Jumping front straight kick + horse stance" } }
+      - code: 323C+1
+        value: "0.2"
+        grade: C
+        names: { en: "Tornado kick 720° + horse stance" }
+        by-style:
+          nanquan: { value: "0.25", grade: D }
+      - { code: 312A+312B, value: "0.15", grade: B, names: { en: "Jumping front slap kick + jumping front straight kick" } }
+
+declared-content: { sections: 4, elements: [difficulty], connections: [connections] }
+
+result:
+  formula: "A + B + C - adjustments"
+  rounding: { places: 2, mode: half-up }
+  adjustments:
+    increment: "0.05"
+    predefined: [choreography, a-deductions]
+    time:
+      - { style-groups: [changquan, nanquan], per: 2s, value: "0.1" }
+      - { style-groups: [taiji], per: 5s, value: "0.1" }
+  time-limits:
+    - { style-groups: [changquan, nanquan], minimum: 1m20s }
+    - { style-groups: [taiji], minimum: 3m, maximum: 4m }
+
+tie-breaks:
+  - { value: result, direction: higher }
+  - { value: component, panel: C, direction: higher }
+  - { value: grade-profile, direction: higher }
+  - { value: component, panel: B, direction: higher }
+  - { value: lowest-discarded, panel: B, direction: higher }
+
+presentation:
+  display:
+    show: [final, adjustments, rank]
+    panels:
+      - { panel: A, detail: codes }
+      - { panel: B, detail: component }
+      - { panel: C, detail: elements }
+
+examples:
+  - name: Clean routine with one agreed deduction and no music
+    style: changquan
+    declared:
+      - "312A+1 312B"
+      - "323C"
+      - "312A"
+      - "312B+1"
+    inputs:
+      A:
+        "1": [{ at: 12.0s, code: 10 }]
+        "2": [{ at: 13.5s, code: 10 }]
+        "3": []
+      B: { "1": "2.60", "2": "2.70", "3": "2.65", "4": "2.80", "5": "2.50", head: "2.70" }
+      C:
+        "1": [confirmed, confirmed, confirmed, confirmed, confirmed, confirmed, confirmed]
+        "2": [confirmed, confirmed, confirmed, confirmed, confirmed, confirmed, confirmed]
+        "3": [confirmed, confirmed, confirmed, confirmed, confirmed, confirmed, confirmed]
+    adjustments:
+      - { code: 86, value: "0.5", reason: "No music" }
+    expect:
+      result: "8.71"
+      components: { A: "4.9", B: "2.663", C: "1.65" }

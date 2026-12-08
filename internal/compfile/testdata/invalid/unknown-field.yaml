@@ -1,0 +1,5 @@
+# expect: competitors[0]: additional properties 'nickname' not allowed
+format: tpz-competition
+version: 1
+competitors:
+  - { key: c1, name: "Wei Zhang", nickname: "Z" }

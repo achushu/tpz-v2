@@ -1,0 +1,352 @@
+package domain
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"tpz/internal/store"
+)
+
+// Day-of management beyond the record commands (Requirement 13, design §7):
+// merging competitors, ring breaks for the timing page (26.7), the
+// live-routine guard that makes a change to a ring's current routine a
+// confirmed step with a head judge notice (13.4), and the management view
+// the organizer's boards are built from.
+
+func init() {
+	register("competitor.merge", func() Command { return &CompetitorMerge{} })
+	register("ring.break", func() Command { return &RingBreak{} })
+	register("ring.break.remove", func() Command { return &RingBreakRemove{} })
+}
+
+// ---- competitor merge (13.1) ----
+
+// CompetitorMerge folds one competitor into another: the source's entries
+// move to the target and the source is retired. An entry in an event the
+// target already has is kept on the source, so the merge is refused with the
+// events named until the organizer withdraws one of them. Nothing with
+// history is removed (design §7).
+type CompetitorMerge struct {
+	Into string `json:"into"`
+	From string `json:"from"`
+	// Moved is filled by the server for the record.
+	Moved []string `json:"moved,omitempty"`
+}
+
+func (c *CompetitorMerge) Kind() string   { return "competitor.merge" }
+func (c *CompetitorMerge) Target() string { return c.Into }
+
+func (c *CompetitorMerge) prepare(p *prep) error {
+	if c.Into == c.From {
+		return reject(CodeInvalid, "from", "a competitor cannot be merged into itself")
+	}
+	into, err := GetCompetitor(p.tx, c.Into)
+	if err != nil {
+		return err
+	}
+	from, err := GetCompetitor(p.tx, c.From)
+	if err != nil {
+		return err
+	}
+	if into == nil || from == nil {
+		return reject(CodeNotFound, "from", "no such competitor")
+	}
+	if from.Status == StatusRetired {
+		return reject(CodeWrongState, "from", "%q was already merged or retired", from.Name)
+	}
+	rows, err := p.tx.Query("SELECT e.id, e.event_id, ev.name FROM entries e JOIN events ev ON ev.id=e.event_id WHERE e.competitor_id=? ORDER BY ev.ord, e.ord", c.From)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	c.Moved = nil
+	var clashes []string
+	for rows.Next() {
+		var id, event, name string
+		if err := rows.Scan(&id, &event, &name); err != nil {
+			return err
+		}
+		n, err := count(p.tx, "SELECT count(*) FROM entries WHERE event_id=? AND competitor_id=?", event, c.Into)
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			clashes = append(clashes, name)
+			continue
+		}
+		c.Moved = append(c.Moved, id)
+	}
+	if len(clashes) > 0 {
+		return reject(CodeInUse, "from", "both competitors are entered in %s; withdraw one entry first", strings.Join(clashes, ", "))
+	}
+	return nil
+}
+
+func (c *CompetitorMerge) apply(tx *sql.Tx) error {
+	for _, id := range c.Moved {
+		if err := exec(tx, "UPDATE entries SET competitor_id=? WHERE id=?", c.Into, id); err != nil {
+			return err
+		}
+	}
+	return exec(tx, "UPDATE competitors SET status=? WHERE id=?", StatusRetired, c.From)
+}
+
+// ---- ring breaks (26.7) ----
+
+// Break is a planned pause in a ring: lunch, an opening ceremony.
+type Break struct {
+	ID      string        `json:"id"`
+	RingID  string        `json:"ring"`
+	Label   string        `json:"label"`
+	From    time.Time     `json:"from"`
+	For     time.Duration `json:"for"`
+	Removed bool          `json:"removed,omitempty"`
+}
+
+// ListBreaks returns a ring's breaks in time order, removed ones left out.
+func ListBreaks(q DB, ringID string) ([]Break, error) {
+	rows, err := q.Query("SELECT id, ring_id, label, from_wall, for_ns FROM breaks WHERE ring_id=? AND removed=0 ORDER BY from_wall", ringID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Break
+	for rows.Next() {
+		var b Break
+		var from, dur int64
+		if err := rows.Scan(&b.ID, &b.RingID, &b.Label, &from, &dur); err != nil {
+			return nil, err
+		}
+		b.From, b.For = time.Unix(0, from).UTC(), time.Duration(dur)
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
+// RingBreak adds a break to a ring.
+type RingBreak struct {
+	Ring  string        `json:"ring"`
+	Label string        `json:"label"`
+	From  time.Time     `json:"from"`
+	For   time.Duration `json:"for"`
+	ID    string        `json:"id"`
+}
+
+func (c *RingBreak) Kind() string   { return "ring.break" }
+func (c *RingBreak) Target() string { return c.Ring }
+
+func (c *RingBreak) prepare(p *prep) error {
+	if err := requireActiveRing(p, c.Ring, "ring"); err != nil {
+		return err
+	}
+	if c.From.IsZero() {
+		return reject(CodeInvalid, "from", "a break needs a start time")
+	}
+	if c.For <= 0 {
+		return reject(CodeInvalid, "for", "a break needs a duration")
+	}
+	if c.Label == "" {
+		c.Label = "Break"
+	}
+	c.ID = p.model.ids.New()
+	return nil
+}
+
+func (c *RingBreak) apply(tx *sql.Tx) error {
+	return exec(tx, "INSERT INTO breaks(id, ring_id, label, from_wall, for_ns, removed) VALUES (?, ?, ?, ?, ?, 0)", c.ID, c.Ring, c.Label, c.From.UnixNano(), int64(c.For))
+}
+
+// RingBreakRemove removes a break.
+type RingBreakRemove struct {
+	Ring string `json:"ring"`
+	ID   string `json:"id"`
+}
+
+func (c *RingBreakRemove) Kind() string   { return "ring.break.remove" }
+func (c *RingBreakRemove) Target() string { return c.Ring }
+
+func (c *RingBreakRemove) prepare(p *prep) error {
+	n, err := count(p.tx, "SELECT count(*) FROM breaks WHERE id=? AND ring_id=? AND removed=0", c.ID, c.Ring)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return reject(CodeNotFound, "id", "no such break")
+	}
+	return nil
+}
+
+func (c *RingBreakRemove) apply(tx *sql.Tx) error {
+	return exec(tx, "UPDATE breaks SET removed=1 WHERE id=?", c.ID)
+}
+
+// ---- the live-routine guard (13.4) ----
+
+// liveGuard checks a management change against a ring's current routine:
+// it needs the organizer's confirmation, and once confirmed the command
+// records the ring so that the gateway notifies its head judge.
+func liveGuard(p *prep, entryID, confirm, what string, needConfirm bool) (ring string, err error) {
+	if p.req.Actor.Kind != store.ActorUser {
+		return "", nil
+	}
+	current, entry, err := IsCurrent(p.tx, entryID)
+	if err != nil || !current || entry == nil {
+		return "", err
+	}
+	ev, err := GetEvent(p.tx, entry.EventID)
+	if err != nil || ev == nil {
+		return "", err
+	}
+	r, _ := GetRing(p.tx, ev.RingID)
+	name := ev.RingID
+	if r != nil {
+		name = r.Name
+	}
+	if needConfirm && confirm != Confirmed {
+		return "", &Rejection{Code: CodeConfirmation, Field: "confirm",
+			Message: fmt.Sprintf("this %s is on the floor in %s now; confirm to change it anyway, and its head judge will be told", what, name),
+			Details: map[string]string{"ring": ev.RingID, "ring_name": name}}
+	}
+	return ev.RingID, nil
+}
+
+// LiveChange is what the gateway reads from a confirmed change to a ring's
+// current routine to notify the head judge (13.4).
+type LiveChange struct {
+	AffectsRing string `json:"affects_ring,omitempty"`
+}
+
+// ---- the management view ----
+
+// ManageEvent is an event with its entries in running order.
+type ManageEvent struct {
+	Event
+	RingName string        `json:"ring_name"`
+	Entries  []ManageEntry `json:"entries"`
+	Layout   *Layout       `json:"layout,omitempty"`
+}
+
+// ManageEntry is an entry with its competitor and routine state.
+type ManageEntry struct {
+	Entry
+	Competitor Competitor `json:"competitor_record"`
+	State      string     `json:"state"`
+	HasInputs  bool       `json:"has_inputs"`
+	Result     string     `json:"result,omitempty"`
+	Current    bool       `json:"current"`
+}
+
+// ManageRing is a ring with its seats, layouts and breaks.
+type ManageRing struct {
+	Ring
+	Seats   []Seat    `json:"seats"`
+	Layouts []*Layout `json:"layouts"`
+	Breaks  []Break   `json:"breaks"`
+	Cursor  Cursor    `json:"cursor"`
+}
+
+// ManageRuleset is one ruleset version the competition can use.
+type ManageRuleset struct {
+	RulesetRef
+	Name    string `json:"name"`
+	Shipped bool   `json:"shipped"`
+	Pairing bool   `json:"pairing"`
+}
+
+// ManageView is everything the organizer's boards show (Requirement 13,
+// task 39): records including retired and withdrawn ones, since nothing
+// with history is removed.
+type ManageView struct {
+	Competition *Competition        `json:"competition"`
+	Labels      map[string][]string `json:"labels"`
+	Rings       []ManageRing        `json:"rings"`
+	Competitors []Competitor        `json:"competitors"`
+	Events      []ManageEvent       `json:"events"`
+	Rulesets    []ManageRuleset     `json:"rulesets"`
+	Devices     []Device            `json:"devices"`
+}
+
+// BuildManageView builds the organizer's management view.
+func (m *Model) BuildManageView(q DB) (*ManageView, error) {
+	v := &ManageView{}
+	var err error
+	if v.Competition, err = GetCompetition(q); err != nil {
+		return nil, err
+	}
+	if v.Labels, err = GetLabels(q); err != nil {
+		return nil, err
+	}
+	rings, err := ListRings(q)
+	if err != nil {
+		return nil, err
+	}
+	ringNames := map[string]string{}
+	for _, r := range rings {
+		ringNames[r.ID] = r.Name
+		mr := ManageRing{Ring: r}
+		if mr.Seats, err = ListSeats(q, r.ID); err != nil {
+			return nil, err
+		}
+		if r.Status == StatusActive {
+			if mr.Layouts, err = RingLayouts(q, m.rulesets, r.ID); err != nil {
+				return nil, err
+			}
+		}
+		if mr.Breaks, err = ListBreaks(q, r.ID); err != nil {
+			return nil, err
+		}
+		if cur, err := GetCursor(q, r.ID); err == nil && cur != nil {
+			mr.Cursor = *cur
+		}
+		v.Rings = append(v.Rings, mr)
+	}
+	if v.Competitors, err = ListCompetitors(q); err != nil {
+		return nil, err
+	}
+	competitors := map[string]Competitor{}
+	for _, c := range v.Competitors {
+		competitors[c.ID] = c
+	}
+	events, err := ListEvents(q, "")
+	if err != nil {
+		return nil, err
+	}
+	for _, ev := range events {
+		me := ManageEvent{Event: ev, RingName: ringNames[ev.RingID]}
+		entries, err := ListEntries(q, ev.ID)
+		if err != nil {
+			return nil, err
+		}
+		current, _ := CurrentEntries(q, ev.RingID)
+		for _, e := range entries {
+			item := ManageEntry{Entry: e, Competitor: competitors[e.CompetitorID], State: RoutineScoring, Current: contains(current, e.ID)}
+			if r, _ := GetRoutine(q, e.ID); r != nil {
+				item.State = r.State
+			}
+			item.HasInputs, _ = RoutineHasInputs(q, e.ID)
+			if rec, _ := LatestResult(q, e.ID); rec != nil {
+				item.Result = rec.Value
+			}
+			me.Entries = append(me.Entries, item)
+		}
+		if ev.Status == StatusActive {
+			me.Layout, _ = LayoutFor(q, m.rulesets, ev.RingID, ev.Ruleset)
+		}
+		v.Events = append(v.Events, me)
+	}
+	for _, ref := range m.rulesets.Refs(q) {
+		d, _ := m.rulesets.Get(q, ref)
+		mr := ManageRuleset{RulesetRef: ref, Shipped: m.rulesets.Shipped(ref)}
+		if d != nil {
+			mr.Name, mr.Pairing = d.Name, d.Pairing
+		}
+		v.Rulesets = append(v.Rulesets, mr)
+	}
+	v.Devices, err = ListDevices(q)
+	return v, err
+}
+
+var _ = errors.New

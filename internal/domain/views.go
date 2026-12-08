@@ -1,0 +1,780 @@
+package domain
+
+import (
+	"fmt"
+	"strconv"
+	"time"
+
+	"tpz/internal/engine"
+	"tpz/internal/ruleset"
+)
+
+// Views (design §6.2): the complete state a client needs for one purpose,
+// computed from current state on every read and filtered by the viewer's
+// entitlement on the server. The gateway revisions them and adds what only
+// it knows: connection state and notices.
+
+// Viewer is who a view is for.
+type Viewer struct {
+	// Seat is the viewer's seat, nil for the organizer, a display or a
+	// device without a seat.
+	Seat *Seat
+	// Organizer is true for an organizer session, which sees everything.
+	Organizer bool
+}
+
+// Competitor as views show it.
+type ViewCompetitor struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Bib  string `json:"bib,omitempty"`
+	Team string `json:"team,omitempty"`
+}
+
+// ViewRoutine is one current routine as the ring view shows it.
+type ViewRoutine struct {
+	Entry      string                 `json:"entry"`
+	Competitor ViewCompetitor         `json:"competitor"`
+	Event      ViewEvent              `json:"event"`
+	State      string                 `json:"state"`
+	Review     bool                   `json:"review,omitempty"`
+	Floor      string                 `json:"floor,omitempty"` // front/back in a pair
+	Declared   []string               `json:"declared,omitempty"`
+	Timer      *Timer                 `json:"timer,omitempty"`
+	Time       *engine.TimeAssessment `json:"time,omitempty"`
+	// Inputs the viewer may see: a judge's own position, the head judge's
+	// and organizer's everything.
+	Inputs *RoutineInputs `json:"inputs,omitempty"`
+	// Result and Explanation are for the head judge and organizer (10.6,
+	// 10.7); Problems is the publish confirmation's list (11.2).
+	Result      string            `json:"result,omitempty"`
+	Components  map[string]string `json:"components,omitempty"`
+	Missing     []string          `json:"missing,omitempty"`
+	Explanation []string          `json:"explanation,omitempty"`
+	Problems    []Problem         `json:"problems,omitempty"`
+	// MarkTimelines is the time graph of each timed-marks panel, for the
+	// head judge and organizer (11.14).
+	MarkTimelines []MarkTimeline `json:"mark_timelines,omitempty"`
+	// NoDeclaration is set when the routine has no valid declaration (9.4).
+	NoDeclaration string `json:"no_declaration,omitempty"`
+	// Declaration is the declared content laid out for the checklist view
+	// (9.1), for a checklist judge, the head judge and the organizer.
+	Declaration []ViewElement `json:"declaration,omitempty"`
+	// Hint is the scoring hint for the judge's panel and the event's labels
+	// (7.7).
+	Hint *ViewHint `json:"hint,omitempty"`
+	// Published is the latest result record when the routine is published.
+	Published *ResultRecord `json:"published,omitempty"`
+}
+
+// ViewEvent is an event as views show it.
+type ViewEvent struct {
+	ID      string     `json:"id"`
+	Name    string     `json:"name"`
+	Ruleset RulesetRef `json:"ruleset"`
+	Style   string     `json:"style,omitempty"`
+}
+
+// ViewSeat is a seat as the head judge and organizer see it. Connected is
+// filled by the gateway.
+type ViewSeat struct {
+	Seat
+	Position  string `json:"position,omitempty"` // under the current event's layout
+	Connected bool   `json:"connected"`
+	Submitted bool   `json:"submitted"` // for the current routine (11.2)
+}
+
+// RingView is the ring as a seat sees it (design §6.2).
+type RingView struct {
+	Ring    Ring          `json:"ring"`
+	Cursor  Cursor        `json:"cursor"`
+	Current []ViewRoutine `json:"current"`
+	Pair    *Pair         `json:"pair,omitempty"`
+	// Viewer's own place: seat and panel position under the current event,
+	// with the input kind it gives; "standby" when standing by, "" for the
+	// head judge, timekeeper and organizer.
+	Seat     *Seat  `json:"seat,omitempty"`
+	Position string `json:"position,omitempty"`
+	Input    string `json:"input,omitempty"`
+	// Panel is the judge's panel under the current event; Panels every
+	// panel of the current event's ruleset, for the head judge and
+	// organizer.
+	Panel  *ViewPanel  `json:"panel,omitempty"`
+	Panels []ViewPanel `json:"panels,omitempty"`
+	// Pairing says whether the head judge may pair the current entry
+	// (23.13, 23.14).
+	Pairing bool `json:"pairing,omitempty"`
+	// Adjustment is the increment adjustments must follow (11.4).
+	AdjustmentIncrement string `json:"adjustment_increment,omitempty"`
+	// LastPublished is a judge's comparison for the ring's last published
+	// routine (7.8).
+	LastPublished *Comparison `json:"last_published,omitempty"`
+	// Status is the competition's status (paused, running).
+	Status       string      `json:"status,omitempty"`
+	Seats        []ViewSeat  `json:"seats,omitempty"`
+	NextEvent    *ViewEvent  `json:"next_event,omitempty"`
+	HasNext      bool        `json:"has_next"`
+	RunningOrder []ViewOrder `json:"running_order,omitempty"`
+	// OrderEvents names the events of the running order, in the order they
+	// run, so that it can be shown under event headings. Names are sent
+	// once per event rather than on every row: every device is sent the
+	// order, and a long day's order is hundreds of rows.
+	OrderEvents []ViewOrderEvent `json:"order_events,omitempty"`
+	TimeLimits  []string         `json:"time_limits,omitempty"`
+}
+
+// ViewOrderEvent is an event of the running order.
+type ViewOrderEvent struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// ViewOrder is one entry of the running order.
+type ViewOrder struct {
+	Entry      string `json:"entry"`
+	Event      string `json:"event"`
+	Competitor string `json:"competitor"`
+	State      string `json:"state"`
+	Current    bool   `json:"current,omitempty"`
+	// Pairable says that the head judge may pair the ring's current entry
+	// with this one now (23.1): pair.form would accept it as the partner.
+	// It is set only for the viewers who are told Pairing.
+	Pairable bool `json:"pairable,omitempty"`
+}
+
+// BuildRingView builds the ring view for a viewer.
+func (m *Model) BuildRingView(q DB, ringID string, v Viewer) (*RingView, error) {
+	ring, err := GetRing(q, ringID)
+	if err != nil {
+		return nil, err
+	}
+	if ring == nil {
+		return nil, reject(CodeNotFound, "ring", "no such ring")
+	}
+	cur, err := GetCursor(q, ringID)
+	if err != nil {
+		return nil, err
+	}
+	view := &RingView{Ring: *ring, Cursor: *cur}
+	if v.Seat != nil {
+		s := *v.Seat
+		view.Seat = &s
+	}
+	if comp, _ := GetCompetition(q); comp != nil {
+		view.Status = comp.Status
+	}
+	current, err := CurrentEntries(q, ringID)
+	if err != nil {
+		return nil, err
+	}
+	if cur.PairID != "" {
+		view.Pair, _ = GetPair(q, cur.PairID)
+	}
+	var event *Event
+	for _, id := range current {
+		vr, ev, err := m.viewRoutine(q, id, v, view.Pair)
+		if err != nil {
+			return nil, err
+		}
+		if event == nil {
+			event = ev
+		}
+		view.Current = append(view.Current, *vr)
+	}
+	// The viewer's position and the seats' positions under the current
+	// event's layout.
+	if event != nil {
+		def, _ := m.rulesets.Get(q, event.Ruleset)
+		layout, err := LayoutFor(q, m.rulesets, ringID, event.Ruleset)
+		if err != nil {
+			return nil, err
+		}
+		if v.Seat != nil && v.Seat.Kind == SeatJudge {
+			a := layout.Assignments[v.Seat.Number]
+			if a.Standby() {
+				view.Position = "standby"
+			} else {
+				view.Position = a.String()
+				if def != nil {
+					if p := def.Panel(a.Panel); p != nil {
+						view.Input = p.Input
+						vp := viewPanel(def, p)
+						view.Panel = &vp
+					}
+				}
+			}
+			view.LastPublished, err = m.comparisonFor(q, ringID, v.Seat)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if def != nil && (v.Organizer || (v.Seat != nil && v.Seat.Kind == SeatHead)) {
+			view.Panels = viewPanels(def)
+			view.Pairing = def.Pairing && event.PairingAllowed && cur.PairID == ""
+			view.AdjustmentIncrement = def.Result.Adjustments.Increment.String()
+		}
+		if def != nil {
+			for _, tl := range def.Result.TimeLimits {
+				if len(tl.StyleGroups) == 0 || contains(tl.StyleGroups, def.StyleGroupOf(event.Style)) {
+					view.TimeLimits = append(view.TimeLimits, describeLimit(tl))
+				}
+			}
+		}
+		if v.Organizer || (v.Seat != nil && v.Seat.Kind == SeatHead) {
+			seats, err := ListSeats(q, ringID)
+			if err != nil {
+				return nil, err
+			}
+			submitted := submittedPositions(view.Current)
+			for _, s := range seats {
+				vs := ViewSeat{Seat: s}
+				if s.Kind == SeatJudge {
+					a := layout.Assignments[s.Number]
+					vs.Position = a.String()
+					vs.Submitted = submitted[a.String()]
+				}
+				view.Seats = append(view.Seats, vs)
+			}
+		}
+	}
+	order, err := RunningOrder(q, ringID)
+	if err != nil {
+		return nil, err
+	}
+	i := indexOf(order, cur.EntryID)
+	// The current entry can take a partner while pairing is open to this
+	// viewer and its own routine is unpublished (23.1).
+	pairing := view.Pairing && i >= 0
+	if pairing {
+		if r, _ := GetRoutine(q, cur.EntryID); r != nil && r.State == RoutinePublished {
+			pairing = false
+		}
+	}
+	for j, o := range order {
+		r, _ := GetRoutine(q, o.Entry.ID)
+		state := RoutineScoring
+		if r != nil {
+			state = r.State
+		}
+		comp, _ := GetCompetitor(q, o.Entry.CompetitorID)
+		name := ""
+		if comp != nil {
+			name = comp.Name
+		}
+		vo := ViewOrder{Entry: o.Entry.ID, Event: o.Event.ID, Competitor: name, State: state, Current: j == i}
+		if n := len(view.OrderEvents); n == 0 || view.OrderEvents[n-1].ID != o.Event.ID {
+			view.OrderEvents = append(view.OrderEvents, ViewOrderEvent{ID: o.Event.ID, Name: o.Event.Name})
+		}
+		vo.Pairable = pairing && j != i && state != RoutinePublished && pairableEvents(order[i].Event, o.Event)
+		view.RunningOrder = append(view.RunningOrder, vo)
+		if j > i && !view.HasNext && state != RoutinePublished {
+			view.HasNext = true
+			if event != nil && o.Event.ID != event.ID {
+				view.NextEvent = &ViewEvent{ID: o.Event.ID, Name: o.Event.Name, Ruleset: o.Event.Ruleset, Style: o.Event.Style}
+			}
+		}
+	}
+	return view, nil
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// describeLimit renders a time limit for the timekeeper and head judge (6.7).
+func describeLimit(tl ruleset.TimeLimit) string {
+	switch {
+	case tl.Minimum != nil && tl.Maximum != nil:
+		return fmt.Sprintf("%s to %s", time.Duration(*tl.Minimum), time.Duration(*tl.Maximum))
+	case tl.Minimum != nil:
+		return fmt.Sprintf("at least %s", time.Duration(*tl.Minimum))
+	case tl.Maximum != nil:
+		return fmt.Sprintf("at most %s", time.Duration(*tl.Maximum))
+	}
+	return ""
+}
+
+// submittedPositions says which positions have submitted for the current
+// routine(s): a score, Done, or a checklist (11.2).
+func submittedPositions(routines []ViewRoutine) map[string]bool {
+	out := map[string]bool{}
+	for _, r := range routines {
+		if r.Inputs == nil {
+			continue
+		}
+		for _, s := range r.Inputs.Scores {
+			out[s.Panel+s.Position] = true
+		}
+		for _, d := range r.Inputs.Dones {
+			out[d.Panel+d.Position] = true
+		}
+		for _, c := range r.Inputs.Checklists {
+			out[c.Panel+c.Position] = true
+		}
+	}
+	return out
+}
+
+// viewRoutine builds one current routine for the viewer, filtering inputs
+// to the viewer's own position for a judge (independent judging).
+func (m *Model) viewRoutine(q DB, entryID string, v Viewer, pair *Pair) (*ViewRoutine, *Event, error) {
+	calc, err := m.Calculate(q, entryID)
+	if err != nil {
+		return nil, nil, err
+	}
+	comp, err := GetCompetitor(q, calc.Entry.CompetitorID)
+	if err != nil {
+		return nil, nil, err
+	}
+	r, err := GetRoutine(q, entryID)
+	if err != nil {
+		return nil, nil, err
+	}
+	vr := &ViewRoutine{Entry: entryID, State: r.State, Review: r.Review, Declared: calc.Entry.Declared, Timer: calc.Timer, Time: calc.Time,
+		Event: ViewEvent{ID: calc.Event.ID, Name: calc.Event.Name, Ruleset: calc.Event.Ruleset, Style: calc.Event.Style}}
+	if comp != nil {
+		vr.Competitor = ViewCompetitor{ID: comp.ID, Name: comp.Name, Bib: comp.Bib, Team: comp.Team}
+	}
+	if pair != nil {
+		if pair.EntryA == entryID {
+			vr.Floor = pair.PositionA
+		} else if pair.EntryB == entryID {
+			vr.Floor = pair.PositionB
+		}
+	}
+	if calc.Result.DeclarationProblem != nil {
+		vr.NoDeclaration = calc.Result.DeclarationProblem.Error()
+	}
+	if r.State == RoutinePublished {
+		vr.Published, _ = LatestResult(q, entryID)
+	}
+	switch {
+	case v.Organizer, v.Seat != nil && v.Seat.Kind == SeatHead:
+		vr.Inputs = calc.Inputs
+		vr.Result = calc.Final()
+		vr.Components = componentValues(calc)
+		vr.Missing = calc.Result.Missing
+		vr.Explanation = calc.Result.Explain(calc.Def)
+		vr.Problems, _ = PublishProblems(q, calc)
+		vr.MarkTimelines = markTimelines(calc)
+		vr.Declaration = viewElements(calc.Result.Declaration)
+	case v.Seat != nil && v.Seat.Kind == SeatJudge:
+		a := calc.Layout.Assignments[v.Seat.Number]
+		if !a.Standby() {
+			vr.Inputs = ownInputs(calc.Inputs, a)
+			vr.Hint = hintFor(calc.Def, a.Panel, calc.Event.Labels)
+			if p := calc.Def.Panel(a.Panel); p != nil && p.Input == "checklist" {
+				vr.Declaration = viewElements(calc.Result.Declaration)
+			}
+		}
+	}
+	return vr, calc.Event, nil
+}
+
+// ownInputs keeps one position's inputs only.
+func ownInputs(in *RoutineInputs, a Assignment) *RoutineInputs {
+	pos := itoa(a.Position)
+	out := &RoutineInputs{}
+	for _, s := range in.Scores {
+		if s.Panel == a.Panel && s.Position == pos {
+			out.Scores = append(out.Scores, s)
+		}
+	}
+	for _, mk := range in.Marks {
+		if mk.Panel == a.Panel && mk.Position == pos {
+			out.Marks = append(out.Marks, mk)
+		}
+	}
+	for _, d := range in.Dones {
+		if d.Panel == a.Panel && d.Position == pos {
+			out.Dones = append(out.Dones, d)
+		}
+	}
+	for _, c := range in.Checklists {
+		if c.Panel == a.Panel && c.Position == pos {
+			out.Checklists = append(out.Checklists, c)
+		}
+	}
+	for _, d := range in.ChecklistDrafts {
+		if d.Panel == a.Panel && d.Position == pos {
+			out.ChecklistDrafts = append(out.ChecklistDrafts, d)
+		}
+	}
+	return out
+}
+
+func itoa(n int) string { return strconv.Itoa(n) }
+
+// DisplayView is the ring display's state (Requirement 14): the current
+// entries and the result queue, from which the display derives what to show
+// at any instant with Showing.
+type DisplayView struct {
+	// Competition is the competition's name, the display's heading.
+	Competition string          `json:"competition,omitempty"`
+	Ring        Ring            `json:"ring"`
+	Event       *ViewEvent      `json:"event,omitempty"`
+	Current     []DisplayEntry  `json:"current"`
+	Queue       []DisplayResult `json:"queue"`
+	ResultTime  time.Duration   `json:"result_time"`
+	// Mode is the display mode the organizer set (14.5): live, last-result,
+	// standings, blank.
+	Mode    string `json:"mode"`
+	Message string `json:"message,omitempty"`
+	// LastResult is the ring's most recently published result (14.4, the
+	// last-result mode); Standings the current event's published results by
+	// value (standings mode).
+	LastResult *DisplayResult    `json:"last_result,omitempty"`
+	Standings  []DisplayStanding `json:"standings,omitempty"`
+	// Language is the display's language, set by the organizer (20.5).
+	Language string `json:"language,omitempty"`
+}
+
+// DisplayEntry is a competitor on the floor.
+type DisplayEntry struct {
+	Entry      string         `json:"entry"`
+	Competitor ViewCompetitor `json:"competitor"`
+	Floor      string         `json:"floor,omitempty"`
+	Timer      *Timer         `json:"timer,omitempty"`
+}
+
+// DisplayResult is a queued result with what the display shows of it.
+type DisplayResult struct {
+	QueuedResult
+	Competitor ViewCompetitor    `json:"competitor"`
+	Event      string            `json:"event"`
+	Value      string            `json:"value"`
+	Components map[string]string `json:"components"`
+	Status     string            `json:"status"`
+	// Deductions are the deductions that counted on a panel's score, the
+	// judges' and the head judge's alike, and Adjustments the head judge's
+	// adjustments of the result (14.3), on a ring's display only.
+	Deductions  []DisplayDeduction `json:"deductions,omitempty"`
+	Adjustments []DisplayDeduction `json:"adjustments,omitempty"`
+}
+
+// DisplayDeduction is one thing that counted against a published result: a
+// timed-marks panel's deduction, one that stood by its judges' agreement or
+// one the head judge applied by a code that counts on the panel (Panel and
+// Code, 11.3), or an adjustment of the result (Code when it has one, else
+// Reason). Value is the amount taken off, negative when an adjustment is in
+// the competitor's favour.
+type DisplayDeduction struct {
+	Panel  string `json:"panel,omitempty"`
+	Code   string `json:"code,omitempty"`
+	Value  string `json:"value"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// displayDeductions lists the deductions that counted on a panel's score of
+// a published result and, apart from them, the head judge's adjustments of
+// the result (14.3). A result does not record them apart from its explanation,
+// so they are computed again from the routine's inputs, which stand as they
+// were published until the routine is reopened: a result that is no longer
+// the routine's official one, or whose value the inputs no longer give, gets
+// none rather than deductions it may not have had.
+func (m *Model) displayDeductions(q DB, rec *ResultRecord) (deductions, adjustments []DisplayDeduction) {
+	if rec == nil || rec.Status != ResultOfficial {
+		return nil, nil
+	}
+	if r, _ := GetRoutine(q, rec.EntryID); r == nil || r.State != RoutinePublished {
+		return nil, nil
+	}
+	if latest, _ := LatestResult(q, rec.EntryID); latest == nil || latest.ID != rec.ID {
+		return nil, nil
+	}
+	calc, err := m.Calculate(q, rec.EntryID)
+	if err != nil || calc == nil || calc.Result == nil || calc.Final() != rec.Value {
+		return nil, nil
+	}
+	for _, p := range calc.Def.Panels {
+		c := calc.Result.Components[p.ID]
+		if c == nil || c.Marks == nil {
+			continue
+		}
+		for _, g := range c.Marks.Groups {
+			if g.Stands {
+				deductions = append(deductions, DisplayDeduction{Panel: p.ID, Code: string(g.Code), Value: g.Value.String()})
+			}
+		}
+		for _, h := range c.Marks.HeadJudge {
+			deductions = append(deductions, DisplayDeduction{Panel: p.ID, Code: string(h.Code), Value: h.Value.String()})
+		}
+	}
+	// A code that counts on a panel is that panel's deduction, listed above;
+	// what is left is taken off, or added to, the result (11.3).
+	for _, a := range calc.Result.Adjustments {
+		if a.Panel != "" {
+			continue
+		}
+		adjustments = append(adjustments, DisplayDeduction{Code: string(a.Code), Value: a.Value.String(), Reason: a.Reason})
+	}
+	return deductions, adjustments
+}
+
+// StandingDeductions is what counted against one entry's result, for the
+// organizer's standings (15.8): the same lists the ring's display shows.
+type StandingDeductions struct {
+	Deductions  []DisplayDeduction `json:"deductions,omitempty"`
+	Adjustments []DisplayDeduction `json:"adjustments,omitempty"`
+}
+
+// ResultDeductions lists, by entry, what counted against the result of every
+// ranked entry: the active entries of the active rings' active events, the
+// ones the results view ranks. An entry with nothing to list is left out, as
+// is a result under review, whose inputs are being changed (15.8).
+//
+// It is kept out of the results view on purpose. Each entry costs a
+// calculation, and the view is rebuilt for the organizer on every commit, on
+// the path that pushes every ring's views (22.2); this is asked for only by an
+// organizer looking at the standings.
+func (m *Model) ResultDeductions(q DB) (map[string]StandingDeductions, error) {
+	out := map[string]StandingDeductions{}
+	rings, err := ListRings(q)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rings {
+		if r.Status != StatusActive {
+			continue
+		}
+		events, err := ListEvents(q, r.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, ev := range events {
+			if ev.Status != StatusActive {
+				continue
+			}
+			entries, err := ListEntries(q, ev.ID)
+			if err != nil {
+				return nil, err
+			}
+			for _, e := range entries {
+				if e.Status != StatusActive {
+					continue
+				}
+				rec, err := LatestResult(q, e.ID)
+				if err != nil {
+					return nil, err
+				}
+				ds, as := m.displayDeductions(q, rec)
+				if len(ds) > 0 || len(as) > 0 {
+					out[e.ID] = StandingDeductions{Deductions: ds, Adjustments: as}
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+// SettingDisplayResultSeconds is how long a result shows (14.3).
+const (
+	SettingDisplayResultSeconds = "display_result_seconds"
+	DefaultDisplayResultTime    = 20 * time.Second
+	// SettingDisplayLanguage is the public display's language (20.5).
+	SettingDisplayLanguage = "display_language"
+	// SettingDisplayShowTimer puts the running time of the routine on the
+	// floor on the ring's display (6.1). Off unless the organizer sets it.
+	SettingDisplayShowTimer = "display_show_timer"
+)
+
+// BuildDisplayView builds a ring's display view.
+func (m *Model) BuildDisplayView(q DB, ringID string) (*DisplayView, error) {
+	ring, err := GetRing(q, ringID)
+	if err != nil {
+		return nil, err
+	}
+	if ring == nil {
+		return nil, reject(CodeNotFound, "ring", "no such ring")
+	}
+	view := &DisplayView{Ring: *ring, Mode: DisplayLive, ResultTime: DefaultDisplayResultTime, Language: "en"}
+	showTimer := false
+	if comp, _ := GetCompetition(q); comp != nil {
+		view.Competition = comp.Name
+		showTimer, _ = comp.Settings[SettingDisplayShowTimer].(bool)
+		if secs, ok := comp.Settings[SettingDisplayResultSeconds].(float64); ok && secs > 0 {
+			view.ResultTime = time.Duration(secs * float64(time.Second))
+		}
+		if lang, ok := comp.Settings[SettingDisplayLanguage].(string); ok && lang != "" {
+			view.Language = lang
+		}
+	}
+	if mode, message, err := DisplayModeOf(q, ringID); err == nil {
+		view.Mode, view.Message = mode, message
+	}
+	if last, err := lastRingResult(q, ringID); err == nil && last != "" {
+		if rec, _ := LatestResult(q, last); rec != nil {
+			dr := displayResult(q, rec)
+			dr.Deductions, dr.Adjustments = m.displayDeductions(q, rec)
+			view.LastResult = &dr
+		}
+	}
+	current, err := CurrentEntries(q, ringID)
+	if err != nil {
+		return nil, err
+	}
+	pair, _ := ActivePair(q, ringID)
+	for _, id := range current {
+		entry, _ := GetEntry(q, id)
+		if entry == nil {
+			continue
+		}
+		comp, _ := GetCompetitor(q, entry.CompetitorID)
+		de := DisplayEntry{Entry: id}
+		if comp != nil {
+			de.Competitor = ViewCompetitor{ID: comp.ID, Name: comp.Name, Bib: comp.Bib, Team: comp.Team}
+		}
+		if pair != nil {
+			if pair.EntryA == id {
+				de.Floor = pair.PositionA
+			} else {
+				de.Floor = pair.PositionB
+			}
+		}
+		if showTimer {
+			de.Timer, _ = GetTimer(q, id)
+		}
+		view.Current = append(view.Current, de)
+		if view.Event == nil {
+			if ev, _ := GetEvent(q, entry.EventID); ev != nil {
+				view.Event = &ViewEvent{ID: ev.ID, Name: ev.Name, Ruleset: ev.Ruleset, Style: ev.Style}
+			}
+		}
+	}
+	queue, err := DisplayQueue(q, ringID)
+	if err != nil {
+		return nil, err
+	}
+	for _, qr := range queue {
+		dr := DisplayResult{QueuedResult: qr}
+		if entry, _ := GetEntry(q, qr.EntryID); entry != nil {
+			if comp, _ := GetCompetitor(q, entry.CompetitorID); comp != nil {
+				dr.Competitor = ViewCompetitor{ID: comp.ID, Name: comp.Name, Bib: comp.Bib, Team: comp.Team}
+			}
+			if ev, _ := GetEvent(q, entry.EventID); ev != nil {
+				dr.Event = ev.Name
+			}
+		}
+		for _, rec := range mustResults(ListResults(q, qr.EntryID)) {
+			if rec.ID == qr.ResultID {
+				dr.Value, dr.Components, dr.Status = rec.Value, rec.Components, rec.Status
+				dr.Deductions, dr.Adjustments = m.displayDeductions(q, &rec)
+			}
+		}
+		view.Queue = append(view.Queue, dr)
+	}
+	// Standings serve the standings mode (14.5).
+	{
+		eventID := ""
+		if view.Event != nil {
+			eventID = view.Event.ID
+		} else if view.LastResult != nil {
+			if entry, _ := GetEntry(q, view.LastResult.EntryID); entry != nil {
+				eventID = entry.EventID
+			}
+		}
+		if eventID != "" {
+			view.Standings, err = m.standings(q, eventID)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	return view, nil
+}
+
+func mustResults(rs []ResultRecord, err error) []ResultRecord {
+	if err != nil {
+		return nil
+	}
+	return rs
+}
+
+// OpsRing is one ring in the operations view (19.1).
+type OpsRing struct {
+	Ring      Ring          `json:"ring"`
+	Event     *ViewEvent    `json:"event,omitempty"`
+	Current   []ViewOrder   `json:"current,omitempty"`
+	Pair      bool          `json:"pair,omitempty"`
+	Published int           `json:"published"`
+	Total     int           `json:"total"`
+	Seats     []ViewSeat    `json:"seats"`
+	Standby   []Device      `json:"standby,omitempty"`
+	Layouts   []*Layout     `json:"layouts,omitempty"`
+	Pending   []PendingMove `json:"pending_moves,omitempty"`
+}
+
+// OpsView is the organizer's operations view: every ring at a glance (19.1).
+// Device health and alerts come from the monitor and are added by the
+// gateway.
+type OpsView struct {
+	Competition *Competition `json:"competition,omitempty"`
+	Rings       []OpsRing    `json:"rings"`
+	Devices     []Device     `json:"devices"`
+}
+
+// BuildOpsView builds the operations view.
+func (m *Model) BuildOpsView(q DB) (*OpsView, error) {
+	view := &OpsView{}
+	var err error
+	if view.Competition, err = GetCompetition(q); err != nil {
+		return nil, err
+	}
+	rings, err := ListRings(q)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rings {
+		if r.Status != StatusActive {
+			continue
+		}
+		or := OpsRing{Ring: r}
+		cur, _ := GetCursor(q, r.ID)
+		or.Pair = cur.PairID != ""
+		current, _ := CurrentEntries(q, r.ID)
+		order, _ := RunningOrder(q, r.ID)
+		or.Total = len(order)
+		var layout *Layout
+		for _, o := range order {
+			rt, _ := GetRoutine(q, o.Entry.ID)
+			state := RoutineScoring
+			if rt != nil {
+				state = rt.State
+			}
+			if state == RoutinePublished {
+				or.Published++
+			}
+			if contains(current, o.Entry.ID) {
+				comp, _ := GetCompetitor(q, o.Entry.CompetitorID)
+				name := ""
+				if comp != nil {
+					name = comp.Name
+				}
+				or.Current = append(or.Current, ViewOrder{Entry: o.Entry.ID, Event: o.Event.ID, Competitor: name, State: state, Current: true})
+				if or.Event == nil {
+					or.Event = &ViewEvent{ID: o.Event.ID, Name: o.Event.Name, Ruleset: o.Event.Ruleset, Style: o.Event.Style}
+					layout, _ = LayoutFor(q, m.rulesets, r.ID, o.Event.Ruleset)
+				}
+			}
+		}
+		seats, _ := ListSeats(q, r.ID)
+		for _, s := range seats {
+			vs := ViewSeat{Seat: s}
+			if layout != nil && s.Kind == SeatJudge {
+				vs.Position = layout.Assignments[s.Number].String()
+			}
+			or.Seats = append(or.Seats, vs)
+		}
+		or.Standby, _ = StandbyDevices(q, r.ID)
+		or.Layouts, _ = RingLayouts(q, m.rulesets, r.ID)
+		or.Pending, _ = PendingMoves(q, r.ID)
+		view.Rings = append(view.Rings, or)
+	}
+	view.Devices, err = ListDevices(q)
+	return view, err
+}

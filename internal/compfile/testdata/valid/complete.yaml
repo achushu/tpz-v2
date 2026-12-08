@@ -1,0 +1,43 @@
+# A complete competition file: two rings, three competitors, an IWUF event
+# with declared difficulty and a USWU event. Entries are in running order
+# within each event.
+format: tpz-competition
+version: 1
+source: "Lakeside Open 2026 registration export, converted 2026-10-01"
+competition: { name: "Lakeside Wushu Open 2026", theme: red }
+labels:
+  gender: [Female, Male]
+  experience: [Beginner, Intermediate, Advanced]
+  # age-group is not listed: its values are collected from the records.
+rings:
+  - { key: ring-1, name: "Ring 1" }
+  - { key: ring-2, name: "Ring 2" }
+competitors:
+  - { key: "reg-1042", name: "Wei Zhang", bib: 117, team: Northgate, gender: Male, experience: Advanced, age-group: Adult }
+  - { key: "reg-1043", name: "Li Na", bib: "118", team: Northgate, gender: Female, experience: Advanced, age-group: Adult, contact: "li@example.org" }
+  - { key: "reg-2001", name: "Kim Lee", gender: Female, experience: Beginner, age-group: Youth, public-bib-only: true }
+events:
+  - key: adv-nandu-cq-m
+    name: "Advanced Changquan Male"
+    ring: ring-1
+    ruleset: { id: iwuf-2024, version: 1 }
+    style: changquan
+    labels: { gender: Male, experience: Advanced }
+  - key: beg-cq
+    name: "Beginner Changquan"
+    ring: ring-2
+    ruleset: { id: uswu-ten-point, version: 1 }
+    labels: { experience: Beginner }
+    pairing: false
+entries:
+  - key: "adv-nandu-cq-m/reg-1042"
+    event: adv-nandu-cq-m
+    competitor: "reg-1042"
+    declared:
+      sections: ["312A+324B 323B+1", "323A+3", "143B", ""]
+  - key: "adv-nandu-cq-m/reg-1043"
+    event: adv-nandu-cq-m
+    competitor: "reg-1043"
+    # no declared content yet
+  - { key: "beg-cq/reg-2001", event: beg-cq, competitor: "reg-2001" }
+  - { key: "beg-cq/reg-1043", event: beg-cq, competitor: "reg-1043" }

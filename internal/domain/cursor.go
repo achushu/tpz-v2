@@ -1,0 +1,358 @@
+package domain
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+)
+
+// Cursor is a ring's pointer to the entry the head judge navigated to
+// (design §5), and to the active pair when one is current (§5.1). The
+// entries it points at are the ring's current entries.
+type Cursor struct {
+	RingID  string `json:"ring"`
+	EntryID string `json:"entry,omitempty"`
+	PairID  string `json:"pair,omitempty"`
+	// Skip is the partner just left when a pair ended, which "next" passes
+	// over once (23.9).
+	Skip string `json:"skip,omitempty"`
+}
+
+// GetCursor returns a ring's cursor; an empty one when the ring has not
+// started.
+func GetCursor(q DB, ringID string) (*Cursor, error) {
+	c := &Cursor{RingID: ringID}
+	err := q.QueryRow("SELECT entry_id, pair_id, skip_entry FROM cursors WHERE ring_id=?", ringID).Scan(&c.EntryID, &c.PairID, &c.Skip)
+	if errors.Is(err, sql.ErrNoRows) {
+		return c, nil
+	}
+	return c, err
+}
+
+// CurrentEntries returns the ring's current entries: the cursor's entry, and
+// the pair's other entry when a pair is current.
+func CurrentEntries(q DB, ringID string) ([]string, error) {
+	c, err := GetCursor(q, ringID)
+	if err != nil || c.EntryID == "" {
+		return nil, err
+	}
+	if c.PairID != "" {
+		pair, err := GetPair(q, c.PairID)
+		if err != nil {
+			return nil, err
+		}
+		if pair != nil {
+			return []string{pair.EntryA, pair.EntryB}, nil
+		}
+	}
+	return []string{c.EntryID}, nil
+}
+
+// IsCurrent reports whether an entry is one of its ring's current entries.
+func IsCurrent(q DB, entryID string) (bool, *Entry, error) {
+	entry, err := GetEntry(q, entryID)
+	if err != nil || entry == nil {
+		return false, entry, err
+	}
+	event, err := GetEvent(q, entry.EventID)
+	if err != nil || event == nil {
+		return false, entry, err
+	}
+	cur, err := CurrentEntries(q, event.RingID)
+	if err != nil {
+		return false, entry, err
+	}
+	for _, id := range cur {
+		if id == entryID {
+			return true, entry, nil
+		}
+	}
+	return false, entry, nil
+}
+
+// OrderedEntry is one place in a ring's running order.
+type OrderedEntry struct {
+	Entry Entry
+	Event Event
+}
+
+// RunningOrder is the ring's active entries in order: active events in ring
+// order, each with its active entries in running order (5.9).
+func RunningOrder(q DB, ringID string) ([]OrderedEntry, error) {
+	events, err := ListEvents(q, ringID)
+	if err != nil {
+		return nil, err
+	}
+	var out []OrderedEntry
+	for _, ev := range events {
+		if ev.Status != StatusActive {
+			continue
+		}
+		entries, err := ListEntries(q, ev.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, en := range entries {
+			if en.Status == StatusActive {
+				out = append(out, OrderedEntry{Entry: en, Event: ev})
+			}
+		}
+	}
+	return out, nil
+}
+
+func indexOf(order []OrderedEntry, entryID string) int {
+	for i, o := range order {
+		if o.Entry.ID == entryID {
+			return i
+		}
+	}
+	return -1
+}
+
+func init() {
+	register("ring.next", func() Command { return &RingNext{} })
+	register("ring.previous", func() Command { return &RingPrevious{} })
+	register("ring.goto", func() Command { return &RingGoto{} })
+}
+
+// Move is what every cursor command records: where the cursor went, the
+// event change if any, the seats whose panel position changed with it (5.7,
+// 4.4), and the pair it ended.
+type Move struct {
+	To        string `json:"to"`
+	FromEvent string `json:"from_event,omitempty"`
+	ToEvent   string `json:"to_event"`
+	// PositionChanges lists seats whose assignment differs between the two
+	// events' layouts, as "Judge 4: B1 -> standing by".
+	PositionChanges []string `json:"position_changes,omitempty"`
+	EndedPair       string   `json:"ended_pair,omitempty"`
+}
+
+// cursorCommon is shared by the navigation commands.
+type cursorCommon struct {
+	Ring string `json:"ring"`
+	// Expect is the current cursor entry the sender saw ("" for none), so
+	// that a stale retry does not move the ring twice (16.7).
+	Expect string `json:"expect"`
+	// Confirm is needed to move away from an unpublished current routine
+	// (5.4). It is never needed by auto-advance after a publish.
+	Confirm string `json:"confirm,omitempty"`
+	Move    *Move  `json:"move,omitempty"`
+}
+
+// navigate checks the common conditions and returns the ring's order, the
+// cursor and the index of the cursor's entry (-1 at the start).
+func (c *cursorCommon) begin(p *prep) ([]OrderedEntry, *Cursor, int, error) {
+	if err := requireActiveRing(p, c.Ring, "ring"); err != nil {
+		return nil, nil, 0, err
+	}
+	if err := requireRingSeat(p, c.Ring); err != nil {
+		return nil, nil, 0, err
+	}
+	cur, err := GetCursor(p.tx, c.Ring)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	if cur.EntryID != c.Expect {
+		return nil, nil, 0, reject(CodeStale, "expect", "the ring has moved on since; re-read it before navigating")
+	}
+	order, err := RunningOrder(p.tx, c.Ring)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	// Leaving an unpublished routine needs confirmation (5.4).
+	if c.Confirm != Confirmed {
+		current, err := CurrentEntries(p.tx, c.Ring)
+		if err != nil {
+			return nil, nil, 0, err
+		}
+		for _, id := range current {
+			r, err := GetRoutine(p.tx, id)
+			if err != nil {
+				return nil, nil, 0, err
+			}
+			if r != nil && r.State != RoutinePublished {
+				return nil, nil, 0, &Rejection{Code: CodeConfirmation, Field: "confirm", Message: "the current routine is not published; confirm to move on and keep its inputs for later",
+					Details: map[string]string{"entry": id}}
+			}
+		}
+	}
+	return order, cur, indexOf(order, cur.EntryID), nil
+}
+
+// requireRingSeat checks that a seat actor's seat is in the ring.
+func requireRingSeat(p *prep, ringID string) error {
+	if p.req.Actor.Kind != "seat" {
+		return nil
+	}
+	seat, err := GetSeat(p.tx, p.req.Actor.ID)
+	if err != nil {
+		return err
+	}
+	if seat == nil || seat.RingID != ringID {
+		return reject("not-entitled", "ring", "this seat is not in the ring")
+	}
+	return nil
+}
+
+// finish records the move to the target, checking that the ring can run
+// the target's event (4.3).
+func (c *cursorCommon) finish(p *prep, order []OrderedEntry, cur *Cursor, target OrderedEntry) error {
+	l, err := LayoutFor(p.tx, p.model.rulesets, c.Ring, target.Event.Ruleset)
+	if err != nil {
+		return err
+	}
+	if !l.Valid {
+		return &Rejection{Code: CodeWrongState, Field: "ring", Message: fmt.Sprintf("the ring cannot run %q: its layout for %s is not valid (%s); the organizer must fix seats or layout first", target.Event.Name, target.Event.Ruleset, strings.Join(l.Problems, "; ")), Details: l}
+	}
+	m := &Move{To: target.Entry.ID, ToEvent: target.Event.ID, EndedPair: cur.PairID}
+	if i := indexOf(order, cur.EntryID); i >= 0 {
+		m.FromEvent = order[i].Event.ID
+	} else if cur.EntryID != "" {
+		if e, _ := GetEntry(p.tx, cur.EntryID); e != nil {
+			m.FromEvent = e.EventID
+		}
+	}
+	if m.FromEvent != "" && m.FromEvent != m.ToEvent {
+		from, err := GetEvent(p.tx, m.FromEvent)
+		if err != nil {
+			return err
+		}
+		if from != nil && from.Ruleset != target.Event.Ruleset {
+			m.PositionChanges, err = PositionChanges(p.tx, p.model.rulesets, c.Ring, from.Ruleset, target.Event.Ruleset)
+			if err != nil {
+				return err
+			}
+		}
+	}
+	c.Move = m
+	return nil
+}
+
+// PositionChanges lists the seats whose panel position differs between the
+// ring's layouts for two ruleset versions (4.4, 5.7).
+func PositionChanges(q DB, rulesets *Rulesets, ringID string, from, to RulesetRef) ([]string, error) {
+	a, err := LayoutFor(q, rulesets, ringID, from)
+	if err != nil {
+		return nil, err
+	}
+	b, err := LayoutFor(q, rulesets, ringID, to)
+	if err != nil {
+		return nil, err
+	}
+	judges, err := JudgeSeatCount(q, ringID)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for n := 1; n <= judges; n++ {
+		if a.Assignments[n] != b.Assignments[n] {
+			out = append(out, fmt.Sprintf("Judge %d: %s -> %s", n, a.Assignments[n], b.Assignments[n]))
+		}
+	}
+	return out, nil
+}
+
+func (c *cursorCommon) apply(tx *sql.Tx) error {
+	if c.Move == nil {
+		return errors.New("cursor command without a move")
+	}
+	if c.Move.EndedPair != "" {
+		if err := exec(tx, "UPDATE pairs SET active=0 WHERE id=?", c.Move.EndedPair); err != nil {
+			return err
+		}
+	}
+	if c.Move.FromEvent != "" && c.Move.FromEvent != c.Move.ToEvent {
+		if err := applyPendingMoves(tx, c.Ring); err != nil {
+			return err
+		}
+	}
+	return exec(tx, `INSERT INTO cursors(ring_id, entry_id, pair_id, skip_entry) VALUES (?, ?, '', '')
+		ON CONFLICT(ring_id) DO UPDATE SET entry_id=excluded.entry_id, pair_id='', skip_entry=''`, c.Ring, c.Move.To)
+}
+
+// RingNext makes current the first entry after the cursor in running order
+// whose routine is unpublished (5.3), crossing into the next event when the
+// current one has none left (5.7) and passing over the partner of a pair
+// just left (23.9).
+type RingNext struct {
+	cursorCommon
+	// Auto marks the server's own auto-advance (5.8).
+	Auto bool `json:"auto,omitempty"`
+}
+
+func (c *RingNext) Kind() string   { return "ring.next" }
+func (c *RingNext) Target() string { return c.Ring }
+
+func (c *RingNext) prepare(p *prep) error {
+	order, cur, i, err := c.begin(p)
+	if err != nil {
+		return err
+	}
+	skip := map[string]bool{cur.Skip: true}
+	if cur.PairID != "" {
+		// Leaving an active pair: the partner stays unpublished in place.
+		if pair, _ := GetPair(p.tx, cur.PairID); pair != nil {
+			skip[pair.EntryA], skip[pair.EntryB] = true, true
+		}
+	}
+	for j := i + 1; j < len(order); j++ {
+		o := order[j]
+		if skip[o.Entry.ID] {
+			continue
+		}
+		r, err := GetRoutine(p.tx, o.Entry.ID)
+		if err != nil {
+			return err
+		}
+		if r != nil && r.State == RoutinePublished {
+			continue
+		}
+		return c.finish(p, order, cur, o)
+	}
+	return reject(CodeWrongState, "ring", "the ring has no unpublished entries left after this one")
+}
+
+// RingPrevious makes current the entry before the cursor in running order,
+// whatever its state (5.3).
+type RingPrevious struct{ cursorCommon }
+
+func (c *RingPrevious) Kind() string   { return "ring.previous" }
+func (c *RingPrevious) Target() string { return c.Ring }
+
+func (c *RingPrevious) prepare(p *prep) error {
+	order, cur, i, err := c.begin(p)
+	if err != nil {
+		return err
+	}
+	if i <= 0 {
+		return reject(CodeWrongState, "ring", "there is no entry before this one")
+	}
+	return c.finish(p, order, cur, order[i-1])
+}
+
+// RingGoto makes a specific active entry of the ring current (5.3).
+type RingGoto struct {
+	cursorCommon
+	Entry string `json:"entry"`
+}
+
+func (c *RingGoto) Kind() string   { return "ring.goto" }
+func (c *RingGoto) Target() string { return c.Ring }
+
+func (c *RingGoto) prepare(p *prep) error {
+	order, cur, _, err := c.begin(p)
+	if err != nil {
+		return err
+	}
+	j := indexOf(order, c.Entry)
+	if j < 0 {
+		return reject(CodeNotFound, "entry", "the entry is not in this ring's running order (withdrawn, retired or elsewhere)")
+	}
+	if c.Entry == cur.EntryID && cur.PairID == "" {
+		return reject(CodeWrongState, "entry", "the entry is already current")
+	}
+	return c.finish(p, order, cur, order[j])
+}
