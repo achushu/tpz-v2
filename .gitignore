@@ -1,7 +1,7 @@
-# Built install and update packages
-# make-update.bat is the one maintained file there.
+# Built packages
+# make-package.bat is the one maintained file there.
 /dist/*
-!/dist/make-update.bat
+!/dist/make-package.bat
 
 # Third-party tooling: the portable Node and the npm packages (npm install restores these).
 tools/node/

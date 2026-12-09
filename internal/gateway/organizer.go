@@ -58,6 +58,7 @@ func (g *Server) organizerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/feed/keys", g.auth(g.serveFeedKeys))
 	mux.HandleFunc("POST /api/feed/keys", g.auth(g.serveFeedKeyIssue))
 	mux.HandleFunc("POST /api/feed/keys/{id}/revoke", g.auth(g.serveFeedKeyRevoke))
+	g.updateRoutes(mux)
 	mux.HandleFunc("GET /api/session", g.auth(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"user": r.Context().Value(userKey{})})
 	}))

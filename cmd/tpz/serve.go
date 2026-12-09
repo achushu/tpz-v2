@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/skip2/go-qrcode"
@@ -25,6 +26,7 @@ import (
 	"tpz/internal/ring"
 	"tpz/internal/store"
 	"tpz/internal/tlscert"
+	"tpz/internal/update"
 	"tpz/web"
 )
 
@@ -42,7 +44,21 @@ const thresholdsMeta = "health_thresholds"
 // organizer application is opened in the machine's browser, the system is
 // asked not to sleep while it runs (22.3), and encryption is optional
 // (21.5).
+//
+// When the organizer applies an update package (1.9), serving stops as for
+// an interrupt and the program hands over to the new version (handOver).
 func serve(args []string) int {
+	var next *handover
+	code := serveOnce(args, &next)
+	if next == nil {
+		return code
+	}
+	return handOver(next)
+}
+
+// serveOnce serves until it is interrupted or an update is confirmed. In
+// the second case it returns with everything closed and next set.
+func serveOnce(args []string, next **handover) int {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	location := fs.String("location", "competition", "the competition location (a folder)")
 	listen := fs.String("listen", ":8080", "address to listen on")
@@ -126,6 +142,20 @@ func serve(args []string) int {
 	g := gateway.New(s, model, mon)
 	g.Address, g.Version = address, Version
 	g.Static = web.Handler(Version)
+	// The program can be updated from the organizer application when it runs
+	// from an installation (1.9); a build in a source checkout is not one.
+	updates := make(chan string, 1)
+	exe, _ := os.Executable()
+	install := update.InstallOf(exe)
+	if install != "" {
+		g.Install = install
+		g.OnUpdate = func(zip string) {
+			select {
+			case updates <- zip:
+			default:
+			}
+		}
+	}
 	adv := ring.New(s, model, nil)
 	if err := adv.Start(ctx); err != nil {
 		return fail(err)
@@ -212,23 +242,40 @@ func serve(args []string) int {
 		fmt.Printf("  public feed (relays): %s/feed\n", serveAddress("http", fln.Addr().String()))
 		go feedSrv.Serve(fln)
 	}
+	quit := make(chan struct{})
+	var ticking sync.WaitGroup
+	ticking.Add(1)
 	go func() {
+		defer ticking.Done()
 		t := time.NewTicker(mon.Thresholds().HeartbeatInterval)
 		defer t.Stop()
-		for range t.C {
-			g.Tick()
+		for {
+			select {
+			case <-quit:
+				return
+			case <-t.C:
+				g.Tick()
+			}
 		}
 	}()
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt)
+	// stopped carries the update package to hand over to, or "" for an
+	// interrupt, once the requests in flight have been answered.
+	stopped := make(chan string, 1)
 	go func() {
-		<-stop
+		var zip string
+		select {
+		case <-stop:
+		case zip = <-updates:
+		}
 		shutdown, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		if feedSrv != nil {
 			feedSrv.Shutdown(shutdown)
 		}
 		srv.Shutdown(shutdown)
+		stopped <- zip
 	}()
 	if tlsConfig != nil {
 		err = srv.ServeTLS(ln, "", "")
@@ -238,8 +285,42 @@ func serve(args []string) int {
 	if err != nil && err != http.ErrServerClosed {
 		return fail(err)
 	}
-	fmt.Println("stopped")
+	// Serve returns when the shutdown begins. Everything that reads the
+	// store ends before the store closes: the requests in flight, the tick,
+	// the pending advances and the devices' connections. An exiting program
+	// would not need this care; one that hands over lives on.
+	zip := <-stopped
+	close(quit)
+	ticking.Wait()
+	adv.Stop()
+	g.Close()
+	if zip == "" {
+		fmt.Println("stopped")
+		return 0
+	}
+	abs, err := filepath.Abs(*location)
+	if err != nil {
+		abs = *location
+	}
+	h := &handover{install: install, zip: zip, location: abs, args: append([]string{"serve"}, args...), probe: probeURL(scheme, ln.Addr().String())}
+	if _, port, _ := net.SplitHostPort(*listen); port == "0" {
+		h.probe = "" // the next server chooses its own port
+	}
+	*next = h
 	return 0
+}
+
+// probeURL is where the program asks, on this machine, whether a server
+// answers on the address it listened on.
+func probeURL(scheme, addr string) string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return ""
+	}
+	if host == "" || host == "::" || host == "0.0.0.0" {
+		host = "127.0.0.1"
+	}
+	return scheme + "://" + net.JoinHostPort(host, port) + "/api/address"
 }
 
 // qrText renders the address as a scannable code for the terminal (1.3).
@@ -266,13 +347,25 @@ func serveAddress(scheme, addr string) string {
 	return fmt.Sprintf("%s://%s:%s", scheme, host, port)
 }
 
+// lanAddresses lists the machine's other addresses: the ones after the
+// first, which serveAddress shows.
 func lanAddresses(scheme, addr string) []string {
 	_, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil
 	}
+	return otherAddresses(scheme, port, lanIPs())
+}
+
+// otherAddresses renders every address after the first. A machine that is
+// on no network has none at all, and the program still serves on it (1.4):
+// the venue's network may only come up later.
+func otherAddresses(scheme, port string, ips []string) []string {
 	var out []string
-	for _, ip := range lanIPs()[1:] {
+	for i, ip := range ips {
+		if i == 0 {
+			continue
+		}
 		out = append(out, fmt.Sprintf("%s://%s:%s", scheme, ip, port))
 	}
 	return out

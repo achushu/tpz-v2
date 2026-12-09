@@ -14,7 +14,7 @@ competitor has no age group and is listed there as unassigned (24.7).
 
 ## Loading it
 
-From the install package, one script loads the file into a location of its own, sets the seats and a
+From the package, one script loads the file into a location of its own, sets the seats and a
 few settings, and starts the server. In PowerShell:
 
 ```powershell

@@ -125,6 +125,11 @@ moved or reordered; the current event's ruleset, style, ring, order or status) r
 the same way (13.4): the command's logged payload carries `affects_ring`. Notices never take focus on a
 judge device (20.8).
 
+The server also sends `reload` by itself, right after the welcome, to a client whose `hello` names
+another application version than the server serves: after the program was updated, that is how every
+device comes to run the new version's application (1.9, design §6.7). Each device — and for organizer,
+display and public connections each host — is told once per run of the server.
+
 ## Errors
 
 `{"type":"error","message":"..."}` means this connection sent something the server could not use. It
@@ -162,6 +167,9 @@ All need the session token as `Authorization: Bearer <token>` (21.1) and answer 
 | `GET /api/export/competition-file` | The setup as a competition file (2.12) |
 | `GET /api/export/log` | The whole competition as a competition log file, zip (2.12, 17.5) |
 | `GET /api/backup`, `POST /api/backup` `[{location}]` | The backup schedule's status — configuration, last backup, last error, next due, files kept — and a backup on demand into the configured location or the folder given (17.5) |
+| `GET /api/update` | Whether this program can be updated from here: `available` (it runs from an installation), `local` (the request comes from the server machine), the `version` serving, the `previous` version kept, and the outcome of the `last` update — `updated`, `rolled-back` or `failed`, with `from`, `to`, `at` and a `detail` (1.9, 1.10) |
+| `POST /api/update/package` (body: an update package's zip) | Keeps the package in the installation, verifies every file against its manifest and answers with the preview: `digest` (the zip's SHA-256), `from` and `to` with their build times, `added`, `replaced`, `removed`, `older`, `store_format`, `converts`, the rings `judging`, and `refused` with the reason when it cannot be applied. A package that fails a check is discarded with 400 (1.8). Only from the server machine: 403 otherwise (21.7); 409 when the program does not run from an installation |
+| `POST /api/update/apply` `{digest, confirm_judging}` | Applies the package waiting, when `digest` names it: answers `{restarting, from, to}` and then the server stops, installs the package and starts the new version (design §14). 409 with `code: "judging"` and the rings while a routine is being judged, unless `confirm_judging` is set (1.9); 409 when the package is refused or is not the one shown; 403 from another machine (21.7) |
 | `GET /api/rulesets`, `POST /api/rulesets` `{source}` | The loaded versions; add a definition, refused with its problems (3.3, 3.4) |
 | `GET /api/ops/readiness` | The readiness report, venue and per ring (19.11) |
 | `GET`/`PUT /api/ops/thresholds` | The health thresholds (19.3); a change is kept in the competition location across restarts |

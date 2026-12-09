@@ -1,14 +1,14 @@
-// Command package assembles the server install package (task 53; 1.1, 1.4,
-// 1.5, C1, stack.md S9): the built tpz binary with the client applications
-// and rulesets embedded, the documentation and example files with a sample
-// competition and a script that loads and serves it, and — unless skipped — everything a venue machine needs to build from source or run
-// the end-to-end scenarios with no internet access: the Go toolchain, the
-// module cache with every dependency, the portable Node under tools/node
-// and the web sources with their installed packages. The package installs
-// nothing system-wide: it is a folder, and an environment script points a
-// shell at it.
+// Command package assembles the package (tasks 53 and 55; 1.1, 1.4, 1.5, C1,
+// stack.md S9): the built tpz binary with the client applications and
+// rulesets embedded, the documentation and example files with a sample
+// competition and a script that loads and serves it, the scripts that bring
+// an existing installation to this version, and the source the program was
+// built from. There is one package: unpacked on a machine it is the
+// installation, and given to an installation it is its update (1.8). It
+// installs nothing system-wide, and it carries nothing to build with: a
+// venue machine runs the program and does not build it.
 //
-//	go run ./tools/package [-out <folder>] [-version <v>] [-skip-toolchain] [-skip-node] [-zip]
+//	go run ./tools/package [-out <folder>] [-version <v>] [-zip]
 package main
 
 import (
@@ -27,24 +27,27 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"tpz/internal/store"
 )
 
+// release is the program's release. A build's version is the release and the
+// day it was built, unless -version names another; dist/make-package.bat
+// names its output folder the same way and must be kept in step.
+const release = "v2.0.1"
+
 type options struct {
-	root          string
-	out           string
-	version       string
-	skipToolchain bool
-	skipNode      bool
-	zip           bool
-	log           func(format string, args ...any)
+	root    string
+	out     string
+	version string
+	zip     bool
+	log     func(format string, args ...any)
 }
 
 func main() {
 	var o options
 	flag.StringVar(&o.out, "out", "", "the package folder (default dist/tpz-<version>-<os>-<arch>)")
-	flag.StringVar(&o.version, "version", "", "the version stamped into the binary (default v2.0.0-<date>)")
-	flag.BoolVar(&o.skipToolchain, "skip-toolchain", false, "leave out the Go toolchain and module cache")
-	flag.BoolVar(&o.skipNode, "skip-node", false, "leave out the portable Node and the web packages")
+	flag.StringVar(&o.version, "version", "", "the version stamped into the binary (default "+release+"-<date>)")
 	flag.BoolVar(&o.zip, "zip", false, "also write <out>.zip")
 	flag.Parse()
 	root, err := repoRoot()
@@ -80,19 +83,21 @@ func repoRoot() (string, error) {
 	}
 }
 
-// manifest describes the package.
+// manifest describes the package. StoreFormat is the store format the
+// packaged program writes: updating an installation (internal/update) reads
+// it to tell whether the program can open a competition and whether it will
+// convert one (1.10).
 type manifest struct {
-	Name      string            `json:"name"`
-	Version   string            `json:"version"`
-	OS        string            `json:"os"`
-	Arch      string            `json:"arch"`
-	Built     time.Time         `json:"built"`
-	Go        string            `json:"go"`
-	Toolchain bool              `json:"toolchain"`
-	Node      bool              `json:"node"`
-	Out       string            `json:"-"`
-	Bytes     int64             `json:"bytes"`
-	Files     map[string]string `json:"files"` // path -> sha256
+	Name        string            `json:"name"`
+	Version     string            `json:"version"`
+	OS          string            `json:"os"`
+	Arch        string            `json:"arch"`
+	Built       time.Time         `json:"built"`
+	Go          string            `json:"go"`
+	StoreFormat int               `json:"store_format"`
+	Out         string            `json:"-"`
+	Bytes       int64             `json:"bytes"`
+	Files       map[string]string `json:"files"` // path -> sha256
 }
 
 // licenceFiles are the program's licence and the notices for the third-party
@@ -101,7 +106,7 @@ var licenceFiles = []string{"LICENSE", "THIRD-PARTY-NOTICES.txt"}
 
 func build(o options) (*manifest, error) {
 	if o.version == "" {
-		o.version = "v2.0.0-" + time.Now().Format("20060102")
+		o.version = release + "-" + time.Now().Format("20060102")
 	}
 	if o.out == "" {
 		o.out = filepath.Join(o.root, "dist", fmt.Sprintf("tpz-%s-%s-%s", o.version, runtime.GOOS, runtime.GOARCH))
@@ -115,7 +120,7 @@ func build(o options) (*manifest, error) {
 	if err := os.MkdirAll(o.out, 0o755); err != nil {
 		return nil, err
 	}
-	m := &manifest{Name: "Ten Point Zero", Version: o.version, OS: runtime.GOOS, Arch: runtime.GOARCH, Built: time.Now().UTC().Round(time.Second), Go: runtime.Version(), Toolchain: !o.skipToolchain, Node: !o.skipNode, Out: o.out, Files: map[string]string{}}
+	m := &manifest{Name: "Ten Point Zero", Version: o.version, OS: runtime.GOOS, Arch: runtime.GOARCH, Built: time.Now().UTC().Round(time.Second), Go: runtime.Version(), StoreFormat: store.FormatVersion, Out: o.out, Files: map[string]string{}}
 	exe := "tpz"
 	if runtime.GOOS == "windows" {
 		exe += ".exe"
@@ -172,14 +177,13 @@ func build(o options) (*manifest, error) {
 		return nil, err
 	}
 
-	// 3. The source, for a machine that must build it (S9): the Go module and
-	// the web sources, with the installed web packages unless Node is left out.
+	// 3. The source the program was built from, which goes with every copy
+	// of it (LICENSE): the Go module and the web sources, with the built
+	// client applications the program embeds and without the installed web
+	// packages, which a build fetches.
 	o.log("copying the source")
 	skipWeb := func(rel string) bool {
-		if strings.HasPrefix(rel, "node_modules") && o.skipNode {
-			return true
-		}
-		return strings.HasPrefix(rel, "test-results") || strings.HasPrefix(rel, "playwright-report")
+		return strings.HasPrefix(rel, "node_modules") || strings.HasPrefix(rel, "test-results") || strings.HasPrefix(rel, "playwright-report")
 	}
 	for _, f := range append([]string{"go.mod", "go.sum"}, licenceFiles...) {
 		if err := copyFile(filepath.Join(o.root, f), filepath.Join(o.out, "src", f)); err != nil {
@@ -200,53 +204,7 @@ func build(o options) (*manifest, error) {
 		}
 	}
 
-	// 4. The Go toolchain and every module the build needs, taken from this
-	// machine's copies so that nothing is fetched (1.5).
-	if !o.skipToolchain {
-		goroot := strings.TrimSpace(goEnv(o.root, "GOROOT"))
-		o.log("copying the Go toolchain from %s", goroot)
-		if err := copyTree(goroot, filepath.Join(o.out, "toolchain", "go"), func(rel string) bool {
-			return strings.HasPrefix(rel, "test") || strings.HasPrefix(rel, filepath.Join("src", "cmd", "vendor")) && false
-		}); err != nil {
-			return nil, err
-		}
-		modcache := strings.TrimSpace(goEnv(o.root, "GOMODCACHE"))
-		o.log("filling the module cache from %s", modcache)
-		// The packaged toolchain does the download: the system's go may be an
-		// older release that only reaches this version by switching
-		// toolchains, which GOTOOLCHAIN=local forbids.
-		packagedGo := filepath.Join(o.out, "toolchain", "go", "bin", "go"+exeSuffix())
-		dl := exec.Command(packagedGo, "mod", "download")
-		dl.Dir = filepath.Join(o.out, "src")
-		dl.Env = append(os.Environ(),
-			"GOROOT="+filepath.Join(o.out, "toolchain", "go"),
-			"GOMODCACHE="+filepath.Join(o.out, "toolchain", "gomodcache"),
-			"GOPROXY=file:///"+filepath.ToSlash(filepath.Join(modcache, "cache", "download")),
-			"GOSUMDB=off", "GOFLAGS=-mod=mod", "GOTOOLCHAIN=local")
-		if out, err := dl.CombinedOutput(); err != nil {
-			return nil, fmt.Errorf("go mod download into the package: %v\n%s", err, out)
-		}
-	}
-
-	// 5. The portable Node (web/README.md).
-	if !o.skipNode {
-		if _, err := os.Stat(node); err == nil {
-			o.log("copying the portable Node")
-			if err := copyTree(node, filepath.Join(o.out, "tools", "node"), nil); err != nil {
-				return nil, err
-			}
-		} else {
-			m.Node = false
-		}
-	}
-
-	// 6. The scripts and the readme.
-	if err := os.WriteFile(filepath.Join(o.out, "env.ps1"), []byte(envPS1), 0o644); err != nil {
-		return nil, err
-	}
-	if err := os.WriteFile(filepath.Join(o.out, "env.sh"), []byte(envSH), 0o755); err != nil {
-		return nil, err
-	}
+	// 4. The scripts and the readme.
 	if err := os.WriteFile(filepath.Join(o.out, "install.ps1"), []byte(installPS1), 0o644); err != nil {
 		return nil, err
 	}
@@ -264,12 +222,20 @@ func build(o options) (*manifest, error) {
 	if err := os.WriteFile(filepath.Join(o.out, "sample.sh"), []byte(sampleSH), 0o755); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(filepath.Join(o.out, "README.txt"), []byte(readme(o.version, exe, !o.skipToolchain, m.Node)), 0o644); err != nil {
+	// Bringing an existing installation to this version (1.8): the scripts
+	// run "tpz update" from this folder. Batch files want CRLF line ends.
+	if err := os.WriteFile(filepath.Join(o.out, "update.bat"), []byte(strings.ReplaceAll(updateBAT, "\n", "\r\n")), 0o644); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(o.out, "update.sh"), []byte(updateSH), 0o755); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(o.out, "README.txt"), []byte(readme(o.version, exe, m.Go)), 0o644); err != nil {
 		return nil, err
 	}
 
-	// 7. The manifest: every file with its checksum, so that a copy can be
-	// checked at the venue.
+	// 5. The manifest: every file with its checksum, so that a copy can be
+	// checked at the venue and an update can tell what changes (1.8).
 	o.log("writing the manifest")
 	err := filepath.WalkDir(o.out, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -285,10 +251,6 @@ func build(o options) (*manifest, error) {
 			return err
 		}
 		m.Bytes += fi.Size()
-		if strings.HasPrefix(rel, "toolchain/") || strings.HasPrefix(rel, "tools/node/") || strings.Contains(rel, "/node_modules/") {
-			m.Files[rel] = "" // listed, not summed: thousands of files
-			return nil
-		}
 		sum, err := digest(p)
 		if err != nil {
 			return err
@@ -317,13 +279,6 @@ func exeSuffix() string {
 		return ".exe"
 	}
 	return ""
-}
-
-func goEnv(dir, key string) string {
-	cmd := exec.Command("go", "env", key)
-	cmd.Dir = dir
-	out, _ := cmd.Output()
-	return string(out)
 }
 
 func copyTree(src, dst string, skip func(rel string) bool) error {
@@ -434,9 +389,12 @@ func zipDir(dir, name string) error {
 	return zw.Close()
 }
 
-func readme(version, exe string, toolchain, node bool) string {
+func readme(version, exe, goVersion string) string {
 	var sb strings.Builder
-	fmt.Fprintf(&sb, `Ten Point Zero %s — server install package
+	fmt.Fprintf(&sb, `Ten Point Zero %s
+
+This one package is both the installation for a machine that has none and
+the update for a machine that has one (UPDATE AN INSTALLATION, below).
 
 Nothing here installs system-wide. Unpack this folder anywhere on the venue
 machine (a folder on the main disk, not a network share) and run the program
@@ -469,36 +427,43 @@ delete the folder to start over. docs/sample-competition.md walks through a
 first routine, which needs only one device.
 
 `, version, exe, exe)
-	if toolchain || node {
-		sb.WriteString(`BUILD FROM SOURCE OR RUN THE SCENARIOS
+	sb.WriteString(`UPDATE AN INSTALLATION THAT IS ALREADY THERE
 
-The package carries the toolchain the build and the end-to-end tests depend
-on. In PowerShell:
+This package brings an existing installation to this version and keeps the
+version it had. Two ways:
 
-    . .\env.ps1
+  - From the organizer application, on the server machine's own browser:
+    Setup, Software update, choose the zip. The server checks the package,
+    says what will change, installs it and restarts by itself; devices
+    reconnect on their own.
+  - With the server stopped: unpack the zip and run update.bat (or
+    ./update.sh <installation folder>). It asks for the installation's
+    folder and replaces only the files this package lists.
 
-or in Git Bash / a POSIX shell:
+Neither touches the competition's data. To go back to the version before:
+stop the server and run "tpz update -rollback" in the installation. See
+docs/competition-setup.md, "Updating the program".
 
-    . ./env.sh
-
-puts the packaged Go and Node first on the PATH and points Go at the packaged
-module cache (GOPROXY=off: nothing is fetched). Then:
-
-    cd src
-    go test ./...                                  # the Go tests
-    go build -o ../tpz` + exeSuffix() + ` ./cmd/tpz          # the server
-    cd web && node build.mjs                       # the client applications
-
-The browser scenarios (web/e2e) run through the machine's installed Google
-Chrome: node_modules/.bin/playwright test -c e2e/playwright.config.ts.
-`)
-	}
-	sb.WriteString(`
 CHECK THE COPY
 
-manifest.json lists every file with its SHA-256 (the toolchain and Node
-trees are listed without sums). install.ps1 / install.sh check that the
-program runs and print the start instructions; they change nothing else.
+manifest.json lists every file with its SHA-256. install.ps1 / install.sh
+check that the program runs and print the start instructions; they change
+nothing else.
+
+THE SOURCE
+
+src/ holds the source this program was built from, with the client
+applications already built (src/web/dist). The package carries nothing to
+build with, because running the program needs none of it. Building needs
+Go ` + strings.TrimPrefix(goVersion, "go") + ` or later and, for the client applications, Node.js, with
+internet access to fetch the dependencies the first time:
+
+    cd src
+    go build -o ../` + exe + ` ./cmd/tpz          # the server
+    go test ./...                             # the Go tests
+    cd web && npm install && node build.mjs   # the client applications
+
+src/web/README.md describes the client applications and their scenarios.
 
 LICENCE
 
@@ -509,42 +474,6 @@ with each one's licence.
 `)
 	return sb.String()
 }
-
-const envPS1 = `# Points this PowerShell session at the packaged toolchain. Dot-source it:
-#   . .\env.ps1
-$here = Split-Path -Parent $MyInvocation.MyCommand.Path
-if (Test-Path "$here\toolchain\go\bin") {
-  $env:GOROOT = "$here\toolchain\go"
-  $env:GOMODCACHE = "$here\toolchain\gomodcache"
-  $env:GOCACHE = "$here\.gocache"
-  $env:GOFLAGS = "-mod=mod"
-  $env:GOPROXY = "off"
-  $env:GOSUMDB = "off"
-  $env:GOTOOLCHAIN = "local"
-  $env:PATH = "$here\toolchain\go\bin;$env:PATH"
-}
-if (Test-Path "$here\tools\node") { $env:PATH = "$here\tools\node;$env:PATH" }
-$env:PATH = "$here;$env:PATH"
-Write-Host "Ten Point Zero: environment set for $here"
-`
-
-const envSH = `# Points this shell at the packaged toolchain. Source it:
-#   . ./env.sh
-here="$(cd "$(dirname "${BASH_SOURCE:-$0}")" && pwd)"
-if [ -d "$here/toolchain/go/bin" ]; then
-  export GOROOT="$here/toolchain/go"
-  export GOMODCACHE="$here/toolchain/gomodcache"
-  export GOCACHE="$here/.gocache"
-  export GOFLAGS="-mod=mod"
-  export GOPROXY="off"
-  export GOSUMDB="off"
-  export GOTOOLCHAIN="local"
-  export PATH="$here/toolchain/go/bin:$PATH"
-fi
-[ -d "$here/tools/node" ] && export PATH="$here/tools/node:$PATH"
-export PATH="$here:$PATH"
-echo "Ten Point Zero: environment set for $here"
-`
 
 // sampleFile is the sample competition under examples/.
 const sampleFile = "sample-competition.yaml"
@@ -597,6 +526,73 @@ if [ "$1" = "prepare" ]; then
 fi
 echo "Starting the server (Ctrl-C stops it). Open <address>/organizer and set the account."
 exec "$tpz" serve -location "$loc" "$@"
+`
+
+const updateBAT = `@echo off
+rem update.bat [installation folder]
+rem
+rem Brings an existing Ten Point Zero installation to the version in this
+rem folder. Stop the server first. Only the files this package lists are
+rem replaced; the competition's data is not touched, and the version the
+rem installation had is kept ("tpz update -rollback" there puts it back).
+rem
+rem With no folder given: unpacked inside an installation, it offers that
+rem one; otherwise it asks.
+setlocal EnableExtensions
+set "RC=1"
+set "HERE=%~dp0"
+set "TARGET=%~1"
+if defined TARGET goto apply
+
+set "GUESS="
+if exist "%HERE%..\tpz.exe" if exist "%HERE%..\manifest.json" for %%d in ("%HERE%..") do set "GUESS=%%~fd"
+if not defined GUESS goto ask
+echo An installation is in the folder above this one:
+echo     %GUESS%
+set "ANSWER="
+set /p "ANSWER=Update it? [Y/n] "
+if /i "%ANSWER%"=="n" goto ask
+set "TARGET=%GUESS%"
+goto apply
+
+:ask
+echo.
+echo Type the folder of the installation to update (the one holding tpz.exe),
+echo or drag that folder onto this window, then press Enter.
+set "TARGET="
+set /p "TARGET=Installation folder: "
+if not defined TARGET goto done
+set "TARGET=%TARGET:"=%"
+
+:apply
+if "%TARGET:~-1%"=="\" set "TARGET=%TARGET:~0,-1%"
+echo.
+"%HERE%tpz.exe" update "%TARGET%"
+set "RC=%ERRORLEVEL%"
+
+:done
+rem Keep the window open when started by a double-click: Explorer runs
+rem cmd /c ""path" " and the trailing space tells that from a shell's own call.
+set "CCL=%cmdcmdline:"=%"
+if "%CCL:~-1%"==" " echo %CCL% | findstr /i /c:"%~nx0" >nul && pause
+exit /b %RC%
+`
+
+const updateSH = `#!/bin/sh
+# update.sh <installation folder>
+#
+# Brings an existing Ten Point Zero installation to the version in this
+# folder. Stop the server first. Only the files this package lists are
+# replaced; the competition's data is not touched, and the version the
+# installation had is kept ("tpz update -rollback" there puts it back).
+here="$(cd "$(dirname "$0")" && pwd)"
+tpz="$here/tpz"
+[ -x "$tpz" ] || tpz="$here/tpz.exe"
+if [ $# -eq 0 ]; then
+  echo "usage: $0 <installation folder>" >&2
+  exit 2
+fi
+exec "$tpz" update "$@"
 `
 
 const installPS1 = `# Checks the package and prints how to start. Installs nothing system-wide.

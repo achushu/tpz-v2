@@ -1,7 +1,7 @@
 // Command tpz is the Ten Point Zero v2 program: it serves a competition,
 // validates ruleset definitions and competition files, and exports, restores
-// and verifies competition locations, and runs as a relay for the public
-// feed (Requirement 25).
+// and verifies competition locations, runs as a relay for the public feed
+// (Requirement 25), and updates an installation of itself (1.8).
 package main
 
 import (
@@ -58,6 +58,8 @@ func main() {
 		os.Exit(verify(os.Args[2:]))
 	case "health-stats":
 		os.Exit(healthStats(os.Args[2:]))
+	case "update":
+		os.Exit(updateCommand(os.Args[2:]))
 	default:
 		usage()
 		os.Exit(2)
@@ -100,7 +102,15 @@ func usage() {
   tpz verify <location>               rebuild the state from the log and compare it with the stored state
   tpz health-stats [-location <folder>] [-since 24h] [-json]
                                       measure the device health history and propose thresholds
-                                      from it (the rehearsal's measurement, D18)`)
+                                      from it (the rehearsal's measurement, D18)
+  tpz update [-location <folder>] <installation>
+                                      run from an unpacked update package, with the server stopped:
+                                      bring the installation in that folder to this program's
+                                      version, keeping the version it had (a running server is
+                                      updated from the organizer application's Setup page instead)
+  tpz update -rollback [<installation>]
+                                      put back the version kept from before the last update, in
+                                      this program's own installation unless another is named`)
 }
 
 func export(args []string) int {

@@ -19,3 +19,20 @@ func TestAddressAndScannableCode(t *testing.T) {
 		t.Errorf("no scannable code rendered:\n%s", code)
 	}
 }
+
+// TestOtherAddresses (1.4): the addresses listed after the first one. A
+// machine on no network has no address at all, and starting the server
+// there once failed on the list instead of serving.
+func TestOtherAddresses(t *testing.T) {
+	for _, ips := range [][]string{nil, {}, {"192.168.1.20"}} {
+		if got := otherAddresses("http", "8080", ips); len(got) != 0 {
+			t.Errorf("%v: %v, want none", ips, got)
+		}
+	}
+	got := otherAddresses("https", "8443", []string{"192.168.1.20", "10.0.0.5", "203.0.113.7"})
+	if strings.Join(got, " ") != "https://10.0.0.5:8443 https://203.0.113.7:8443" {
+		t.Errorf("three addresses: %v", got)
+	}
+	// With whatever network this machine has, or none.
+	lanAddresses("http", "0.0.0.0:8080")
+}

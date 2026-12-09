@@ -40,6 +40,8 @@ type conn struct {
 	closed    bool
 	// replaced is set when another device took this device's seat (4.9).
 	replaced bool
+	// remote is the host the connection came from.
+	remote string
 }
 
 type subscription struct {
@@ -254,11 +256,40 @@ func (c *conn) handleHello(ctx context.Context, in Inbound) {
 			c.send(Outbound{Type: MsgNoticeS, Notice: &n})
 		}
 	}
+	c.g.tellReload(c, in.Version)
 	if c.device != "" {
 		c.g.refreshDevice(c.device)
 	} else {
 		c.g.refreshOrganizers()
 	}
+}
+
+// tellReload tells a client that runs another version of the applications
+// than this server serves to load them again (design §6.7): after the
+// program was updated, the devices still hold the pages of the version
+// before (1.9). Each device, or for the other applications each host, is
+// told once per run of the server, so that a page that keeps arriving with
+// the wrong version, from a cache the server does not control, is left to
+// the health signal (19.2) instead of being reloaded for ever.
+func (g *Server) tellReload(c *conn, version string) {
+	if g.Version == "" || version == "" || version == g.Version {
+		return
+	}
+	key := "device/" + c.device
+	if c.device == "" {
+		key = c.actor.ID + "/" + c.remote
+	}
+	g.mu.Lock()
+	told := g.reloadTold[key]
+	if g.reloadTold == nil {
+		g.reloadTold = map[string]bool{}
+	}
+	g.reloadTold[key] = true
+	g.mu.Unlock()
+	if told {
+		return
+	}
+	c.send(Outbound{Type: MsgNoticeS, Notice: &health.Notice{Kind: "reload", Created: time.Now()}})
 }
 
 // identify resolves or issues a device identity. A device that arrives with

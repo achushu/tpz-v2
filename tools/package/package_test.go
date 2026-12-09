@@ -8,14 +8,16 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"tpz/internal/store"
+	"tpz/internal/update"
 )
 
-// TestPackageRunsWithNothingElse (task 53; 1.1, 1.4, 1.5, C1): the package
-// holds the program with the applications and rulesets embedded, the
-// documentation, the source and the scripts, and the program runs from the
-// package folder with no network and no other installation. The toolchain
-// and Node trees are left out here for speed; their copying is the same
-// copyTree the rest uses.
+// TestPackageRunsWithNothingElse (tasks 53 and 55; 1.1, 1.4, 1.5, C1): the
+// package holds the program with the applications and rulesets embedded,
+// the documentation, the source and the scripts, and nothing to build with;
+// the program runs from the package folder with no network and no other
+// installation.
 func TestPackageRunsWithNothingElse(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short")
@@ -24,8 +26,13 @@ func TestPackageRunsWithNothingElse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The source inside a package is not a checkout: its docs and examples
+	// lie beside src, not in it, and there is nothing to package from.
+	if _, err := os.Stat(filepath.Join(root, "docs")); err != nil {
+		t.Skip("not a checkout: no docs beside go.mod")
+	}
 	out := filepath.Join(t.TempDir(), "pkg")
-	m, err := build(options{root: root, out: out, version: "v2.0.0-test", skipToolchain: true, skipNode: true, log: t.Logf})
+	m, err := build(options{root: root, out: out, version: "v2.0.1-test", zip: true, log: t.Logf})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +40,7 @@ func TestPackageRunsWithNothingElse(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		exe += ".exe"
 	}
-	for _, f := range []string{exe, "README.txt", "LICENSE", "THIRD-PARTY-NOTICES.txt", "src/LICENSE", "src/tools/notices/main.go", "manifest.json", "env.ps1", "env.sh", "install.ps1", "install.sh",
+	for _, f := range []string{exe, "README.txt", "LICENSE", "THIRD-PARTY-NOTICES.txt", "src/LICENSE", "src/tools/notices/main.go", "manifest.json", "install.ps1", "install.sh", "update.bat", "update.sh",
 		"sample.ps1", "sample.sh", "examples/sample-competition.yaml", "docs/sample-competition.md",
 		"docs/competition-setup.md", "docs/operator-guide.md", "docs/backup-and-swap.md", "docs/relay-host.md",
 		"rulesets/uswu-ten-point.yaml", "src/go.mod", "src/cmd/tpz/main.go", "src/web/build.mjs", "src/web/text/zh.json"} {
@@ -48,15 +55,50 @@ func TestPackageRunsWithNothingElse(t *testing.T) {
 	if (haveSpecs == nil) != (packedSpecs == nil) {
 		t.Errorf("specs in the checkout: %v; docs/spec/requirements.md in the package: %v", haveSpecs == nil, packedSpecs == nil)
 	}
-	if _, err := os.Stat(filepath.Join(out, "src", "web", "node_modules")); err == nil {
-		t.Error("node_modules copied although Node was skipped")
+	// Nothing to build with is in it (task 55): no toolchain, no Node, no
+	// installed web packages and no script that points a shell at them. The
+	// built client applications are, so the source builds as it is.
+	for _, f := range []string{"toolchain", "tools", "src/web/node_modules", "env.ps1", "env.sh"} {
+		if _, err := os.Stat(filepath.Join(out, filepath.FromSlash(f))); err == nil {
+			t.Errorf("package holds %s", f)
+		}
 	}
-	// The manifest names the binary with a checksum and the version.
+	if _, err := os.Stat(filepath.Join(out, "src", "web", "dist", "index.html")); err != nil {
+		t.Error("package lacks the built client applications under src/web/dist")
+	}
+	// The manifest names the version and every file with its checksum.
 	var got manifest
 	b, _ := os.ReadFile(filepath.Join(out, "manifest.json"))
 	json.Unmarshal(b, &got)
-	if got.Version != "v2.0.0-test" || got.Files[exe] == "" || got.Toolchain || got.Node || len(got.Files) != len(m.Files) {
+	if got.Version != "v2.0.1-test" || got.Files[exe] == "" || len(got.Files) != len(m.Files) {
 		t.Errorf("manifest %+v", got)
+	}
+	for f, sum := range got.Files {
+		if sum == "" {
+			t.Errorf("manifest lists %s without a checksum", f)
+		}
+	}
+	// The same package is the update (tasks 54 and 55; 1.8): its zip opens with
+	// every file matching the manifest, which says the store format the
+	// program writes, and against the folder it was zipped from it changes
+	// nothing. The update scripts have their platforms' line ends.
+	p, err := update.Open(out + ".zip")
+	if err != nil {
+		t.Fatalf("the package's zip is not an update package: %v", err)
+	}
+	if p.Version != "v2.0.1-test" || p.StoreFormat != store.FormatVersion || len(p.Files) != len(m.Files) {
+		t.Errorf("the zip's manifest: version %s, store format %d, %d files", p.Version, p.StoreFormat, len(p.Files))
+	}
+	if pl, err := p.Plan(out); err != nil || pl.Changes() || pl.Same != len(m.Files) {
+		t.Errorf("the zip against its own folder: %+v %v", pl, err)
+	}
+	p.Close()
+	bat, _ := os.ReadFile(filepath.Join(out, "update.bat"))
+	if !strings.Contains(string(bat), `tpz.exe" update "%TARGET%"`) || strings.Count(string(bat), "\n") != strings.Count(string(bat), "\r\n") {
+		t.Error("update.bat does not run tpz update, or has bare line feeds")
+	}
+	if sh, _ := os.ReadFile(filepath.Join(out, "update.sh")); !strings.Contains(string(sh), `exec "$tpz" update "$@"`) || strings.Contains(string(sh), "\r") {
+		t.Error("update.sh does not run tpz update, or has carriage returns")
 	}
 	// The program runs from the package with an empty environment: no PATH,
 	// no HOME, no proxy; the rulesets and applications are inside it.
@@ -114,7 +156,7 @@ func TestPackageRunsWithNothingElse(t *testing.T) {
 		t.Errorf("start-up line: %s", buf[:n])
 	}
 	resp, err := httpGet("http://127.0.0.1:18777/organizer")
-	if err != nil || !strings.Contains(resp, "<title>") || !strings.Contains(resp, "v2.0.0-test") {
+	if err != nil || !strings.Contains(resp, "<title>") || !strings.Contains(resp, "v2.0.1-test") {
 		t.Errorf("organizer page from the package: %v %.200s", err, resp)
 	}
 	// Results are public in the sample: every event is listed, none judged yet.

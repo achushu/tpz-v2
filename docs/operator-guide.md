@@ -90,6 +90,17 @@ server program stops, start it again over the same location: every ring returns 
 devices reconnect by themselves (17.2, 17.3). If the machine is lost, follow
 [backup-and-swap.md](backup-and-swap.md).
 
+### A fix arrives during the competition (1.9)
+
+A new version comes as a package, a small zip of the same kind the installation was made from. On the server machine, **Setup → Software
+update**: choose the zip, **Check package**, read what it will change, then **Update and restart**. The
+server installs it and restarts by itself in under a minute; the devices reconnect and load the new
+version on their own, and every ring is where it was. Pick a moment between routines: the page names
+any ring where one is being judged and asks again. If the new version does not start, the one from
+before is put back and runs again, and the page says so.
+[competition-setup.md](competition-setup.md#updating-the-program) has the rest, including how to go
+back.
+
 ## Results (15, 24)
 
 - **Results → Standings** shows each event's standings as published, with ties marked and the

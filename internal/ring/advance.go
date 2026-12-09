@@ -49,6 +49,7 @@ type Advancer struct {
 
 	mu      sync.Mutex
 	pending map[string]*time.Timer // by ring id
+	stopped bool
 	// AfterFunc lets tests replace the scheduling.
 	afterFunc func(d time.Duration, f func()) *time.Timer
 }
@@ -204,10 +205,23 @@ func (a *Advancer) schedule(q domain.DB, ringID, fromEntry string) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.stopped {
+		return
+	}
 	if t := a.pending[ringID]; t != nil {
 		t.Stop()
 	}
 	a.pending[ringID] = a.afterFunc(delay, func() { a.fire(ringID, fromEntry) })
+}
+
+// Stop cancels every pending advance and arms no more, for a program that
+// is about to close the store. A pending advance is not lost: the next
+// server to open the competition arms it again from the state (Start).
+func (a *Advancer) Stop() {
+	a.mu.Lock()
+	a.stopped = true
+	a.mu.Unlock()
+	a.cancelAll()
 }
 
 func (a *Advancer) cancel(ringID string) {

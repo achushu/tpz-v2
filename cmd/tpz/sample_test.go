@@ -12,13 +12,28 @@ import (
 	"tpz/internal/store"
 )
 
+// sampleCompetition is the sample competition's file: in examples/ at the
+// root of a checkout, and beside src/ in a package, whose source is one
+// folder deeper.
+func sampleCompetition(t *testing.T) string {
+	t.Helper()
+	for _, root := range []string{filepath.Join("..", ".."), filepath.Join("..", "..", "..")} {
+		file := filepath.Join(root, "examples", "sample-competition.yaml")
+		if _, err := os.Stat(file); err == nil {
+			return file
+		}
+	}
+	t.Fatal("examples/sample-competition.yaml is neither in the checkout nor beside the packaged source")
+	return ""
+}
+
 // TestSampleCompetitionLoadsAndCanRun: the sample competition shipped in
 // examples/ (docs/sample-competition.md) imports whole through the
 // commands its script uses, the seat counts the script sets give every
 // event a valid panel layout, the all-around has competitors in several
 // events, and a second import changes nothing (2.6).
 func TestSampleCompetitionLoadsAndCanRun(t *testing.T) {
-	file := filepath.Join("..", "..", "examples", "sample-competition.yaml")
+	file := sampleCompetition(t)
 	loc := filepath.Join(t.TempDir(), "sample")
 	steps := [][]string{
 		{"import", "-location", loc, file},
@@ -124,7 +139,7 @@ func TestSampleCompetitionLoadsAndCanRun(t *testing.T) {
 // saved over the first one is imported as a new import; only the corrected
 // record changes.
 func TestCorrectedFileFromTheSamePathImports(t *testing.T) {
-	src, err := os.ReadFile(filepath.Join("..", "..", "examples", "sample-competition.yaml"))
+	src, err := os.ReadFile(sampleCompetition(t))
 	if err != nil {
 		t.Fatal(err)
 	}

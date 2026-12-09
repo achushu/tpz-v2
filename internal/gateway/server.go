@@ -50,7 +50,14 @@ type Server struct {
 	// OnThresholds is told of every threshold change, so that the program
 	// can keep them across restarts (19.3).
 	OnThresholds func(health.Thresholds)
-	Logf         func(format string, args ...any)
+	// Install is the installation this program runs from, when it runs from
+	// one, and OnUpdate hands the program a verified update package the
+	// organizer confirmed: the program stops serving, applies it and starts
+	// the new version (1.9, design §14). Either unset means the program
+	// cannot be updated from the organizer application.
+	Install  string
+	OnUpdate func(zip string)
+	Logf     func(format string, args ...any)
 
 	mu       sync.Mutex
 	conns    map[*conn]bool
@@ -61,6 +68,14 @@ type Server struct {
 	fetches     map[string]time.Time
 	// AllowInsecureOrigins lets tests dial without an Origin check.
 	AllowInsecureOrigins bool
+	// Connections being served, for Close; closing refuses new ones.
+	serving sync.WaitGroup
+	closing bool
+	// reloadTold holds who was told to reload for running another version
+	// of the applications, so that each is told once (design §6.7).
+	reloadTold map[string]bool
+	// updating is set once an update was handed to the program.
+	updating bool
 }
 
 type presence struct {
@@ -303,14 +318,48 @@ func (g *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := newConn(g, ws)
+	c.remote = remoteHost(r.RemoteAddr)
 	g.mu.Lock()
+	if g.closing {
+		g.mu.Unlock()
+		ws.CloseNow()
+		return
+	}
 	g.conns[c] = true
+	g.serving.Add(1)
 	g.mu.Unlock()
+	defer g.serving.Done()
 	c.run(r.Context())
 	g.mu.Lock()
 	delete(g.conns, c)
 	g.mu.Unlock()
 	c.close()
+}
+
+// Close ends every connection and waits for their handlers to finish, so
+// that nothing of the gateway reads the store afterwards. The program calls
+// it once it has stopped accepting requests: at exit, and before it hands
+// over to another version of itself (design §14), when the process lives on
+// with the store closed. Clients see what they see when a server stops and
+// reconnect by themselves (17.3).
+func (g *Server) Close() {
+	g.mu.Lock()
+	g.closing = true
+	conns := make([]*conn, 0, len(g.conns))
+	for c := range g.conns {
+		conns = append(conns, c)
+	}
+	g.mu.Unlock()
+	for _, c := range conns {
+		c.ws.CloseNow()
+	}
+	done := make(chan struct{})
+	go func() { g.serving.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		g.Logf("closing: some connections did not end in time")
+	}
 }
 
 // ---- presence ----

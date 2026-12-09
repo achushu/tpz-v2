@@ -356,3 +356,54 @@ func (c *RingGoto) prepare(p *prep) error {
 	}
 	return c.finish(p, order, cur, order[j])
 }
+
+// RingsJudging names the rings that have a routine being judged: a current
+// entry that is not published and already has a started timer or a judge's
+// input. An entry merely called to the floor does not count. Updating the
+// program asks before restarting the server under such a ring (1.9).
+func RingsJudging(q DB) ([]string, error) {
+	rings, err := ListRings(q)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, r := range rings {
+		if r.Status != StatusActive {
+			continue
+		}
+		current, err := CurrentEntries(q, r.ID)
+		if err != nil {
+			return nil, err
+		}
+		judging := false
+		for _, id := range current {
+			routine, err := GetRoutine(q, id)
+			if err != nil {
+				return nil, err
+			}
+			if routine == nil || routine.State == RoutinePublished {
+				continue
+			}
+			if timer, _ := GetTimer(q, id); timer != nil && timer.Start != nil {
+				judging = true
+				break
+			}
+			var n int
+			err = q.QueryRow(`SELECT (SELECT count(*) FROM scores WHERE entry_id=?1 AND superseded='')
+				+ (SELECT count(*) FROM marks WHERE entry_id=?1)
+				+ (SELECT count(*) FROM checklists WHERE entry_id=?1 AND superseded='')
+				+ (SELECT count(*) FROM checklist_drafts WHERE entry_id=?1)`, id).Scan(&n)
+			if err != nil {
+				return nil, err
+			}
+			if n > 0 {
+				judging = true
+				break
+			}
+		}
+		if judging {
+			out = append(out, r.Name)
+		}
+	}
+	return out, nil
+}

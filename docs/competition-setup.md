@@ -9,7 +9,7 @@ day are [operator-guide.md](operator-guide.md), [head-judge-guide.md](head-judge
 ## The server machine
 
 - **An ordinary laptop is enough** for 8 rings, 120 devices, 500 competitors and 2,000 entries
-  (22.1). Use the install package ([README](../tools/package/main.go) in the package); nothing is
+  (22.1). Use the package ([README](../tools/package/main.go) in the package); nothing is
   installed system-wide and nothing is fetched from the internet (1.5).
 - **Mains power, sleep disabled.** The program asks the operating system not to sleep while it runs
   (Windows, macOS and Linux with systemd), and the readiness check reports the request and whether the
@@ -73,7 +73,7 @@ device. Nothing it does touches a real competition's location.
 
 ## First start
 
-1. Unpack the install package and run `tpz serve` (on Windows, `tpz.exe serve`). The terminal shows the
+1. Unpack the package and run `tpz serve` (on Windows, `tpz.exe serve`). The terminal shows the
    address, the other addresses of the machine, and a scannable code for the first, and opens the
    organizer application in the machine's browser (`-no-open` starts without it).
 2. If the browser did not open, open `<address>/organizer` on the laptop. The first-start page asks for the organizer account's name
@@ -94,3 +94,55 @@ Do the setup with the real devices, seat every one, run one routine per ring, an
 running overnight paused, as [rehearsal.md](rehearsal.md) describes. In the morning the devices
 reconnect by themselves within seconds of being woken (22.6); the readiness check runs itself when the
 competition is resumed.
+
+## Updating the program
+
+A fix or a new version arrives as the same kind of package the installation was made from: a small zip
+named `tpz-<version>-windows-<arch>.zip`. Used as an **update package** it brings an existing
+installation to that version, keeps the version the installation had, and never touches the
+competition's data. There are two ways to apply it, and they do the same thing.
+
+**From the organizer application, while the server runs.** On the server machine itself, in the
+browser the program opened:
+
+1. Open **Setup** and find **Software update**.
+2. Choose the zip and press **Check package**. The server verifies every file in it and shows the
+   version, when it was built, and how many files it replaces, adds and removes. A damaged package, one
+   for another kind of machine, or one whose program could not open this competition is refused here,
+   with the reason, and nothing has changed.
+3. Press **Update and restart** and confirm. The server stops, installs the package and starts again in
+   the same terminal window, on the same address. Every device shows *disconnected* for a short time,
+   reconnects by itself and loads the new version; the rings are where they were (17.2, 17.3).
+4. The page comes back with the outcome: *updated*, or *put back* when the new version did not start,
+   in which case the version from before is running again.
+
+Do it between events when you can. If a routine is being judged in a ring the page names the ring and
+asks a second time; nothing already entered is lost, but the ring waits while the server restarts.
+The page offers this only on the server machine: from any other device it says so, because a session
+overheard on the venue network must not be able to replace the program (21.7).
+
+**With the server stopped.** Unpack the zip and run `update.bat` in it (on other systems,
+`./update.sh <installation folder>`). It asks for the installation's folder — the one holding
+`tpz.exe` — and offers it by itself when the zip was unpacked inside that folder. It refuses while
+the server is running. An installation from before this feature existed takes its first update this
+way. If the competition's location is not the folder `competition` inside the installation, run the
+program directly so that it knows where the competition is:
+
+    tpz.exe update -location D:\competitions\spring-open C:\tpz
+
+**Going back.** The version from before the last update is kept inside the installation, in the
+folder `.update`. To put it back, stop the server and run in the installation's folder:
+
+    tpz.exe update -rollback
+
+If the newer version converted the competition's database to a newer format, the copy of the database
+from before the update is restored with it — but only while nothing was accepted since. Once the
+competition has taken a command under the newer version, going back is refused and the newer version
+stays, because the older one could not open the competition without losing that work.
+
+Do not copy an update over the installation by hand any more, and never replace or mirror the
+installation folder: the competition's data lives inside it.
+
+An installation made from one of the older, much larger packages also holds a Go toolchain and Node
+(the folders `toolchain` and `tools`, and `src\web\node_modules`). Nothing the program does uses them.
+An update leaves them where they are, and they can be deleted with the server stopped.

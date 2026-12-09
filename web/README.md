@@ -27,7 +27,8 @@ Node, which is not installed system-wide; a portable copy lives in `tools/node` 
     node build.mjs                             # writes dist/; `node build.mjs --watch` rebuilds on change
     node_modules/.bin/tsc --noEmit -p tsconfig.json
     go build -o ../tools/tpz.exe ../cmd/tpz    # the binary the scenarios run
-    node_modules/.bin/playwright test -c e2e/playwright.config.ts   # scenario.spec.ts (ring) and organizer.spec.ts
+    node_modules/.bin/playwright test -c e2e/playwright.config.ts   # scenario.spec.ts (ring), organizer.spec.ts,
+                                                                    # moved.spec.ts and update.spec.ts (the program's update)
     go test ./web                              # text catalogs complete and agreeing; bundles and styles within Chrome 88 (task 49)
 
 `go generate ./web` runs the build when Node is on the path. The scenarios use the installed Chrome
