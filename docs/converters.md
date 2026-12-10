@@ -14,7 +14,9 @@ Two maintained converters ship beside the server as worked examples, in `cmd/`:
 | `tpz-convert-uwg` | UWG ring text with nandu lines, one file per ring | First line names the ring; unindented lines name events (`Group A Adv CQ Nandu M`: age group, experience, style, Nandu/Comp, gender); indented lines are competitors in running order; a `* …` line below a competitor is the nandu sequence, sections split by `;`, combinations by `,`. |
 
 Both share `cmd/convert`, which is the part worth copying: the record-key rule, the builder, the style
-words, and the nandu notation.
+words, and the nandu notation. Their command line is shared too (`convert.Run`): `-name` and `-out`, one
+input file per ring, notes on standard error, and an exit status of 0, 1 for a file that could not be
+converted, or 2 for a command line that names no file.
 
 ## The steps
 

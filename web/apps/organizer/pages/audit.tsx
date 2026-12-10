@@ -4,7 +4,7 @@
 import { useState } from 'preact/hooks';
 import { t } from '../../../shared/i18n';
 import { useStore } from '../../../shared/store';
-import { Button } from '../../../shared/ui';
+import { Button, seatLabel } from '../../../shared/ui';
 import type { AuditEntry } from '../../../shared/orgtypes';
 import { api, download, state } from '../org';
 
@@ -28,7 +28,7 @@ export function AuditPage() {
   const options = kind === 'ring' ? (m.rings || []).map((r) => ({ id: r.id, label: r.name }))
     : kind === 'event' ? (m.events || []).map((e) => ({ id: e.id, label: e.name }))
     : kind === 'routine' ? (m.events || []).flatMap((e) => (e.entries || []).map((x) => ({ id: x.id, label: `${e.name} · ${x.competitor_record.name}` })))
-    : (m.rings || []).flatMap((r) => (r.seats || []).map((x) => ({ id: x.id, label: `${r.name} · ${x.kind === 'judge' ? t('org.seat.judge', { n: x.number || 0 }) : x.kind}` })));
+    : (m.rings || []).flatMap((r) => (r.seats || []).map((x) => ({ id: x.id, label: `${r.name} · ${seatLabel(x)}` })));
   const publishes = (entries || []).filter((e) => e.kind === 'publish');
   return (
     <div class="page audit" data-testid="audit">

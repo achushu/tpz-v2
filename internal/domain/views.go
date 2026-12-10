@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -29,6 +30,11 @@ type ViewCompetitor struct {
 	Name string `json:"name"`
 	Bib  string `json:"bib,omitempty"`
 	Team string `json:"team,omitempty"`
+}
+
+// viewCompetitor is a competitor as the views show one.
+func viewCompetitor(c *Competitor) ViewCompetitor {
+	return ViewCompetitor{ID: c.ID, Name: c.Name, Bib: c.Bib, Team: c.Team}
 }
 
 // ViewRoutine is one current routine as the ring view shows it.
@@ -77,6 +83,11 @@ type ViewEvent struct {
 	Name    string     `json:"name"`
 	Ruleset RulesetRef `json:"ruleset"`
 	Style   string     `json:"style,omitempty"`
+}
+
+// viewEvent is an event as the views show one.
+func viewEvent(e *Event) *ViewEvent {
+	return &ViewEvent{ID: e.ID, Name: e.Name, Ruleset: e.Ruleset, Style: e.Style}
 }
 
 // ViewSeat is a seat as the head judge and organizer see it. Connected is
@@ -233,7 +244,7 @@ func (m *Model) BuildRingView(q DB, ringID string, v Viewer) (*RingView, error) 
 		}
 		if def != nil {
 			for _, tl := range def.Result.TimeLimits {
-				if len(tl.StyleGroups) == 0 || contains(tl.StyleGroups, def.StyleGroupOf(event.Style)) {
+				if len(tl.StyleGroups) == 0 || slices.Contains(tl.StyleGroups, def.StyleGroupOf(event.Style)) {
 					view.TimeLimits = append(view.TimeLimits, describeLimit(tl))
 				}
 			}
@@ -288,20 +299,11 @@ func (m *Model) BuildRingView(q DB, ringID string, v Viewer) (*RingView, error) 
 		if j > i && !view.HasNext && state != RoutinePublished {
 			view.HasNext = true
 			if event != nil && o.Event.ID != event.ID {
-				view.NextEvent = &ViewEvent{ID: o.Event.ID, Name: o.Event.Name, Ruleset: o.Event.Ruleset, Style: o.Event.Style}
+				view.NextEvent = viewEvent(&o.Event)
 			}
 		}
 	}
 	return view, nil
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }
 
 // describeLimit renders a time limit for the timekeeper and head judge (6.7).
@@ -354,16 +356,12 @@ func (m *Model) viewRoutine(q DB, entryID string, v Viewer, pair *Pair) (*ViewRo
 		return nil, nil, err
 	}
 	vr := &ViewRoutine{Entry: entryID, State: r.State, Review: r.Review, Declared: calc.Entry.Declared, Timer: calc.Timer, Time: calc.Time,
-		Event: ViewEvent{ID: calc.Event.ID, Name: calc.Event.Name, Ruleset: calc.Event.Ruleset, Style: calc.Event.Style}}
+		Event: *viewEvent(calc.Event)}
 	if comp != nil {
-		vr.Competitor = ViewCompetitor{ID: comp.ID, Name: comp.Name, Bib: comp.Bib, Team: comp.Team}
+		vr.Competitor = viewCompetitor(comp)
 	}
 	if pair != nil {
-		if pair.EntryA == entryID {
-			vr.Floor = pair.PositionA
-		} else if pair.EntryB == entryID {
-			vr.Floor = pair.PositionB
-		}
+		vr.Floor = pair.Position(entryID)
 	}
 	if calc.Result.DeclarationProblem != nil {
 		vr.NoDeclaration = calc.Result.DeclarationProblem.Error()
@@ -604,6 +602,21 @@ const (
 	SettingDisplayShowTimer = "display_show_timer"
 )
 
+// DisplayOptionsOf reads what the ring displays and the venue board share
+// from the competition's settings: the language (20.5), English unless set,
+// and how long a result shows (14.3), DefaultDisplayResultTime unless set to
+// more than nothing.
+func DisplayOptionsOf(s Settings) (language string, resultTime time.Duration) {
+	language, resultTime = "en", DefaultDisplayResultTime
+	if lang, ok := s[SettingDisplayLanguage].(string); ok && lang != "" {
+		language = lang
+	}
+	if secs, ok := s[SettingDisplayResultSeconds].(float64); ok && secs > 0 {
+		resultTime = time.Duration(secs * float64(time.Second))
+	}
+	return language, resultTime
+}
+
 // BuildDisplayView builds a ring's display view.
 func (m *Model) BuildDisplayView(q DB, ringID string) (*DisplayView, error) {
 	ring, err := GetRing(q, ringID)
@@ -613,17 +626,13 @@ func (m *Model) BuildDisplayView(q DB, ringID string) (*DisplayView, error) {
 	if ring == nil {
 		return nil, reject(CodeNotFound, "ring", "no such ring")
 	}
-	view := &DisplayView{Ring: *ring, Mode: DisplayLive, ResultTime: DefaultDisplayResultTime, Language: "en"}
+	view := &DisplayView{Ring: *ring, Mode: DisplayLive}
+	view.Language, view.ResultTime = DisplayOptionsOf(nil)
 	showTimer := false
 	if comp, _ := GetCompetition(q); comp != nil {
 		view.Competition, view.Theme = comp.Name, comp.Theme
 		showTimer, _ = comp.Settings[SettingDisplayShowTimer].(bool)
-		if secs, ok := comp.Settings[SettingDisplayResultSeconds].(float64); ok && secs > 0 {
-			view.ResultTime = time.Duration(secs * float64(time.Second))
-		}
-		if lang, ok := comp.Settings[SettingDisplayLanguage].(string); ok && lang != "" {
-			view.Language = lang
-		}
+		view.Language, view.ResultTime = DisplayOptionsOf(comp.Settings)
 	}
 	if mode, message, err := DisplayModeOf(q, ringID); err == nil {
 		view.Mode, view.Message = mode, message
@@ -648,14 +657,10 @@ func (m *Model) BuildDisplayView(q DB, ringID string) (*DisplayView, error) {
 		comp, _ := GetCompetitor(q, entry.CompetitorID)
 		de := DisplayEntry{Entry: id}
 		if comp != nil {
-			de.Competitor = ViewCompetitor{ID: comp.ID, Name: comp.Name, Bib: comp.Bib, Team: comp.Team}
+			de.Competitor = viewCompetitor(comp)
 		}
 		if pair != nil {
-			if pair.EntryA == id {
-				de.Floor = pair.PositionA
-			} else {
-				de.Floor = pair.PositionB
-			}
+			de.Floor = pair.Position(id)
 		}
 		if showTimer {
 			de.Timer, _ = GetTimer(q, id)
@@ -663,7 +668,7 @@ func (m *Model) BuildDisplayView(q DB, ringID string) (*DisplayView, error) {
 		view.Current = append(view.Current, de)
 		if view.Event == nil {
 			if ev, _ := GetEvent(q, entry.EventID); ev != nil {
-				view.Event = &ViewEvent{ID: ev.ID, Name: ev.Name, Ruleset: ev.Ruleset, Style: ev.Style}
+				view.Event = viewEvent(ev)
 			}
 		}
 	}
@@ -675,7 +680,7 @@ func (m *Model) BuildDisplayView(q DB, ringID string) (*DisplayView, error) {
 		dr := DisplayResult{QueuedResult: qr}
 		if entry, _ := GetEntry(q, qr.EntryID); entry != nil {
 			if comp, _ := GetCompetitor(q, entry.CompetitorID); comp != nil {
-				dr.Competitor = ViewCompetitor{ID: comp.ID, Name: comp.Name, Bib: comp.Bib, Team: comp.Team}
+				dr.Competitor = viewCompetitor(comp)
 			}
 			if ev, _ := GetEvent(q, entry.EventID); ev != nil {
 				dr.Event = ev.Name
@@ -770,7 +775,7 @@ func (m *Model) BuildOpsView(q DB) (*OpsView, error) {
 			if state == RoutinePublished {
 				or.Published++
 			}
-			if contains(current, o.Entry.ID) {
+			if slices.Contains(current, o.Entry.ID) {
 				comp, _ := GetCompetitor(q, o.Entry.CompetitorID)
 				name := ""
 				if comp != nil {
@@ -778,7 +783,7 @@ func (m *Model) BuildOpsView(q DB) (*OpsView, error) {
 				}
 				or.Current = append(or.Current, ViewOrder{Entry: o.Entry.ID, Event: o.Event.ID, Competitor: name, State: state, Current: true})
 				if or.Event == nil {
-					or.Event = &ViewEvent{ID: o.Event.ID, Name: o.Event.Name, Ruleset: o.Event.Ruleset, Style: o.Event.Style}
+					or.Event = viewEvent(&o.Event)
 					layout, _ = LayoutFor(q, m.rulesets, r.ID, o.Event.Ruleset)
 				}
 			}

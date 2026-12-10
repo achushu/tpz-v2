@@ -2,6 +2,8 @@ package ruleset
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -56,7 +58,7 @@ func (c *checker) format() {
 
 func (c *checker) styleGroups() {
 	seen := map[string]string{} // style → group
-	for _, g := range sortedKeys(c.def.StyleGroups) {
+	for _, g := range slices.Sorted(maps.Keys(c.def.StyleGroups)) {
 		styles := c.def.StyleGroups[g]
 		if len(styles) == 0 {
 			c.add("style-groups."+g, "style group %q lists no styles", g)
@@ -240,7 +242,7 @@ func (c *checker) rangeOK(path string, r *Range) {
 func (c *checker) aggregation(path string, p *Panel, a *Aggregation, required SizeSet) {
 	allowed := aggregationFields[a.Kind]
 	for _, f := range a.setFields() {
-		if !contains(allowed, f) {
+		if !slices.Contains(allowed, f) {
 			c.add(path+"."+f, "%s is not a parameter of %s", f, a.Kind)
 		}
 	}
@@ -280,7 +282,7 @@ func (c *checker) aggregation(path string, p *Panel, a *Aggregation, required Si
 		if a.Caps == nil {
 			c.add(path, "capped-sum needs caps: the cap per element class")
 		} else {
-			for _, class := range sortedKeys(a.Caps) {
+			for _, class := range slices.Sorted(maps.Keys(a.Caps)) {
 				if a.Caps[class].Sign() < 0 {
 					c.add(path+".caps."+class, "cap must not be negative")
 				}
@@ -290,7 +292,7 @@ func (c *checker) aggregation(path string, p *Panel, a *Aggregation, required Si
 			}
 		}
 		for _, f := range []string{"positional", "connection-depends-on-techniques", "mismatch-voids-technique"} {
-			if !contains(a.setFields(), f) {
+			if !slices.Contains(a.setFields(), f) {
 				c.add(path, "capped-sum needs %s", f)
 			}
 		}
@@ -366,7 +368,7 @@ func (c *checker) codeTableRef(path, id, wantKind string) *CodeTable {
 }
 
 func (c *checker) codeTables() {
-	for _, id := range sortedKeys(c.def.CodeTables) {
+	for _, id := range slices.Sorted(maps.Keys(c.def.CodeTables)) {
 		t := c.def.CodeTables[id]
 		path := "code-tables." + id
 		if len(t.Codes) == 0 {
@@ -406,7 +408,7 @@ func (c *checker) codeTables() {
 			if len(e.Names) == 0 {
 				c.add(epath+".names", "a code needs a name in at least one language")
 			}
-			for _, g := range sortedKeys(e.ByStyle) {
+			for _, g := range slices.Sorted(maps.Keys(e.ByStyle)) {
 				vpath := epath + ".by-style." + g
 				v := e.ByStyle[g]
 				if !c.hasStyleGroup(g) {
@@ -800,7 +802,7 @@ func (c *checker) examples() {
 			c.add(path+".name", "example name %q is already used by examples[%d]", ex.Name, j)
 		}
 		names[ex.Name] = i
-		for _, id := range sortedKeys(ex.Inputs) {
+		for _, id := range slices.Sorted(maps.Keys(ex.Inputs)) {
 			ipath := path + ".inputs." + id
 			if c.def.Panel(id) == nil {
 				c.add(ipath, "no panel is called %q", id)
@@ -810,7 +812,7 @@ func (c *checker) examples() {
 				c.add(ipath+".head", "only the head judge panel (%q) takes a head score", c.def.HeadJudgePanel)
 			}
 		}
-		for _, id := range sortedKeys(ex.Expect.Components) {
+		for _, id := range slices.Sorted(maps.Keys(ex.Expect.Components)) {
 			if c.def.Panel(id) == nil {
 				c.add(path+".expect.components."+id, "no panel is called %q", id)
 			}
@@ -822,15 +824,6 @@ func (c *checker) examples() {
 			c.add(path+".declared", "%d sections declared; declared-content has %d", len(ex.Declared), c.def.Declared.Sections)
 		}
 	}
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }
 
 // dec formats a decimal as it was written, keeping trailing zeros ("10.00").

@@ -12,8 +12,8 @@ import { useEffect } from 'preact/hooks';
 import { language, t } from '../../shared/i18n';
 import { connectionInfo, forgetSeat, state, sync } from '../../shared/device';
 import { useStore } from '../../shared/store';
-import { Join } from '../../shared/join';
-import { Button, ConnectionBadge, Identify, NoticeArea, floorClass, floorLabel, useScrollTop } from '../../shared/ui';
+import { Join, Replaced } from '../../shared/join';
+import { Button, ConnectionBadge, Identify, NoticeArea, floorClass, floorLabel, seatLabel, useScrollTop } from '../../shared/ui';
 import { LeaveButton } from '../../shared/leave';
 import { TimerPanel } from '../../shared/timer';
 import type { RingView, Routine } from '../../shared/types';
@@ -39,13 +39,7 @@ export function App() {
   const answerReady = () => sync().sendNotice('ready');
 
   if (s.connection === 'replaced' || (me && me.replaced && !seat)) {
-    return (
-      <div class="blocking" data-testid="replaced">
-        <h1>{t('shell.replaced')}</h1>
-        <p>{t('shell.replaced.text')}</p>
-        <Button kind="primary" onClick={() => { forgetSeat(); location.replace('/'); }}>{t('shell.rejoin')}</Button>
-      </div>
-    );
+    return <Replaced home="/" />;
   }
   if (!seat) {
     // No seat: the home page, or the "no longer seated" screen for a
@@ -80,12 +74,6 @@ export function App() {
 function standby(ring: string): void {
   const me = state.get().me;
   void sync().command('device.standby', me ? me.device : '', { ring });
-}
-
-export function seatLabel(seat: { kind: string; number?: number }): string {
-  if (seat.kind === 'head') return 'Head judge';
-  if (seat.kind === 'timekeeper') return 'Timekeeper';
-  return 'Judge ' + (seat.number || '');
 }
 
 function Header(props: { ring: RingView | null; ringName: string; seatLabel: string; highlight: string | null; connection: 'connecting' | 'connected' | 'not-ready' | 'offline' | 'replaced'; unsent: number }) {

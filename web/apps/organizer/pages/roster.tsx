@@ -3,9 +3,9 @@
 import { useState } from 'preact/hooks';
 import { t } from '../../../shared/i18n';
 import { useStore } from '../../../shared/store';
-import { Button, Confirm } from '../../../shared/ui';
+import { Button, Confirm, Modal } from '../../../shared/ui';
 import type { CompetitorRecord as Competitor } from '../../../shared/orgtypes';
-import { command, newID, state } from '../org';
+import { command, newID, slug, state } from '../org';
 
 const categories: { key: 'gender' | 'age_group' | 'experience'; field: string }[] = [
   { key: 'gender', field: 'gender' }, { key: 'age_group', field: 'age_group' }, { key: 'experience', field: 'experience' },
@@ -86,7 +86,7 @@ function CompetitorForm(props: { competitor: Competitor | null; labels: Record<s
       if (a.accepted) props.onClose();
     } else {
       const id = newID('c');
-      const a = await command('competitor.create', id, { id, key: v.key || v.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''), name: v.name, bib: v.bib, team: v.team, gender: v.gender, age_group: v.age_group, experience: v.experience, contact: v.contact, public_bib_only: publicBibOnly });
+      const a = await command('competitor.create', id, { id, key: v.key || slug(v.name), name: v.name, bib: v.bib, team: v.team, gender: v.gender, age_group: v.age_group, experience: v.experience, contact: v.contact, public_bib_only: publicBibOnly });
       if (a.accepted) props.onClose();
     }
   };
@@ -98,23 +98,21 @@ function CompetitorForm(props: { competitor: Competitor | null; labels: Record<s
       </select></label>
   );
   return (
-    <div class="modal" data-testid="competitor-form">
-      <div class="dialog">
-        <h2>{c ? t('org.roster.edit.title', { name: c.name }) : t('org.roster.add')}</h2>
-        <div class="form-grid">
-          <label class="field"><span>{t('org.roster.name')}</span><input type="text" value={v.name} onInput={(e) => set('name', (e.target as HTMLInputElement).value)} data-testid="form-name" /></label>
-          <label class="field"><span>{t('org.roster.key')}</span><input type="text" value={v.key} onInput={(e) => set('key', (e.target as HTMLInputElement).value)} data-testid="form-key" placeholder={t('org.roster.key.auto')} /></label>
-          <label class="field"><span>{t('org.roster.bib')}</span><input type="text" value={v.bib} onInput={(e) => set('bib', (e.target as HTMLInputElement).value)} data-testid="form-bib" /></label>
-          <label class="field"><span>{t('org.roster.team')}</span><input type="text" value={v.team} onInput={(e) => set('team', (e.target as HTMLInputElement).value)} data-testid="form-team" /></label>
-          {labelSelect('gender', 'gender')}{labelSelect('age_group', 'age_group')}{labelSelect('experience', 'experience')}
-          <label class="field"><span>{t('org.roster.contact')}</span><input type="text" value={v.contact} onInput={(e) => set('contact', (e.target as HTMLInputElement).value)} data-testid="form-contact" /></label>
-          <label><input type="checkbox" checked={publicBibOnly} onChange={(e) => setPublicBibOnly((e.target as HTMLInputElement).checked)} /> {t('org.roster.public_bib_only')}</label>
-        </div>
-        <div class="actions">
-          <Button onClick={props.onClose}>{t('head.cancel')}</Button>
-          <Button kind="primary" disabled={!v.name.trim()} onClick={() => void save()} testid="form-save">{t('org.setup.save')}</Button>
-        </div>
+    <Modal form onClose={props.onClose} testid="competitor-form">
+      <h2>{c ? t('org.roster.edit.title', { name: c.name }) : t('org.roster.add')}</h2>
+      <div class="form-grid">
+        <label class="field"><span>{t('org.roster.name')}</span><input type="text" value={v.name} onInput={(e) => set('name', (e.target as HTMLInputElement).value)} data-testid="form-name" /></label>
+        <label class="field"><span>{t('org.roster.key')}</span><input type="text" value={v.key} onInput={(e) => set('key', (e.target as HTMLInputElement).value)} data-testid="form-key" placeholder={t('org.roster.key.auto')} /></label>
+        <label class="field"><span>{t('org.roster.bib')}</span><input type="text" value={v.bib} onInput={(e) => set('bib', (e.target as HTMLInputElement).value)} data-testid="form-bib" /></label>
+        <label class="field"><span>{t('org.roster.team')}</span><input type="text" value={v.team} onInput={(e) => set('team', (e.target as HTMLInputElement).value)} data-testid="form-team" /></label>
+        {labelSelect('gender', 'gender')}{labelSelect('age_group', 'age_group')}{labelSelect('experience', 'experience')}
+        <label class="field"><span>{t('org.roster.contact')}</span><input type="text" value={v.contact} onInput={(e) => set('contact', (e.target as HTMLInputElement).value)} data-testid="form-contact" /></label>
+        <label><input type="checkbox" checked={publicBibOnly} onChange={(e) => setPublicBibOnly((e.target as HTMLInputElement).checked)} /> {t('org.roster.public_bib_only')}</label>
       </div>
-    </div>
+      <div class="actions">
+        <Button onClick={props.onClose}>{t('head.cancel')}</Button>
+        <Button kind="primary" disabled={!v.name.trim()} onClick={() => void save()} testid="form-save">{t('org.setup.save')}</Button>
+      </div>
+    </Modal>
   );
 }

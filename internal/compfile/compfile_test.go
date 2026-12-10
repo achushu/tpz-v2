@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"tpz/internal/domain"
-	"tpz/internal/store"
+	"tpz/internal/domain/domaintest"
 )
 
 func standalone(t *testing.T) *Standalone {
@@ -201,14 +201,9 @@ func parseVersion(t *testing.T, v int) (*Document, Problems) {
 
 func TestStoreContextSeesTheCompetition(t *testing.T) {
 	ctx := context.Background()
-	m := domain.New(nil, &domain.Counter{})
-	s, err := store.Open(t.TempDir(), m, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	req := domain.Request{ID: "r", Actor: store.Actor{Kind: store.ActorUser, ID: "o"}}
-	if _, err := m.Submit(ctx, s, req,
+	w := domaintest.New(t, nil)
+	s, m := w.Store, w.Model
+	if _, err := m.Submit(ctx, s, w.Request(domaintest.Organizer),
 		&domain.CompetitionCreate{Name: "Lakeside Open"},
 		&domain.LabelsSet{Category: domain.CategoryGender, Values: []string{"Female", "Male"}},
 		&domain.RingCreate{Key: "ring-1", Name: "Ring 1"},

@@ -107,7 +107,7 @@ func TestDuplicateDelayedReorderedAndDroppedMessages(t *testing.T) {
 	// the original (16.6), and the state has one score per position (7.4).
 	j1.commandID("dup-1", "score.submit", entry, domain.ScoreSubmit{Entry: entry, Value: "8.5"})
 	var calc *domain.Calculation
-	ts.s.Read(ctx, func(tx *sql.Tx) error { calc, _ = ts.m.Calculate(tx, entry); return nil })
+	ts.Store.Read(ctx, func(tx *sql.Tx) error { calc, _ = ts.Model.Calculate(tx, entry); return nil })
 	if len(calc.Inputs.Scores) != 4 || calc.Final() != "8.68" {
 		t.Errorf("after duplicates and reordering: %d scores, %s", len(calc.Inputs.Scores), calc.Final())
 	}
@@ -187,7 +187,7 @@ func TestReconnectAtEveryStepOfARoutine(t *testing.T) {
 		t.Fatalf("confirmed publish %+v", ans)
 	}
 	step("published")
-	ts.s.Read(ctx, func(tx *sql.Tx) error {
+	ts.Store.Read(ctx, func(tx *sql.Tx) error {
 		rt, _ := domain.GetRoutine(tx, entry)
 		res, _ := domain.LatestResult(tx, entry)
 		if rt.State != domain.RoutinePublished || res == nil || res.Value != "8.65" || res.DurationMillis == nil {
@@ -286,13 +286,13 @@ func TestDeviceClocksAreIrrelevant(t *testing.T) {
 		t.Fatal(ans)
 	}
 	var tm *domain.Timer
-	ts.s.Read(ctx, func(tx *sql.Tx) error { tm, _ = domain.GetTimer(tx, entry); return nil })
+	ts.Store.Read(ctx, func(tx *sql.Tx) error { tm, _ = domain.GetTimer(tx, entry); return nil })
 	d, ok, spans := tm.Duration()
 	if !ok || spans || d < 100*time.Millisecond || d > 2*time.Second {
 		t.Errorf("duration %v %v %v", d, ok, spans)
 	}
-	if tm.Start.Run != ts.s.Now().Run {
-		t.Errorf("tap stamped in run %q, server run %q", tm.Start.Run, ts.s.Now().Run)
+	if tm.Start.Run != ts.Store.Now().Run {
+		t.Errorf("tap stamped in run %q, server run %q", tm.Start.Run, ts.Store.Now().Run)
 	}
 	hjDevice := sc.hj.identity.ID
 	if st := ts.mon.Status(hjDevice); st.Rating != health.Degraded || !strings.Contains(strings.Join(st.Signals, ";"), "clock jumped") {

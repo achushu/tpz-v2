@@ -6,9 +6,10 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
-	"sort"
+	"slices"
 	"strings"
 
 	"tpz/internal/ruleset"
@@ -57,11 +58,7 @@ func ShippedSources() map[string][]byte {
 // definition that fails to load is a build error, reported as such.
 func Shipped() ([]*ruleset.Definition, error) {
 	sources := ShippedSources()
-	names := make([]string, 0, len(sources))
-	for n := range sources {
-		names = append(names, n)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(sources))
 	var defs []*ruleset.Definition
 	var errs []string
 	for _, n := range names {

@@ -19,6 +19,11 @@ export interface Answer {
   code?: string; field?: string; message?: string; details?: unknown;
 }
 
+/** Why a command was not accepted, as it is shown: the server's message, or else its code. */
+export function rejection(a: Answer): string {
+  return a.message || a.code || 'rejected';
+}
+
 export interface Notice { id: number; kind: string; text?: string; created: string }
 
 export interface Outbound {
@@ -527,8 +532,8 @@ export class Sync {
   private rejectedResend(kind: string, a: Answer): void {
     this.opts.onRejectedResend?.(a);
     this.notice({ id: 'rej' + a.id, source: 'system', severity: 'warning', lifetime: 'until-read',
-      text: `A queued ${kind} was not accepted after reconnecting: ${a.message || a.code || 'rejected'}` });
-    if (this.opts.role === 'device') this.sendNotice('rejected', `${kind}: ${a.message || a.code || 'rejected'}`);
+      text: `A queued ${kind} was not accepted after reconnecting: ${rejection(a)}` });
+    if (this.opts.role === 'device') this.sendNotice('rejected', `${kind}: ${rejection(a)}`);
   }
 
   private newID(): string {

@@ -37,6 +37,18 @@ func (p *Pair) Partner(entry string) string {
 	return p.EntryA
 }
 
+// Position returns the floor position of an entry of the pair, or "" for
+// an entry that is not in it.
+func (p *Pair) Position(entry string) string {
+	switch entry {
+	case p.EntryA:
+		return p.PositionA
+	case p.EntryB:
+		return p.PositionB
+	}
+	return ""
+}
+
 // GetPair returns a pair by id, or nil.
 func GetPair(q DB, id string) (*Pair, error) {
 	var p Pair
@@ -258,22 +270,15 @@ type QueuedResult struct {
 
 // DisplayQueue returns the ring's result queue in order.
 func DisplayQueue(q DB, ringID string) ([]QueuedResult, error) {
-	rows, err := q.Query("SELECT pos, result_id, entry_id, published_wall FROM display_queue WHERE ring_id=? ORDER BY pos", ringID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []QueuedResult
-	for rows.Next() {
+	return queryAll(q, func(row scanner) (QueuedResult, error) {
 		var r QueuedResult
 		var wall int64
-		if err := rows.Scan(&r.Pos, &r.ResultID, &r.EntryID, &wall); err != nil {
-			return nil, err
+		if err := row.Scan(&r.Pos, &r.ResultID, &r.EntryID, &wall); err != nil {
+			return r, err
 		}
 		r.Published = time.Unix(0, wall).UTC()
-		out = append(out, r)
-	}
-	return out, rows.Err()
+		return r, nil
+	}, "SELECT pos, result_id, entry_id, published_wall FROM display_queue WHERE ring_id=? ORDER BY pos", ringID)
 }
 
 // Showing says what the display shows at an instant: the queued result whose

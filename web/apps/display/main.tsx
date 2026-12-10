@@ -10,22 +10,26 @@ import { useEffect, useState } from 'preact/hooks';
 import { Sync } from '../../sync/sync';
 import type { Connection } from '../../sync/sync';
 import { loadLanguage, t } from '../../shared/i18n';
-import { pageVersion } from '../../shared/device';
+import { appVersion, storageKey, wsURL } from '../../shared/net';
 import { definition, rulesetsLoaded } from '../../shared/ruleset';
-import { Store, useStore, useTick } from '../../shared/store';
+import { Store, usePoll, useStore, useTick } from '../../shared/store';
 import { applyTheme } from '../../shared/theme';
 import { formatClock, timerReading } from '../../shared/time';
-import { floorClass, floorLabel } from '../../shared/ui';
+import { ConnectionBadge, floorClass, floorLabel } from '../../shared/ui';
 import type { DisplayResult, DisplayView, JoinInfo, VenueView } from '../../shared/types';
 
-const appVersion = pageVersion();
 const ringID = decodeURIComponent(location.pathname.replace(/^\/display\/?/, '')) || new URLSearchParams(location.search).get('ring') || '';
-const wsURL = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws';
 const view = new Store<DisplayView | null>(null);
 const venue = new Store<VenueView | null>(null);
 const connection = new Store<Connection>('connecting');
 let sync: Sync;
 const isVenue = ringID === 'venue';
+
+/** A display reads in the language the organizer set for the displays, which its view carries. */
+function useViewLanguage(language: string | undefined): void {
+  const [lang, setLang] = useState('en');
+  useEffect(() => { if (language && language !== lang) { setLang(language); void loadLanguage(language as 'en' | 'zh'); } }, [language]);
+}
 
 /**
  * The venue board (14.7): every ring's current state on one screen, cycling
@@ -35,8 +39,7 @@ function Venue() {
   const v = useStore(venue);
   const conn = useStore(connection);
   useTick(1000);
-  const [lang, setLang] = useState('en');
-  useEffect(() => { if (v && v.language && v.language !== lang) { setLang(v.language); void loadLanguage(v.language as 'en' | 'zh'); } }, [v && v.language]);
+  useViewLanguage(v ? v.language : undefined);
   if (!v) return <div class="disp"><p class="message">{t('display.offline')}</p></div>;
   const page = Math.floor(Date.now() / 8000) % 2 === 0 || !(v.recent || []).length ? 'rings' : 'recent';
   return (
@@ -82,24 +85,18 @@ function Venue() {
 function RingList() {
   const [info, setInfo] = useState<JoinInfo | null>(null);
   const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    let gone = false;
-    const load = async () => {
-      try {
-        const r = await fetch('/api/join', { cache: 'no-store' });
-        if (!r.ok) throw new Error(String(r.status));
-        const data = (await r.json()) as JoinInfo;
-        if (!gone) { applyTheme(data.theme); setInfo(data); setFailed(false); }
-      } catch {
-        if (!gone) setFailed(true);
-      }
-    };
-    void load();
-    const id = window.setInterval(() => void load(), 5000);
-    return () => { gone = true; window.clearInterval(id); };
-  }, []);
-  const conn = failed ? 'offline' : info ? 'connected' : 'connecting';
-  const badge = <span class={`conn conn-${conn}`} data-testid="connection" data-state={conn}>{t('connection.' + conn)}</span>;
+  // The page is nothing but this list, so it is there for every answer.
+  usePoll(async () => {
+    try {
+      const r = await fetch('/api/join', { cache: 'no-store' });
+      if (!r.ok) throw new Error(String(r.status));
+      const data = (await r.json()) as JoinInfo;
+      applyTheme(data.theme); setInfo(data); setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }, 5000);
+  const badge = <ConnectionBadge connection={failed ? 'offline' : info ? 'connected' : 'connecting'} />;
   if (!info) return <div class="disp ring-list"><p class="message">{t(failed ? 'display.offline' : 'join.opening')}</p>{badge}</div>;
   const rings = info.rings || [];
   return (
@@ -124,8 +121,7 @@ function Display() {
   const conn = useStore(connection);
   useStore(rulesetsLoaded);
   useTick(250);
-  const [lang, setLang] = useState('en');
-  useEffect(() => { if (v && v.language && v.language !== lang) { setLang(v.language); void loadLanguage(v.language as 'en' | 'zh'); } }, [v && v.language]);
+  useViewLanguage(v ? v.language : undefined);
   if (!v) return <div class="disp"><p class="message">{t('display.offline')}</p></div>;
 
   const now = sync.clock.now();
@@ -257,7 +253,7 @@ async function main(): Promise<void> {
   }
   sync = new Sync({
     url: wsURL, appVersion, role: 'display', display: ringID, views: [isVenue ? 'venue' : 'display:' + ringID],
-    storageKey: 'tpz-display-' + location.host.replace(/[^a-z0-9]/gi, '_'),
+    storageKey: storageKey('display'),
     onView: (name, data) => {
       applyTheme((data as VenueView | DisplayView).theme);
       if (name === 'venue') venue.set(data as VenueView); else view.set(data as DisplayView);

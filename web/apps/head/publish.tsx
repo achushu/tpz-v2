@@ -11,6 +11,7 @@ import { t } from '../../shared/i18n';
 import { sync } from '../../shared/device';
 import { Button, Modal } from '../../shared/ui';
 import type { Confirmation, Routine } from '../../shared/types';
+import { rejection } from '../../sync/sync';
 
 export interface PublishRequest { entry: string; both?: string }
 
@@ -29,7 +30,7 @@ export function PublishDialog(props: { request: PublishRequest; routines: Routin
       const a = await s.command('publish', req.entry, payload);
       if (a.code === 'needs-confirmation' && a.details) setConf(a.details as Confirmation);
       else if (a.accepted) props.onClose();
-      else setError(a.message || a.code || 'rejected');
+      else setError(rejection(a));
     })();
   }, [req.entry, req.both]);
 
@@ -43,7 +44,7 @@ export function PublishDialog(props: { request: PublishRequest; routines: Routin
     const a = await s.command('publish', conf.entry, payload);
     setBusy(false);
     if (a.accepted) { props.onClose(); return; }
-    setError(a.code === 'stale' ? t('head.publish.stale') + ' ' + (a.message || '') : a.message || a.code || 'rejected');
+    setError(a.code === 'stale' ? t('head.publish.stale') + ' ' + (a.message || '') : rejection(a));
   };
 
   return (

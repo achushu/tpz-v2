@@ -196,6 +196,15 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
 
     // ---- roster: add and merge (13.1) ----
     await org.page.goto(server.url + '/admin#roster');
+    // The form is a dialog the organizer types into: a click outside it leaves it open with
+    // what was typed, and Escape is its Cancel.
+    await org.page.getByTestId('competitor-add').click();
+    await org.page.getByTestId('form-name').fill('Not kept');
+    await org.page.getByTestId('competitor-form').click({ position: { x: 5, y: 5 } });
+    await expect(org.page.getByTestId('form-name')).toHaveValue('Not kept');
+    await org.page.keyboard.press('Escape');
+    await expect(org.page.getByTestId('competitor-form')).toHaveCount(0);
+    await expect(org.page.getByTestId('competitors')).not.toContainText('Not kept');
     await org.page.getByTestId('competitor-add').click();
     await org.page.getByTestId('form-name').fill('Wei Zhang (duplicate)');
     await org.page.getByTestId('form-save').click();

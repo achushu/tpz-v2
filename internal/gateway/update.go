@@ -91,11 +91,11 @@ func (g *Server) serveUpdateStatus(w http.ResponseWriter, r *http.Request) {
 func (g *Server) updateAllowed(w http.ResponseWriter, r *http.Request) bool {
 	switch {
 	case !g.canUpdate():
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "this program does not run from an install package, so it cannot be updated from here"})
+		writeError(w, http.StatusConflict, "this program does not run from an install package, so it cannot be updated from here")
 	case !fromThisMachine(r):
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "the program is updated from the server machine's own browser only"})
+		writeError(w, http.StatusForbidden, "the program is updated from the server machine's own browser only")
 	case g.isUpdating():
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "an update is already being applied"})
+		writeError(w, http.StatusConflict, "an update is already being applied")
 	default:
 		return true
 	}
@@ -117,12 +117,12 @@ func (g *Server) serveUpdatePackage(w http.ResponseWriter, r *http.Request) {
 	}
 	staged := update.Staged(g.Install)
 	if err := os.MkdirAll(filepath.Dir(staged), 0o755); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot write into the installation: " + err.Error()})
+		writeError(w, http.StatusInternalServerError, "cannot write into the installation: "+err.Error())
 		return
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(staged), "upload-*.zip")
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot write into the installation: " + err.Error()})
+		writeError(w, http.StatusInternalServerError, "cannot write into the installation: "+err.Error())
 		return
 	}
 	_, err = io.Copy(tmp, http.MaxBytesReader(w, r.Body, maxUpdatePackage))
@@ -131,22 +131,22 @@ func (g *Server) serveUpdatePackage(w http.ResponseWriter, r *http.Request) {
 		os.Remove(tmp.Name())
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "the file is too large to be an update package"})
+			writeError(w, http.StatusRequestEntityTooLarge, "the file is too large to be an update package")
 			return
 		}
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "the upload did not complete"})
+		writeError(w, http.StatusBadRequest, "the upload did not complete")
 		return
 	}
 	os.Remove(staged)
 	if err := os.Rename(tmp.Name(), staged); err != nil {
 		os.Remove(tmp.Name())
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot keep the package: " + err.Error()})
+		writeError(w, http.StatusInternalServerError, "cannot keep the package: "+err.Error())
 		return
 	}
 	preview, err := g.previewUpdate(r, staged)
 	if err != nil {
 		os.Remove(staged)
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, preview)
@@ -203,20 +203,20 @@ func (g *Server) serveUpdateApply(w http.ResponseWriter, r *http.Request) {
 	}
 	staged := update.Staged(g.Install)
 	if _, err := os.Stat(staged); err != nil {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "no update package is waiting: choose the package again"})
+		writeError(w, http.StatusConflict, "no update package is waiting: choose the package again")
 		return
 	}
 	pv, err := g.previewUpdate(r, staged)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	switch {
 	case req.Digest == "" || req.Digest != pv.Digest:
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "the package waiting is not the one shown: choose the package again"})
+		writeError(w, http.StatusConflict, "the package waiting is not the one shown: choose the package again")
 		return
 	case pv.Refused != "":
-		writeJSON(w, http.StatusConflict, map[string]string{"error": pv.Refused})
+		writeError(w, http.StatusConflict, pv.Refused)
 		return
 	case len(pv.Judging) > 0 && !req.ConfirmJudging:
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "a routine is being judged", "code": "judging", "judging": pv.Judging})
@@ -227,7 +227,7 @@ func (g *Server) serveUpdateApply(w http.ResponseWriter, r *http.Request) {
 	g.updating = true
 	g.mu.Unlock()
 	if already {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "an update is already being applied"})
+		writeError(w, http.StatusConflict, "an update is already being applied")
 		return
 	}
 	user, _ := r.Context().Value(userKey{}).(string)

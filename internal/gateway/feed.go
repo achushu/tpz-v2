@@ -64,27 +64,24 @@ func revision(tx *sql.Tx) int64 {
 }
 
 func (g *Server) serveFeed(w http.ResponseWriter, r *http.Request) {
-	plain := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	plain := bearer(r)
 	if plain == "" {
 		plain = r.URL.Query().Get("key")
 	}
 	if plain == "" {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "a relay key is required"})
+		writeError(w, http.StatusUnauthorized, "a relay key is required")
 		return
 	}
-	var key *feed.Key
-	g.store.Aside(r.Context(), func(tx *sql.Tx) error {
-		var err error
-		key, err = feed.Lookup(tx, plain)
-		return err
+	key, _ := asideValue(r.Context(), g.store, func(tx *sql.Tx) (*feed.Key, error) {
+		return feed.Lookup(tx, plain)
 	})
 	if key == nil || key.Revoked != nil {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "the relay key is not valid"})
+		writeError(w, http.StatusUnauthorized, "the relay key is not valid")
 		return
 	}
 	if !g.limiter().Allow(key.ID, time.Now()) {
 		w.Header().Set("Retry-After", "1")
-		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many requests; a relay fetches at most once a second"})
+		writeError(w, http.StatusTooManyRequests, "too many requests; a relay fetches at most once a second")
 		return
 	}
 	var on bool
@@ -107,14 +104,14 @@ func (g *Server) serveFeed(w http.ResponseWriter, r *http.Request) {
 		return err
 	})
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "the feed could not be built"})
+		writeError(w, http.StatusInternalServerError, "the feed could not be built")
 		return
 	}
 	now := time.Now()
 	g.store.Aside(r.Context(), func(tx *sql.Tx) error { return feed.RecordFetch(tx, key.ID, now, rev) })
 	g.noteFetch(key.ID, now)
 	if !on {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "the public feed is off"})
+		writeError(w, http.StatusNotFound, "the public feed is off")
 		return
 	}
 	w.Header().Set("X-Feed-Revision", strconv.FormatInt(rev, 10))
@@ -178,11 +175,8 @@ func (g *Server) checkRelays() {
 	if g.monitor == nil {
 		return
 	}
-	var relays []RelayStatus
-	g.store.Read(context.Background(), func(tx *sql.Tx) error {
-		var err error
-		relays, err = g.Relays(tx)
-		return err
+	relays, _ := readValue(context.Background(), g.store, func(tx *sql.Tx) ([]RelayStatus, error) {
+		return g.Relays(tx)
 	})
 	for _, r := range relays {
 		device := "relay:" + r.ID
@@ -199,14 +193,11 @@ func (g *Server) checkRelays() {
 // ---- organizer endpoints for keys (25.5) ----
 
 func (g *Server) serveFeedKeys(w http.ResponseWriter, r *http.Request) {
-	var relays []RelayStatus
-	err := g.store.Read(r.Context(), func(tx *sql.Tx) error {
-		var err error
-		relays, err = g.Relays(tx)
-		return err
+	relays, err := readValue(r.Context(), g.store, func(tx *sql.Tx) ([]RelayStatus, error) {
+		return g.Relays(tx)
 	})
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not list relay keys"})
+		writeError(w, http.StatusInternalServerError, "could not list relay keys")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"keys": relays})
@@ -221,18 +212,15 @@ func (g *Server) serveFeedKeyIssue(w http.ResponseWriter, r *http.Request) {
 	}
 	body.Name = strings.TrimSpace(body.Name)
 	if body.Name == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "a relay key needs a name"})
+		writeError(w, http.StatusBadRequest, "a relay key needs a name")
 		return
 	}
 	id := g.model.NewID()
-	var plain string
-	err := g.store.Aside(r.Context(), func(tx *sql.Tx) error {
-		var err error
-		plain, err = feed.Issue(tx, id, body.Name, time.Now())
-		return err
+	plain, err := asideValue(r.Context(), g.store, func(tx *sql.Tx) (string, error) {
+		return feed.Issue(tx, id, body.Name, time.Now())
 	})
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not issue the key"})
+		writeError(w, http.StatusInternalServerError, "could not issue the key")
 		return
 	}
 	g.Logf("relay key %q issued by %v", body.Name, r.Context().Value(userKey{}))
@@ -243,11 +231,11 @@ func (g *Server) serveFeedKeyRevoke(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	err := g.store.Aside(r.Context(), func(tx *sql.Tx) error { return feed.Revoke(tx, id, time.Now()) })
 	if errors.Is(err, feed.ErrNotFound) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such relay key, or already revoked"})
+		writeError(w, http.StatusNotFound, "no such relay key, or already revoked")
 		return
 	}
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not revoke the key"})
+		writeError(w, http.StatusInternalServerError, "could not revoke the key")
 		return
 	}
 	if g.monitor != nil {

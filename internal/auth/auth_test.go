@@ -11,6 +11,7 @@ import (
 
 	"tpz/internal/auth"
 	"tpz/internal/domain"
+	"tpz/internal/domain/domaintest"
 	"tpz/internal/store"
 )
 
@@ -18,12 +19,7 @@ var ctx = context.Background()
 
 func open(t *testing.T, dir string) *store.Store {
 	t.Helper()
-	s, err := store.Open(dir, domain.New(nil, nil), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { s.Close() })
-	return s
+	return domaintest.Open(t, dir, nil).Store
 }
 
 func TestFirstStartLoginAndLogout(t *testing.T) {

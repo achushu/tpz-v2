@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -29,20 +31,13 @@ type Adjustment struct {
 
 // CurrentAdjustments returns a routine's adjustments that were not removed.
 func CurrentAdjustments(q DB, entryID string) ([]Adjustment, error) {
-	rows, err := q.Query("SELECT id, entry_id, code, value, reason, by_kind, by_id, removed FROM adjustments WHERE entry_id=? AND removed=0 ORDER BY rowid", entryID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Adjustment
-	for rows.Next() {
+	return queryAll(q, func(row scanner) (Adjustment, error) {
 		var a Adjustment
-		if err := rows.Scan(&a.ID, &a.EntryID, &a.Code, &a.Value, &a.Reason, &a.By.Kind, &a.By.ID, &a.Removed); err != nil {
-			return nil, err
+		if err := row.Scan(&a.ID, &a.EntryID, &a.Code, &a.Value, &a.Reason, &a.By.Kind, &a.By.ID, &a.Removed); err != nil {
+			return a, err
 		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
+		return a, nil
+	}, "SELECT id, entry_id, code, value, reason, by_kind, by_id, removed FROM adjustments WHERE entry_id=? AND removed=0 ORDER BY rowid", entryID)
 }
 
 func init() {
@@ -114,7 +109,7 @@ func codeName(names map[string]string) string {
 	if n, ok := names["en"]; ok {
 		return n
 	}
-	for _, k := range sortedKeys(names) {
+	for _, k := range slices.Sorted(maps.Keys(names)) {
 		return names[k]
 	}
 	return ""
@@ -375,20 +370,13 @@ const (
 
 // ListResults returns a routine's results, oldest first.
 func ListResults(q DB, entryID string) ([]ResultRecord, error) {
-	rows, err := q.Query(`SELECT id, entry_id, seq, value, components, explanation, ruleset_id, ruleset_version, duration_ms, status, published_wall, by_kind, by_id, reason, tie_values
-		FROM results WHERE entry_id=? ORDER BY seq`, entryID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []ResultRecord
-	for rows.Next() {
+	return queryAll(q, func(row scanner) (ResultRecord, error) {
 		var r ResultRecord
 		var comps, expl, ties string
 		var dur sql.NullInt64
 		var wall int64
-		if err := rows.Scan(&r.ID, &r.EntryID, &r.Seq, &r.Value, &comps, &expl, &r.Ruleset.ID, &r.Ruleset.Version, &dur, &r.Status, &wall, &r.By.Kind, &r.By.ID, &r.Reason, &ties); err != nil {
-			return nil, err
+		if err := row.Scan(&r.ID, &r.EntryID, &r.Seq, &r.Value, &comps, &expl, &r.Ruleset.ID, &r.Ruleset.Version, &dur, &r.Status, &wall, &r.By.Kind, &r.By.ID, &r.Reason, &ties); err != nil {
+			return r, err
 		}
 		json.Unmarshal([]byte(comps), &r.Components)
 		json.Unmarshal([]byte(expl), &r.Explanation)
@@ -400,9 +388,9 @@ func ListResults(q DB, entryID string) ([]ResultRecord, error) {
 			r.DurationMillis = &d
 		}
 		r.PublishedWall = time.Unix(0, wall).UTC()
-		out = append(out, r)
-	}
-	return out, rows.Err()
+		return r, nil
+	}, `SELECT id, entry_id, seq, value, components, explanation, ruleset_id, ruleset_version, duration_ms, status, published_wall, by_kind, by_id, reason, tie_values
+		FROM results WHERE entry_id=? ORDER BY seq`, entryID)
 }
 
 // LatestResult returns a routine's latest result, or nil.
@@ -652,7 +640,7 @@ func (c *Reopen) prepare(p *prep) error {
 	if p.req.Actor.Kind == store.ActorSeat {
 		seat, _ := GetSeat(p.tx, p.req.Actor.ID)
 		if seat == nil || seat.Kind != SeatHead {
-			return reject("not-entitled", "entry", "only the head judge or the organizer may reopen")
+			return reject(CodeNotEntitled, "entry", "only the head judge or the organizer may reopen")
 		}
 	}
 	c.By = p.req.Actor

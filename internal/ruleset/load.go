@@ -4,7 +4,6 @@ import (
 	"bytes"
 	_ "embed"
 	"os"
-	"sort"
 	"sync"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -70,12 +69,3 @@ func Load(src []byte) (*Definition, error) {
 }
 
 func splitPath(path string) []string { return yamldoc.SplitPath(path) }
-
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
-}

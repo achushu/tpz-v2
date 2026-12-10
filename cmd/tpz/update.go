@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"time"
 
 	"tpz/internal/store"
@@ -319,7 +320,7 @@ func handOver(h *handover) int {
 	say := func(format string, a ...any) { fmt.Printf("update: "+format+"\n", a...) }
 	program := filepath.Join(h.install, update.ProgramName(runtime.GOOS))
 	args := h.args
-	if !contains(args, "-no-open") {
+	if !slices.Contains(args, "-no-open") {
 		// The organizer's page is open already: it is where this began.
 		args = append(append([]string{}, args...), "-no-open")
 	}
@@ -381,15 +382,6 @@ func handOver(h *handover) int {
 	}
 	say("version %s is back", Version)
 	return resume(update.RolledBack, fmt.Sprintf("version %s did not start: %v", j.To, err))
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }
 
 // child is a started program.

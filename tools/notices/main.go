@@ -22,10 +22,12 @@ import (
 	"flag"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -152,11 +154,7 @@ func goModules(root string) ([]component, error) {
 			found[parts[0]] = module{version: parts[1], dir: parts[2]}
 		}
 	}
-	paths := make([]string, 0, len(found))
-	for p := range found {
-		paths = append(paths, p)
-	}
-	sort.Strings(paths)
+	paths := slices.Sorted(maps.Keys(found))
 	var all []component
 	for _, p := range paths {
 		files, err := noticeFiles(found[p].dir)
@@ -226,11 +224,7 @@ func npmPackages(root string) ([]component, error) {
 			queue = append(queue, dep)
 		}
 	}
-	names := make([]string, 0, len(versions))
-	for n := range versions {
-		names = append(names, n)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(versions))
 	var all []component
 	for _, n := range names {
 		files, err := noticeFiles(filepath.Join(web, "node_modules", filepath.FromSlash(n)))

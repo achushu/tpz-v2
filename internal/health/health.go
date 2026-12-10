@@ -11,9 +11,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -672,11 +674,7 @@ func (m *Monitor) status(device string) Status {
 func (m *Monitor) All() []Status {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	ids := make([]string, 0, len(m.devices))
-	for id := range m.devices {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
+	ids := slices.Sorted(maps.Keys(m.devices))
 	out := make([]Status, 0, len(ids))
 	for _, id := range ids {
 		out = append(out, m.status(id))

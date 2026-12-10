@@ -272,3 +272,29 @@ func TestPairingSwitchPerEvent(t *testing.T) {
 	}
 	r.verify()
 }
+
+// A pair's floor positions by entry, and the display settings the ring
+// displays and the venue board read alike (14.3, 20.5).
+func TestPairPositionAndDisplayOptions(t *testing.T) {
+	p := &Pair{EntryA: "a", EntryB: "b", PositionA: Back, PositionB: Front}
+	if p.Position("a") != Back || p.Position("b") != Front || p.Position("c") != "" {
+		t.Errorf("positions %q %q %q", p.Position("a"), p.Position("b"), p.Position("c"))
+	}
+	for _, c := range []struct {
+		s    Settings
+		lang string
+		time time.Duration
+	}{
+		{nil, "en", DefaultDisplayResultTime},
+		{Settings{SettingDisplayLanguage: "", SettingDisplayResultSeconds: 0.0}, "en", DefaultDisplayResultTime},
+		{Settings{SettingDisplayLanguage: "zh", SettingDisplayResultSeconds: 12.5}, "zh", 12500 * time.Millisecond},
+		{Settings{SettingDisplayLanguage: 7, SettingDisplayResultSeconds: "12"}, "en", DefaultDisplayResultTime},
+	} {
+		if lang, d := DisplayOptionsOf(c.s); lang != c.lang || d != c.time {
+			t.Errorf("%v: %q %v", c.s, lang, d)
+		}
+	}
+	if JoinCodeOf(nil) != "" || JoinCodeOf(Settings{SettingJoinCode: "tiger"}) != "tiger" || JoinCodeOf(Settings{SettingJoinCode: 5.0}) != "" {
+		t.Error("join code")
+	}
+}

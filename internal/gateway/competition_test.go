@@ -37,13 +37,13 @@ func TestFullScriptedCompetition(t *testing.T) {
 	r1, r2 := v.rings[0], v.rings[1]
 	// Ring 1: the testServer's USWU event with six judge seats; ring 2: an
 	// IWUF event with ten seats, then two USWU events that allow pairs.
-	ts.do(organizer, &domain.RingSeats{Ring: r1.id, Judges: 6, Timekeeper: true})
+	ts.Do(organizer, &domain.RingSeats{Ring: r1.id, Judges: 6, Timekeeper: true})
 	v.loadSeats(r1)
 	declared := []string{"312A+324B 323B+1", "323A+3", "143B", ""}
 	iwuf := v.event(r2, "adv-cq", "Advanced Changquan", iwufRef, "changquan", false, 3, declared)
 	ua := v.event(r2, "beg-a", "Beginner A", uswuRef, "", true, 2, nil)
 	ub := v.event(r2, "beg-b", "Beginner B", uswuRef, "", true, 2, nil)
-	ts.do(organizer, &domain.CompetitionUpdate{Settings: domain.Settings{domain.SettingPublicResults: true, domain.SettingPublicFeed: true}})
+	ts.Do(organizer, &domain.CompetitionUpdate{Settings: domain.Settings{domain.SettingPublicResults: true, domain.SettingPublicFeed: true}})
 
 	// ---- the relay, fetching through a fixed address that survives the crash (25) ----
 	org := &httpClient{t: t, base: ts.http.URL, token: ts.organizerToken()}
@@ -133,7 +133,7 @@ func TestFullScriptedCompetition(t *testing.T) {
 		t.Fatal(ans)
 	}
 	ub3 := v.entry(r2, ub, "beg-b", nil)
-	ts.do(organizer, &domain.EntryUpdate{ID: r2.entries[ub][1], Status: ptr(domain.StatusWithdrawn)})
+	ts.Do(organizer, &domain.EntryUpdate{ID: r2.entries[ub][1], Status: ptr(domain.StatusWithdrawn)})
 	if ans := r2.tk.command("timer.stop", e2, domain.TimerStop{Entry: e2, At: r2.tk.now()}); !ans.Accepted {
 		t.Fatal(ans)
 	}
@@ -153,7 +153,7 @@ func TestFullScriptedCompetition(t *testing.T) {
 
 	// ---- a corrected re-import changes only the corrected record (2.6) ----
 	var src []byte
-	ts.s.Read(ctx, func(tx *sql.Tx) error {
+	ts.Store.Read(ctx, func(tx *sql.Tx) error {
 		f, err := importer.Export(tx, "host corrections")
 		if err != nil {
 			return err
@@ -167,19 +167,18 @@ func TestFullScriptedCompetition(t *testing.T) {
 		return err
 	})
 	var preview *importer.Preview
-	ts.s.Read(ctx, func(tx *sql.Tx) error {
+	ts.Store.Read(ctx, func(tx *sql.Tx) error {
 		var err error
-		preview, err = importer.Plan(tx, ts.m.Rulesets(), src, importer.Options{Source: "corrections"})
+		preview, err = importer.Plan(tx, ts.Model.Rulesets(), src, importer.Options{Source: "corrections"})
 		return err
 	})
 	if preview == nil || preview.Counts[importer.Change] != 1 || preview.Counts[importer.Create] != 0 || preview.Counts[importer.Conflict] != 0 {
 		t.Fatalf("re-import preview %+v", preview.Counts)
 	}
-	ts.n++
-	if _, _, err := importer.Apply(ctx, ts.s, ts.m, domain.Request{ID: "reimport", Actor: organizer}, src, importer.Options{Source: "corrections"}); err != nil {
+	if _, _, err := importer.Apply(ctx, ts.Store, ts.Model, domain.Request{ID: "reimport", Actor: organizer}, src, importer.Options{Source: "corrections"}); err != nil {
 		t.Fatalf("re-import: %v", err)
 	}
-	ts.s.Read(ctx, func(tx *sql.Tx) error {
+	ts.Store.Read(ctx, func(tx *sql.Tx) error {
 		comps, _ := domain.ListCompetitors(tx)
 		found := false
 		for _, c := range comps {
@@ -195,14 +194,14 @@ func TestFullScriptedCompetition(t *testing.T) {
 
 	// ---- ring 2 switches to USWU with five judges (D23); a judge moves to ring 1 (13.8) ----
 	for n := 6; n <= 10; n++ {
-		ts.do(organizer, &domain.SeatRelease{Seat: r2.seats[fmtJudge(n)].ID})
+		ts.Do(organizer, &domain.SeatRelease{Seat: r2.seats[fmtJudge(n)].ID})
 	}
-	ts.do(organizer, &domain.RingSeats{Ring: r2.id, Judges: 5, Timekeeper: true})
+	ts.Do(organizer, &domain.RingSeats{Ring: r2.id, Judges: 5, Timekeeper: true})
 	moved := r2.judges[5]
 	r2.judges = r2.judges[:5]
 	v.loadSeats(r2)
-	ts.do(organizer, &domain.SeatRelease{Seat: r1.seats[fmtJudge(6)].ID})
-	ts.do(organizer, &domain.SeatAssign{Seat: r1.seats[fmtJudge(6)].ID, Device: moved.identity.ID})
+	ts.Do(organizer, &domain.SeatRelease{Seat: r1.seats[fmtJudge(6)].ID})
+	ts.Do(organizer, &domain.SeatAssign{Seat: r1.seats[fmtJudge(6)].ID, Device: moved.identity.ID})
 	moved.waitView(ViewRing, func(d json.RawMessage) bool { return strings.Contains(string(d), `"id":"`+r1.id+`"`) })
 	r1.judges[5].close()
 	r1.judges[5] = moved
@@ -358,7 +357,7 @@ func TestFullScriptedCompetition(t *testing.T) {
 			t.Error("a judge lost its seat in the crash")
 		}
 	}
-	if err := ts.s.Verify(ctx); err != nil {
+	if err := ts.Store.Verify(ctx); err != nil {
 		t.Error(err)
 	}
 	// The day goes on, and the relay catches up with the same key.

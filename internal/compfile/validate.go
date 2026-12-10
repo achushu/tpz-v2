@@ -2,6 +2,8 @@ package compfile
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -113,7 +115,7 @@ func (v *validator) run() {
 				v.add("event", key, path+".pairing", "ruleset %s does not allow paired routines", e.Ruleset)
 			}
 		}
-		for _, cat := range sortedKeys(e.Labels) {
+		for _, cat := range slices.Sorted(maps.Keys(e.Labels)) {
 			v.checkLabel("event", key, path+".labels."+cat, cat, e.Labels[cat])
 		}
 	}
@@ -226,17 +228,8 @@ func (v *validator) checkLabel(record, key, path, category, value string) {
 
 func styles(def *ruleset.Definition) []string {
 	var out []string
-	for _, group := range sortedKeys(def.StyleGroups) {
+	for _, group := range slices.Sorted(maps.Keys(def.StyleGroups)) {
 		out = append(out, def.StyleGroups[group]...)
 	}
 	return out
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }

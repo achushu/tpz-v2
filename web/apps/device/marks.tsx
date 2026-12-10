@@ -17,18 +17,19 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { nameOf, t } from '../../shared/i18n';
 import { sync } from '../../shared/device';
 import { codeHasLonger, codeHint, definition, findCode, rulesetsLoaded, styleGroupOf } from '../../shared/ruleset';
-import { useStore } from '../../shared/store';
+import { useStore, useTick } from '../../shared/store';
 import { between, wallTime } from '../../shared/time';
 import { MarkGraph } from '../../shared/markgraph';
-import { Button, useNow } from '../../shared/ui';
+import { Button } from '../../shared/ui';
 import type { Mark, MarkTimeline, Panel, Routine } from '../../shared/types';
+import { rejection } from '../../sync/sync';
 
 const debounceMs = 300;
 
 export function TimedMarks(props: { routine: Routine; panel: Panel; position: string }) {
   const { routine, panel } = props;
   useStore(rulesetsLoaded);
-  useNow(1000);
+  useTick(1000);
   const s = sync();
   const def = definition(routine.event.ruleset);
   const styleGroup = def ? styleGroupOf(def, routine.event.style) : '';
@@ -79,7 +80,7 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
     setLocal((l) => ({ ...l, [rowID]: { mark: m, status: 'sending' } }));
     changedSinceDone.current = true;
     const a = await s.command('mark.add', routine.entry, { entry: routine.entry, mark: id, at });
-    if (!a.accepted) setLocal((l) => ({ ...l, [rowID]: { mark: m, status: 'failed', reason: a.message || a.code } }));
+    if (!a.accepted) setLocal((l) => ({ ...l, [rowID]: { mark: m, status: 'failed', reason: rejection(a) } }));
   };
 
   const setCode = async (m: Mark, code: string) => {
@@ -92,7 +93,7 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
     const markID = m.id.split('/').pop()!;
     changedSinceDone.current = true;
     const a = await s.command('mark.code', routine.entry, { entry: routine.entry, mark: markID, code: String(found.code) });
-    if (!a.accepted) setFailed((f) => ({ ...f, [m.id]: a.message || a.code || 'rejected' }));
+    if (!a.accepted) setFailed((f) => ({ ...f, [m.id]: rejection(a) }));
     else setFailed((f) => { const o = { ...f }; delete o[m.id]; return o; });
   };
 
@@ -101,13 +102,13 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
     setLocal((l) => { const o = { ...l }; delete o[m.id]; return o; });
     changedSinceDone.current = true;
     const a = await s.command('mark.remove', routine.entry, { entry: routine.entry, mark: markID });
-    if (!a.accepted) setFailed((f) => ({ ...f, [m.id]: a.message || a.code || 'rejected' }));
+    if (!a.accepted) setFailed((f) => ({ ...f, [m.id]: rejection(a) }));
   };
 
   const giveDone = async () => {
     setDoneStatus('sending');
     const a = await s.command('marks.done', routine.entry, { entry: routine.entry });
-    setDoneStatus(a.accepted ? '' : a.message || a.code || 'rejected');
+    setDoneStatus(a.accepted ? '' : rejection(a));
   };
 
   const all: { mark: Mark; local?: { status: 'sending' | 'failed'; reason?: string } }[] = serverMarks.map((m) => ({ mark: m }));

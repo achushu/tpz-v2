@@ -1,5 +1,10 @@
 package ruleset
 
+import (
+	"maps"
+	"slices"
+)
+
 // dataKind is what flows between an input kind and the aggregation steps.
 type dataKind string
 
@@ -38,10 +43,10 @@ var aggregationFields = map[string][]string{
 }
 
 // InputKinds returns the input kinds the engine implements.
-func InputKinds() []string { return sortedKeys(inputKinds) }
+func InputKinds() []string { return slices.Sorted(maps.Keys(inputKinds)) }
 
 // AggregationKinds returns the aggregation kinds the engine implements.
-func AggregationKinds() []string { return sortedKeys(aggregationKinds) }
+func AggregationKinds() []string { return slices.Sorted(maps.Keys(aggregationKinds)) }
 
 // setFields returns the names of the parameter fields set on an aggregation.
 func (a Aggregation) setFields() []string {

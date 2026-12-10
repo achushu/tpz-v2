@@ -39,16 +39,30 @@ const (
 	DefaultHeadJudgeAbandon        = 120 * time.Second
 )
 
+// JoinCodeOf reads the code a device must give to take a seat (4.14) from
+// the competition's settings; "" means none is required.
+func JoinCodeOf(s Settings) string {
+	code, _ := s[SettingJoinCode].(string)
+	return code
+}
+
 // DeviceOffline reports how long a device has been disconnected, and whether
 // the gateway knows the device at all. The gateway's presence tracker
 // replaces it (task 23); until then no device is known to be offline, which
 // keeps a held head judge seat safe.
 var DeviceOffline = func(device string) (offlineFor time.Duration, known bool) { return 0, false }
 
+const deviceColumns = "id, label, ring_id, standby, language"
+
+func scanDevice(r scanner) (Device, error) {
+	var d Device
+	err := r.Scan(&d.ID, &d.Label, &d.RingID, &d.Standby, &d.Language)
+	return d, err
+}
+
 // GetDevice returns a device by id, or nil.
 func GetDevice(q DB, id string) (*Device, error) {
-	var d Device
-	err := q.QueryRow("SELECT id, label, ring_id, standby, language FROM devices WHERE id=?", id).Scan(&d.ID, &d.Label, &d.RingID, &d.Standby, &d.Language)
+	d, err := scanDevice(q.QueryRow("SELECT "+deviceColumns+" FROM devices WHERE id=?", id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -57,38 +71,12 @@ func GetDevice(q DB, id string) (*Device, error) {
 
 // ListDevices returns every device, by label then id.
 func ListDevices(q DB) ([]Device, error) {
-	rows, err := q.Query("SELECT id, label, ring_id, standby, language FROM devices ORDER BY label, id")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Device
-	for rows.Next() {
-		var d Device
-		if err := rows.Scan(&d.ID, &d.Label, &d.RingID, &d.Standby, &d.Language); err != nil {
-			return nil, err
-		}
-		out = append(out, d)
-	}
-	return out, rows.Err()
+	return queryAll(q, scanDevice, "SELECT "+deviceColumns+" FROM devices ORDER BY label, id")
 }
 
 // StandbyDevices returns a ring's standby devices.
 func StandbyDevices(q DB, ringID string) ([]Device, error) {
-	rows, err := q.Query("SELECT id, label, ring_id, standby, language FROM devices WHERE ring_id=? AND standby=1 ORDER BY label, id", ringID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Device
-	for rows.Next() {
-		var d Device
-		if err := rows.Scan(&d.ID, &d.Label, &d.RingID, &d.Standby, &d.Language); err != nil {
-			return nil, err
-		}
-		out = append(out, d)
-	}
-	return out, rows.Err()
+	return queryAll(q, scanDevice, "SELECT "+deviceColumns+" FROM devices WHERE ring_id=? AND standby=1 ORDER BY label, id", ringID)
 }
 
 // ---- identity secrets (aside) ----
@@ -167,8 +155,7 @@ func GetJoinInfo(q DB, rulesets *Rulesets) (*JoinInfo, error) {
 	}
 	if comp != nil {
 		info.Competition, info.Theme = comp.Name, comp.Theme
-		code, _ := comp.Settings[SettingJoinCode].(string)
-		info.JoinCodeRequired = code != ""
+		info.JoinCodeRequired = JoinCodeOf(comp.Settings) != ""
 	}
 	rings, err := ListRings(q)
 	if err != nil {
@@ -327,7 +314,7 @@ func (c *DeviceStandby) prepare(p *prep) error {
 		c.Device = p.req.Actor.ID
 	}
 	if p.req.Actor.Kind == store.ActorDevice && c.Device != p.req.Actor.ID {
-		return reject("not-entitled", "device", "a device can only place itself on standby")
+		return reject(CodeNotEntitled, "device", "a device can only place itself on standby")
 	}
 	if _, err := requireDevice(p, c.Device); err != nil {
 		return err
@@ -439,20 +426,13 @@ type PendingMove struct {
 
 // PendingMoves lists the moves queued for a ring.
 func PendingMoves(q DB, ringID string) ([]PendingMove, error) {
-	rows, err := q.Query("SELECT device, seat_id, ring_id FROM pending_moves WHERE ring_id=? ORDER BY device", ringID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []PendingMove
-	for rows.Next() {
+	return queryAll(q, func(row scanner) (PendingMove, error) {
 		var m PendingMove
-		if err := rows.Scan(&m.Device, &m.SeatID, &m.RingID); err != nil {
-			return nil, err
+		if err := row.Scan(&m.Device, &m.SeatID, &m.RingID); err != nil {
+			return m, err
 		}
-		out = append(out, m)
-	}
-	return out, rows.Err()
+		return m, nil
+	}, "SELECT device, seat_id, ring_id FROM pending_moves WHERE ring_id=? ORDER BY device", ringID)
 }
 
 func describeDuration(d time.Duration) string {

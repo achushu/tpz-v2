@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -108,22 +109,15 @@ type Break struct {
 
 // ListBreaks returns a ring's breaks in time order, removed ones left out.
 func ListBreaks(q DB, ringID string) ([]Break, error) {
-	rows, err := q.Query("SELECT id, ring_id, label, from_wall, for_ns FROM breaks WHERE ring_id=? AND removed=0 ORDER BY from_wall", ringID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Break
-	for rows.Next() {
+	return queryAll(q, func(row scanner) (Break, error) {
 		var b Break
 		var from, dur int64
-		if err := rows.Scan(&b.ID, &b.RingID, &b.Label, &from, &dur); err != nil {
-			return nil, err
+		if err := row.Scan(&b.ID, &b.RingID, &b.Label, &from, &dur); err != nil {
+			return b, err
 		}
 		b.From, b.For = time.Unix(0, from).UTC(), time.Duration(dur)
-		out = append(out, b)
-	}
-	return out, rows.Err()
+		return b, nil
+	}, "SELECT id, ring_id, label, from_wall, for_ns FROM breaks WHERE ring_id=? AND removed=0 ORDER BY from_wall", ringID)
 }
 
 // RingBreak adds a break to a ring.
@@ -322,7 +316,7 @@ func (m *Model) BuildManageView(q DB) (*ManageView, error) {
 		}
 		current, _ := CurrentEntries(q, ev.RingID)
 		for _, e := range entries {
-			item := ManageEntry{Entry: e, Competitor: competitors[e.CompetitorID], State: RoutineScoring, Current: contains(current, e.ID)}
+			item := ManageEntry{Entry: e, Competitor: competitors[e.CompetitorID], State: RoutineScoring, Current: slices.Contains(current, e.ID)}
 			if r, _ := GetRoutine(q, e.ID); r != nil {
 				item.State = r.State
 			}
@@ -337,16 +331,24 @@ func (m *Model) BuildManageView(q DB) (*ManageView, error) {
 		}
 		v.Events = append(v.Events, me)
 	}
-	for _, ref := range m.rulesets.Refs(q) {
-		d, _ := m.rulesets.Get(q, ref)
-		mr := ManageRuleset{RulesetRef: ref, Shipped: m.rulesets.Shipped(ref)}
-		if d != nil {
-			mr.Name, mr.Pairing = d.Name, d.Pairing
-		}
-		v.Rulesets = append(v.Rulesets, mr)
-	}
+	v.Rulesets = m.ManageRulesets(q)
 	v.Devices, err = ListDevices(q)
 	return v, err
+}
+
+// ManageRulesets lists the ruleset versions an event may reference, each with
+// its name, whether it allows pairing and whether it was shipped with the
+// program: the manage view's list, and the rulesets page's.
+func (m *Model) ManageRulesets(q DB) []ManageRuleset {
+	var out []ManageRuleset
+	for _, ref := range m.rulesets.Refs(q) {
+		mr := ManageRuleset{RulesetRef: ref, Shipped: m.rulesets.Shipped(ref)}
+		if d, _ := m.rulesets.Get(q, ref); d != nil {
+			mr.Name, mr.Pairing = d.Name, d.Pairing
+		}
+		out = append(out, mr)
+	}
+	return out
 }
 
 var _ = errors.New

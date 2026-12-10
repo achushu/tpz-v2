@@ -4,10 +4,11 @@
 // record" or "different record"; nothing changes until confirmed.
 import { useState } from 'preact/hooks';
 import { t } from '../../../shared/i18n';
+import { saveBlob } from '../../../shared/net';
 import { useStore } from '../../../shared/store';
 import { Button } from '../../../shared/ui';
 import type { ImportPreview } from '../../../shared/orgtypes';
-import { api, newID, online, state } from '../org';
+import { api, newID, online, slug, state } from '../org';
 import { buildFile, fields, parseCSV, proposeMapping, type Field, type Problem } from '../csv';
 
 type Resolution = 'same' | 'different';
@@ -78,9 +79,7 @@ export function ImportPage() {
     setPreview(null);
   };
   const downloadYAML = () => {
-    const blob = new Blob([source], { type: 'application/yaml' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a'); a.href = url; a.download = fileName.replace(/\.csv$/i, '') + '.yaml'; a.click();
+    saveBlob(new Blob([source], { type: 'application/yaml' }), fileName.replace(/\.csv$/i, '') + '.yaml');
   };
   void options;
 
@@ -131,7 +130,7 @@ export function ImportPage() {
             </tbody>
           </table>
           <div class="row-fields">
-            <label class="field"><span>{t('org.import.csv.ring')}</span><input type="text" value={csvOpts.ringName} onInput={(e) => { const v = (e.target as HTMLInputElement).value; setCsvOpts({ ...csvOpts, ringName: v, ringKey: v.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'ring' }); }} data-testid="csv-ring" /></label>
+            <label class="field"><span>{t('org.import.csv.ring')}</span><input type="text" value={csvOpts.ringName} onInput={(e) => { const v = (e.target as HTMLInputElement).value; setCsvOpts({ ...csvOpts, ringName: v, ringKey: slug(v) || 'ring' }); }} data-testid="csv-ring" /></label>
             <label class="field"><span>{t('org.import.csv.ruleset')}</span>
               <select value={csvOpts.ruleset} onChange={(e) => setCsvOpts({ ...csvOpts, ruleset: (e.target as HTMLSelectElement).value })} data-testid="csv-ruleset">
                 {rulesets.map((r) => <option key={r.id + r.version} value={`${r.id}/${r.version}`}>{r.name} ({r.id} v{r.version})</option>)}

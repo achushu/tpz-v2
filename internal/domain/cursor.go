@@ -192,7 +192,7 @@ func requireRingSeat(p *prep, ringID string) error {
 		return err
 	}
 	if seat == nil || seat.RingID != ringID {
-		return reject("not-entitled", "ring", "this seat is not in the ring")
+		return reject(CodeNotEntitled, "ring", "this seat is not in the ring")
 	}
 	return nil
 }
@@ -388,15 +388,11 @@ func RingsJudging(q DB) ([]string, error) {
 				judging = true
 				break
 			}
-			var n int
-			err = q.QueryRow(`SELECT (SELECT count(*) FROM scores WHERE entry_id=?1 AND superseded='')
-				+ (SELECT count(*) FROM marks WHERE entry_id=?1)
-				+ (SELECT count(*) FROM checklists WHERE entry_id=?1 AND superseded='')
-				+ (SELECT count(*) FROM checklist_drafts WHERE entry_id=?1)`, id).Scan(&n)
+			has, err := RoutineHasInputs(q, id)
 			if err != nil {
 				return nil, err
 			}
-			if n > 0 {
+			if has {
 				judging = true
 				break
 			}

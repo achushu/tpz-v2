@@ -45,14 +45,14 @@ func TestDeviceIdentityIsIssuedKeptAndChecked(t *testing.T) {
 		t.Errorf("%+v", m)
 	}
 	// The secret's hash is aside, and the registration is logged without it.
-	ts.s.Read(ctx, func(tx *sql.Tx) error {
+	ts.Store.Read(ctx, func(tx *sql.Tx) error {
 		ok, _ := domain.CheckDeviceSecret(tx, id, a.identity.Secret)
 		if !ok {
 			t.Error("secret not stored")
 		}
 		return nil
 	})
-	entries, _ := ts.s.Entries(ctx, 0, 0)
+	entries, _ := ts.Store.Entries(ctx, 0, 0)
 	for _, en := range entries {
 		if strings.Contains(string(en.Payload), a.identity.Secret) {
 			t.Error("secret in the log")
@@ -99,7 +99,7 @@ func TestDeviceFromAnotherCompetitionJoinsAsNew(t *testing.T) {
 	if w3 := d.expect(MsgWelcome); w3.Device == nil || w3.Device.ID == old || w3.Seat != "" || w3.Actor.Kind != store.ActorDevice {
 		t.Errorf("forged identity of a seated device %+v", w3)
 	}
-	first.s.Read(ctx, func(tx *sql.Tx) error {
+	first.Store.Read(ctx, func(tx *sql.Tx) error {
 		if seat, _ := domain.SeatOfDevice(tx, old); seat == nil || seat.ID != first.seats["Judge 1"].ID {
 			t.Errorf("the seated device lost its seat: %+v", seat)
 		}
@@ -283,7 +283,7 @@ func TestHeartbeatClockAndNotices(t *testing.T) {
 	// The estimate places the server's stamp at the midpoint of the round
 	// trip, so it may run ahead of the server's clock by as much as the
 	// uncertainty it states (half the round trip), and no further.
-	serverNow := ts.s.Now()
+	serverNow := ts.Store.Now()
 	if d := serverNow.Mono - inst.Mono; d < -inst.Uncertainty || d > time.Second {
 		t.Errorf("estimate is %v off the server's clock", d)
 	}

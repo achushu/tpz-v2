@@ -5,18 +5,10 @@
 // application is running: the seat kind decides what the page renders.
 import { Sync } from '../sync/sync';
 import type { Answer, Connection, NoticeItem, Ping } from '../sync/sync';
+import { appVersion, storageKey, wsURL } from './net';
 import { Store } from './store';
 import { applyTheme } from './theme';
 import type { JoinInfo, MeView, RingView } from './types';
-
-export const appVersion = pageVersion();
-
-/** The version the server stamped into the page (19.2). */
-export function pageVersion(): string {
-  const m = document.querySelector('meta[name="tpz-version"]');
-  const v = m ? m.getAttribute('content') || '' : '';
-  return v && v !== '__TPZ_VERSION__' ? v : 'dev';
-}
 
 export interface DeviceState {
   connection: Connection;
@@ -47,16 +39,13 @@ function remember(seat: string | null): void {
   try { if (seat) localStorage.setItem('tpz-seat', seat); else localStorage.removeItem('tpz-seat'); } catch { /* none */ }
 }
 
-export const wsURL = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws';
-export const storageKey = 'tpz-' + location.host.replace(/[^a-z0-9]/gi, '_');
-
 let instance: Sync | null = null;
 
 /** Starts the controller once per page; returns the sync module. */
 export function start(label?: string): Sync {
   if (instance) return instance;
   const sync = new Sync({
-    url: wsURL, appVersion, role: 'device', label, views: ['me', 'join'], storageKey,
+    url: wsURL, appVersion, role: 'device', label, views: ['me', 'join'], storageKey: storageKey(),
     onView: (view, data) => {
       if (view === 'me') onMe(data as MeView);
       else if (view === 'ring') { applyTheme((data as RingView).theme); state.update((s) => ({ ...s, ring: data as RingView })); }

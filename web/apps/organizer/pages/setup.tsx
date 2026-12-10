@@ -5,7 +5,8 @@
 // any event was judged (13.10).
 import { useEffect, useState } from 'preact/hooks';
 import { t } from '../../../shared/i18n';
-import { useStore } from '../../../shared/store';
+import { useDraft, usePoll, useStore } from '../../../shared/store';
+import { bearer } from '../../../shared/net';
 import { themes } from '../../../shared/theme';
 import { Button, Confirm } from '../../../shared/ui';
 import { api, command, download, state, token } from '../org';
@@ -102,7 +103,7 @@ function BackupCard(props: { settings: Record<string, unknown>; setSetting: (key
   const [status, setStatus] = useState<BackupStatus | null>(null);
   const [message, setMessage] = useState('');
   const load = async () => { const r = await api<BackupStatus>('GET', '/api/backup'); if (r.ok) setStatus(r.data); };
-  useEffect(() => { void load(); const id = window.setInterval(() => void load(), 10000); return () => window.clearInterval(id); }, []);
+  usePoll(load, 10000);
   const now = async () => {
     setMessage('…');
     const r = await api<{ path: string; last_seq: number } & { error?: string }>('POST', '/api/backup');
@@ -174,7 +175,7 @@ function UpdateCard() {
     if (!file) return;
     setBusy(true); setPreview(null); setMessage(t('org.update.checking'));
     try {
-      const r = await fetch('/api/update/package', { method: 'POST', headers: { 'Content-Type': 'application/zip', Authorization: 'Bearer ' + token() }, body: file });
+      const r = await fetch('/api/update/package', { method: 'POST', headers: { 'Content-Type': 'application/zip', ...bearer(token()) }, body: file });
       const data = (await r.json()) as UpdatePreview & { error?: string };
       if (r.ok) { setPreview(data); setMessage(''); } else setMessage(data.error || t('org.update.failed'));
     } catch { setMessage(t('org.update.failed')); }
@@ -289,9 +290,7 @@ function AddressCard() {
 }
 
 function Setting(props: { label: string; value: string; kind?: 'text' | 'number' | 'toggle' | 'lang'; onSave: (v: string) => void; testid: string }) {
-  const [v, setV] = useState(props.value);
-  const [seen, setSeen] = useState(props.value);
-  if (seen !== props.value) { setSeen(props.value); setV(props.value); }
+  const [v, setV] = useDraft(props.value);
   return (
     <div class="row-fields setting">
       <label class="field"><span>{props.label}</span>

@@ -6,21 +6,19 @@
 // the feed and shows when it was last updated, marked stale past the
 // relay's threshold (25.11).
 import { render } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
 import { Sync } from '../../sync/sync';
 import type { Connection } from '../../sync/sync';
 import { language, loadLanguage, t } from '../../shared/i18n';
-import { pageVersion } from '../../shared/device';
-import { Store, useStore } from '../../shared/store';
+import { appVersion, bearer, sessionToken, storageKey, wsURL } from '../../shared/net';
+import { Store, useStore, useTick } from '../../shared/store';
 import { applyTheme } from '../../shared/theme';
-import { LanguageSwitch } from '../../shared/ui';
+import { ConnectionBadge, LanguageSwitch } from '../../shared/ui';
 import { ExportBar, ResultsBody } from '../../shared/results';
 import type { EventStandings, ResultsView, RoutineDetail } from '../../shared/results';
 
-const appVersion = pageVersion();
 const meta = document.querySelector('meta[name="tpz-mode"]');
 const relayMode = !!meta && meta.getAttribute('content') === 'relay';
-let token = (() => { try { return localStorage.getItem('tpz-session') || ''; } catch { return ''; } })();
+let token = sessionToken();
 
 const data = new Store<ResultsView | null>(null);
 // The results keep to the competition's theme (20.6), the relay's copy included (25.2).
@@ -30,7 +28,7 @@ interface RelayState { revision: number; fetched?: string; contact?: string; sta
 const relayState = new Store<RelayState | null>(null);
 
 async function loadDetail(entry: string): Promise<RoutineDetail | null> {
-  const r = await fetch('/api/results/routine/' + encodeURIComponent(entry), { headers: token ? { Authorization: 'Bearer ' + token } : {} });
+  const r = await fetch('/api/results/routine/' + encodeURIComponent(entry), { headers: bearer(token) });
   if (!r.ok) return null;
   return (await r.json()) as RoutineDetail;
 }
@@ -40,8 +38,8 @@ function Results() {
   const conn = useStore(connection);
   const rs = useStore(relayState);
   useStore(language);
-  const [, tick] = useState(0);
-  useEffect(() => { const id = window.setInterval(() => tick((n) => n + 1), 10000); return () => window.clearInterval(id); }, []);
+  // The relay's banner and the generated time are read afresh now and then.
+  useTick(10000);
   const events = ((d && d.events) || []).filter((e): e is EventStandings => !!e);
   return (
     <div class="results-app" data-testid="results" data-available={d ? String(d.available) : ''} data-mode={relayMode ? 'relay' : 'server'}>
@@ -51,7 +49,7 @@ function Results() {
         <span class="spacer" />
         {d && d.available ? <ExportBar token={token} events={events} allAround={!!d.all_around} detail={!!d.inputs} relay={relayMode} /> : null}
         <LanguageSwitch />
-        {!relayMode ? <span class={`conn conn-${conn}`} data-testid="connection" data-state={conn}>{t('connection.' + conn)}</span> : null}
+        {!relayMode ? <ConnectionBadge connection={conn} /> : null}
       </header>
       {relayMode && rs ? (
         <div class={`updated-banner ${rs.stale ? 'stale' : ''}`} data-testid="relay-updated" data-stale={String(rs.stale)}>
@@ -99,14 +97,13 @@ async function main(): Promise<void> {
   // is still signed in; otherwise the page is the public one (15.7).
   if (token) {
     try {
-      const r = await fetch('/api/session', { headers: { Authorization: 'Bearer ' + token } });
+      const r = await fetch('/api/session', { headers: bearer(token) });
       if (!r.ok) token = '';
     } catch { token = ''; }
   }
-  const wsURL = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws';
   const sync = new Sync({
     url: wsURL, appVersion, role: token ? 'organizer' : 'public', session: token, views: ['results'],
-    storageKey: 'tpz-results-' + location.host.replace(/[^a-z0-9]/gi, '_'),
+    storageKey: storageKey('results'),
     onView: (_name, v) => data.set(v as ResultsView),
     onConnection: (c) => connection.set(c),
   });

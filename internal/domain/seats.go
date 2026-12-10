@@ -47,7 +47,7 @@ func (s Seat) Label() string {
 
 const seatColumns = "id, ring_id, kind, number, judge_name, device"
 
-func scanSeat(r interface{ Scan(...any) error }) (Seat, error) {
+func scanSeat(r scanner) (Seat, error) {
 	var s Seat
 	err := r.Scan(&s.ID, &s.RingID, &s.Kind, &s.Number, &s.JudgeName, &s.Device)
 	return s, err
@@ -71,20 +71,7 @@ func SeatOfDevice(q DB, device string) (*Seat, error) {
 // ListSeats returns a ring's seats: head judge, timekeeper, then judges by
 // number.
 func ListSeats(q DB, ringID string) ([]Seat, error) {
-	rows, err := q.Query("SELECT "+seatColumns+" FROM seats WHERE ring_id=? ORDER BY CASE kind WHEN 'head' THEN 0 WHEN 'timekeeper' THEN 1 ELSE 2 END, number", ringID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Seat
-	for rows.Next() {
-		s, err := scanSeat(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, s)
-	}
-	return out, rows.Err()
+	return queryAll(q, scanSeat, "SELECT "+seatColumns+" FROM seats WHERE ring_id=? ORDER BY CASE kind WHEN 'head' THEN 0 WHEN 'timekeeper' THEN 1 ELSE 2 END, number", ringID)
 }
 
 // JudgeSeatCount returns how many judge seats a ring has.
@@ -536,9 +523,9 @@ func (c *SeatClaim) prepare(p *prep) error {
 	if err != nil {
 		return err
 	}
-	if required, _ := comp.Settings[SettingJoinCode].(string); required != "" && c.Code != required {
+	if required := JoinCodeOf(comp.Settings); required != "" && c.Code != required {
 		c.Code = ""
-		return reject("not-entitled", "code", "the join code is wrong or missing")
+		return reject(CodeNotEntitled, "code", "the join code is wrong or missing")
 	}
 	c.Code = "" // never logged
 	c.Replaced, c.Ground = "", ""
@@ -764,7 +751,7 @@ func Entitled(q DB, req Request, kind string) error {
 		}
 		return seatEntitled(q, req, kind)
 	}
-	return &Rejection{Code: "not-entitled", Message: fmt.Sprintf("a %s may not %s", actor, describeKind(kind))}
+	return &Rejection{Code: CodeNotEntitled, Message: fmt.Sprintf("a %s may not %s", actor, DescribeKind(kind))}
 }
 
 // userMayIssue lists ring-side commands the organizer may issue too: reopen
@@ -776,14 +763,14 @@ func userMayIssue(kind string) bool {
 // seatEntitled checks a seat actor against the seat kinds a command is for.
 func seatEntitled(q DB, req Request, kind string) error {
 	if req.Actor.Kind != store.ActorSeat {
-		return &Rejection{Code: "not-entitled", Message: fmt.Sprintf("a %s may not %s", req.Actor.Kind, describeKind(kind))}
+		return &Rejection{Code: CodeNotEntitled, Message: fmt.Sprintf("a %s may not %s", req.Actor.Kind, DescribeKind(kind))}
 	}
 	seat, err := GetSeat(q, req.Actor.ID)
 	if err != nil {
 		return err
 	}
 	if seat == nil {
-		return &Rejection{Code: "not-entitled", Message: "the sender holds no seat"}
+		return &Rejection{Code: CodeNotEntitled, Message: "the sender holds no seat"}
 	}
 	allowed := seatKindsFor(kind)
 	for _, k := range allowed {
@@ -791,7 +778,7 @@ func seatEntitled(q DB, req Request, kind string) error {
 			return nil
 		}
 	}
-	return &Rejection{Code: "not-entitled", Message: fmt.Sprintf("the %s seat may not %s", seat.Label(), describeKind(kind))}
+	return &Rejection{Code: CodeNotEntitled, Message: fmt.Sprintf("the %s seat may not %s", seat.Label(), DescribeKind(kind))}
 }
 
 // seatKindsFor says which seat kinds may issue a command (design §11).
@@ -808,7 +795,9 @@ func seatKindsFor(kind string) []string {
 	return nil
 }
 
-func describeKind(kind string) string {
+// DescribeKind puts a command kind into the words of a refusal: "ring.create"
+// is "create a ring". A kind without a verb is given as it is.
+func DescribeKind(kind string) string {
 	entity, verb, ok := strings.Cut(kind, ".")
 	if !ok {
 		return kind

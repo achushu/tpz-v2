@@ -3,7 +3,8 @@ package engine
 import (
 	"errors"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 
 	"github.com/shopspring/decimal"
 
@@ -414,11 +415,7 @@ func tieValue(tb ruleset.TieBreak, r *Result) *decimal.Decimal {
 
 func confirmedGrades(r *Result) []string {
 	var out []string
-	ids := make([]string, 0, len(r.Components))
-	for id := range r.Components {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
+	ids := slices.Sorted(maps.Keys(r.Components))
 	for _, id := range ids {
 		if c := r.Components[id]; c.Elements != nil {
 			out = append(out, c.Elements.ConfirmedGrades()...)

@@ -57,10 +57,10 @@ type Answer struct {
 // Rejection codes the handler itself produces; executors add their own (the
 // domain's codes, and CodeStale for expected-state mismatches).
 const (
-	CodeMalformed   = "malformed"    // the envelope's shape
-	CodeUnknownKind = "unknown-kind" // no executor handles the kind
-	CodeNotEntitled = "not-entitled" // the sender may not issue this command
-	CodeInternal    = "internal"     // the server failed; nothing was done
+	CodeMalformed   = "malformed"            // the envelope's shape
+	CodeUnknownKind = "unknown-kind"         // no executor handles the kind
+	CodeNotEntitled = domain.CodeNotEntitled // the sender may not issue this command
+	CodeInternal    = "internal"             // the server failed; nothing was done
 )
 
 // Limits on envelope fields (21.1).
@@ -306,15 +306,7 @@ func (p Policy) Allow(_ domain.DB, env Envelope) error {
 				return nil
 			}
 		}
-		return &domain.Rejection{Code: CodeNotEntitled, Message: fmt.Sprintf("a %s may not %s", env.Actor.Kind, describe(env.Kind))}
+		return &domain.Rejection{Code: CodeNotEntitled, Message: fmt.Sprintf("a %s may not %s", env.Actor.Kind, domain.DescribeKind(env.Kind))}
 	}
-	return &domain.Rejection{Code: CodeNotEntitled, Message: fmt.Sprintf("nobody may %s here", describe(env.Kind))}
-}
-
-func describe(kind string) string {
-	entity, verb, ok := strings.Cut(kind, ".")
-	if !ok {
-		return kind
-	}
-	return verb + " a " + strings.ReplaceAll(entity, "-", " ")
+	return &domain.Rejection{Code: CodeNotEntitled, Message: fmt.Sprintf("nobody may %s here", domain.DescribeKind(env.Kind))}
 }

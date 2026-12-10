@@ -2,6 +2,8 @@ package convert
 
 import (
 	"bytes"
+	"flag"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -154,5 +156,64 @@ func TestUWG(t *testing.T) {
 		if got := StyleOf(name); got != want {
 			t.Errorf("StyleOf(%q) = %q, want %q", name, got, want)
 		}
+	}
+}
+
+// The command the converters share (Run): the files named become one
+// competition file, on standard output or in the -out file, and the exit
+// status says which way it went, so that a host's script can act on it.
+func TestRun(t *testing.T) {
+	uwg := Program{
+		Name: "tpz-convert-uwg", Source: "UWG ring text", Usage: "ring1.txt ...",
+		File: func(b *Builder, _ int, path string, r io.Reader) error {
+			return UWG(b, RingKeyFromFile(path), r, path)
+		},
+	}
+	run := func(p Program, args ...string) (status int, stdout, stderr string) {
+		var o, e bytes.Buffer
+		status = Run(p, args, &o, &e)
+		return status, o.String(), e.String()
+	}
+	sheet := filepath.Join("testdata", "test-ring.txt")
+
+	// No file named: the usage line, and nothing written.
+	if st, out, errs := run(uwg); st != 2 || out != "" || !strings.Contains(errs, "usage: tpz-convert-uwg [-name N] [-out F] ring1.txt ...") {
+		t.Errorf("no files: status %d, stdout %q, stderr %q", st, out, errs)
+	}
+	// A flag the program does not have.
+	if st, out, _ := run(uwg, "-rings", "Blue", sheet); st != 2 || out != "" {
+		t.Errorf("unknown flag: status %d, stdout %q", st, out)
+	}
+	// A file that is not there.
+	if st, out, errs := run(uwg, filepath.Join("testdata", "no-such-ring.txt")); st != 1 || out != "" || errs == "" {
+		t.Errorf("missing file: status %d, stdout %q, stderr %q", st, out, errs)
+	}
+
+	// To standard output, with the competition named.
+	st, printed, _ := run(uwg, "-name", "Spring Open", sheet)
+	if st != 0 || !strings.Contains(printed, "Spring Open") || !strings.Contains(printed, "converted from UWG ring text by tpz-convert-uwg") {
+		t.Fatalf("to standard output: status %d:\n%s", st, printed)
+	}
+	// To a file: the same file, and nothing on standard output.
+	path := filepath.Join(t.TempDir(), "roster.yaml")
+	if st, out, _ := run(uwg, "-name", "Spring Open", "-out", path, sheet); st != 0 || out != "" {
+		t.Errorf("to a file: status %d, stdout %q", st, out)
+	}
+	if written, err := os.ReadFile(path); err != nil || string(written) != printed {
+		t.Errorf("the -out file differs from standard output (%v)", err)
+	}
+
+	// A program's own flag, and the place of each file on the command line.
+	var rings string
+	pwc := Program{
+		Name: "tpz-convert-pwc", Source: "PWC registration CSV", Usage: "[-rings A,B] ring1.csv ...",
+		Flags: func(fs *flag.FlagSet) { fs.StringVar(&rings, "rings", "", "") },
+		File: func(b *Builder, i int, path string, r io.Reader) error {
+			return PWC(b, RingKeyFromFile(path), strings.Split(rings, ",")[i], r, path)
+		},
+	}
+	st, printed, _ = run(pwc, "-rings", "Blue Ring,Green Ring", filepath.Join("testdata", "registration-blue.csv"), filepath.Join("testdata", "registration-ring1.csv"))
+	if st != 0 || !strings.Contains(printed, "Blue Ring") || !strings.Contains(printed, "Green Ring") {
+		t.Errorf("two rings by name: status %d", st)
 	}
 }

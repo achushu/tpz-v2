@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -171,22 +172,15 @@ type rankLine struct {
 // ListTieResolutions lists a scope's resolutions, oldest first, removed
 // ones left out.
 func ListTieResolutions(q DB, scope string) ([]TieResolution, error) {
-	rows, err := q.Query("SELECT id, scope, entries, reason, by_kind, by_id FROM tie_resolutions WHERE scope=? AND removed=0 ORDER BY rowid", scope)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []TieResolution
-	for rows.Next() {
+	return queryAll(q, func(row scanner) (TieResolution, error) {
 		var r TieResolution
 		var entries string
-		if err := rows.Scan(&r.ID, &r.Scope, &entries, &r.Reason, &r.By.Kind, &r.By.ID); err != nil {
-			return nil, err
+		if err := row.Scan(&r.ID, &r.Scope, &entries, &r.Reason, &r.By.Kind, &r.By.ID); err != nil {
+			return r, err
 		}
 		json.Unmarshal([]byte(entries), &r.Entries)
-		out = append(out, r)
-	}
-	return out, rows.Err()
+		return r, nil
+	}, "SELECT id, scope, entries, reason, by_kind, by_id FROM tie_resolutions WHERE scope=? AND removed=0 ORDER BY rowid", scope)
 }
 
 func members(ids []string) string {
@@ -247,7 +241,7 @@ func resolveTies(n int, equal func(i, j int) bool, resolutions []TieResolution, 
 // EventStandings ranks an event (15.1–15.3). current lists the entries on
 // the floor in the event's ring, for the event's status (25.2).
 func (m *Model) EventStandings(q DB, ev *Event, current []string) (*EventStandings, error) {
-	es := &EventStandings{Event: ViewEvent{ID: ev.ID, Name: ev.Name, Ruleset: ev.Ruleset, Style: ev.Style}, Key: ev.Key, Ring: ev.RingID, Labels: ev.Labels}
+	es := &EventStandings{Event: *viewEvent(ev), Key: ev.Key, Ring: ev.RingID, Labels: ev.Labels}
 	if r, _ := GetRing(q, ev.RingID); r != nil {
 		es.RingName = r.Name
 	}
@@ -267,13 +261,13 @@ func (m *Model) EventStandings(q DB, ev *Event, current []string) (*EventStandin
 		if e.Status != StatusActive {
 			continue
 		}
-		if contains(current, e.ID) {
+		if slices.Contains(current, e.ID) {
 			onFloor = true
 		}
 		comp, _ := GetCompetitor(q, e.CompetitorID)
 		vc := ViewCompetitor{ID: e.CompetitorID}
 		if comp != nil {
-			vc = ViewCompetitor{ID: comp.ID, Name: comp.Name, Bib: comp.Bib, Team: comp.Team}
+			vc = viewCompetitor(comp)
 		}
 		rec, err := LatestResult(q, e.ID)
 		if err != nil {

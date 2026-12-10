@@ -141,14 +141,14 @@ func TestUpdateFromTheOrganizerApplication(t *testing.T) {
 	// confirmation is not enough.
 	next := domain.RingNext{}
 	next.Ring = ts.ring
-	ts.do(ts.headActor(), &next)
+	ts.Do(ts.headActor(), &next)
 	code, body = sendPackage(t, ts.http.URL, token, pack(nil))
 	pv = updatePreview{}
 	json.Unmarshal(body, &pv)
 	if code != 200 || len(pv.Judging) != 0 || pv.Converts {
 		t.Errorf("an entry only called to the floor: %d %+v", code, pv)
 	}
-	ts.do(organizer, &domain.ScoreSubmit{Entry: ts.entries[0], Panel: "score", Position: "1", Value: "8.50"})
+	ts.Do(organizer, &domain.ScoreSubmit{Entry: ts.entries[0], Panel: "score", Position: "1", Value: "8.50"})
 	var refusal struct {
 		Code    string   `json:"code"`
 		Judging []string `json:"judging"`

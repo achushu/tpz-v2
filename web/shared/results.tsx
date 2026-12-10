@@ -6,6 +6,7 @@
 import { useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { t } from './i18n';
+import { download } from './net';
 import { Button } from './ui';
 import type { Actor, Adjustment, Competitor, DisplayDeduction, Event, ResultRecord } from './types';
 
@@ -48,17 +49,6 @@ export interface ResultsView {
 
 export interface InputLine { panel: string; position: string; kind: string; value: string; judge_name?: string; on_behalf?: string }
 export interface RoutineDetail { entry: string; inputs: InputLine[] | null; adjustments: Adjustment[] | null; duration_ms?: number; results: ResultRecord[] | null }
-
-/** A file download of an endpoint, with the session token when there is one (15.5). */
-export async function downloadCSV(path: string, filename: string, token: string): Promise<void> {
-  const r = await fetch(path, { headers: token ? { Authorization: 'Bearer ' + token } : {} });
-  if (!r.ok) return;
-  const blob = await r.blob();
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url; a.download = filename; a.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 
 export function competitorLine(c: Competitor): string {
   return [c.bib ? '#' + c.bib : '', c.team || ''].filter(Boolean).join(' · ');
@@ -264,8 +254,8 @@ export function ExportBar(props: { token: string; events: EventStandings[]; allA
         <option value="">{t('results.export.all')}</option>
         {props.events.map((es) => <option key={es.event.id} value={es.event.id}>{es.event.name}</option>)}
       </select>
-      <Button onClick={() => void downloadCSV(path, event ? 'results-' + event + '.csv' : 'results.csv', props.token)} testid="export-csv">{t('results.export.csv')}</Button>
-      {props.allAround ? <Button onClick={() => void downloadCSV('/api/all-around.csv', 'all-around.csv', props.token)} testid="export-aa">{t('results.export.all_around')}</Button> : null}
+      <Button onClick={() => void download(path, event ? 'results-' + event + '.csv' : 'results.csv', props.token)} testid="export-csv">{t('results.export.csv')}</Button>
+      {props.allAround ? <Button onClick={() => void download('/api/all-around.csv', 'all-around.csv', props.token)} testid="export-aa">{t('results.export.all_around')}</Button> : null}
       <Button onClick={() => window.print()} testid="print">{t('results.print')}</Button>
     </div>
   );

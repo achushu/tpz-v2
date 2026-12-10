@@ -8,53 +8,19 @@
 package main
 
 import (
-	"flag"
-	"fmt"
+	"io"
 	"os"
 
 	"tpz/cmd/convert"
-	"tpz/internal/compfile"
 )
 
 func main() {
-	name := flag.String("name", "", "competition name to put in the file")
-	out := flag.String("out", "", "output file (default standard output)")
-	flag.Parse()
-	if flag.NArg() == 0 {
-		fmt.Fprintln(os.Stderr, "usage: tpz-convert-uwg [-name N] [-out F] ring1.txt ...")
-		os.Exit(2)
-	}
-	b := convert.NewBuilder("converted from UWG ring text by tpz-convert-uwg")
-	if *name != "" {
-		b.File.Competition = &compfile.Competition{Name: *name}
-	}
-	for _, path := range flag.Args() {
-		f, err := os.Open(path)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		err = convert.UWG(b, convert.RingKeyFromFile(path), f, path)
-		f.Close()
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-	}
-	for _, p := range b.Problems {
-		fmt.Fprintln(os.Stderr, "note:", p)
-	}
-	w := os.Stdout
-	if *out != "" {
-		var err error
-		if w, err = os.Create(*out); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		defer w.Close()
-	}
-	if err := b.Write(w); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
+	os.Exit(convert.Run(convert.Program{
+		Name:   "tpz-convert-uwg",
+		Source: "UWG ring text",
+		Usage:  "ring1.txt ...",
+		File: func(b *convert.Builder, _ int, path string, r io.Reader) error {
+			return convert.UWG(b, convert.RingKeyFromFile(path), r, path)
+		},
+	}, os.Args[1:], os.Stdout, os.Stderr))
 }

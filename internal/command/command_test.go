@@ -10,34 +10,28 @@ import (
 	"testing"
 
 	"tpz/internal/domain"
+	"tpz/internal/domain/domaintest"
 	"tpz/internal/store"
 )
 
 var ctx = context.Background()
 
 type fixture struct {
+	*domaintest.World
 	t    *testing.T
-	s    *store.Store
-	m    *domain.Model
 	h    *Handler
 	logs []string
 }
 
 func newFixture(t *testing.T, extra ...Executor) *fixture {
 	t.Helper()
-	m := domain.New(nil, &domain.Counter{})
-	s, err := store.Open(t.TempDir(), m, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { s.Close() })
-	f := &fixture{t: t, s: s, m: m}
-	f.h = New(s, OrganizerPolicy(), append([]Executor{Management{Model: m}}, extra...)...)
+	f := &fixture{World: domaintest.New(t, nil), t: t}
+	f.h = New(f.Store, OrganizerPolicy(), append([]Executor{Management{Model: f.Model}}, extra...)...)
 	f.h.Logf = func(format string, args ...any) { f.logs = append(f.logs, fmt.Sprintf(format, args...)) }
 	return f
 }
 
-var organizer = store.Actor{Kind: store.ActorUser, ID: "organizer"}
+var organizer = domaintest.Organizer
 var judge = store.Actor{Kind: store.ActorSeat, ID: "ring1/judge3"}
 
 func env(id, kind string, actor store.Actor, payload string) Envelope {
@@ -65,7 +59,7 @@ func TestAcceptedAndRejectedWithReasons(t *testing.T) {
 	if r.Accepted || r.Code != domain.CodeDuplicate || r.Field != "key" || !strings.Contains(r.Message, "already used") {
 		t.Errorf("duplicate key answer %+v", r)
 	}
-	if seq, _ := f.s.LastSeq(ctx); seq != 2 {
+	if seq, _ := f.Store.LastSeq(ctx); seq != 2 {
 		t.Errorf("rejected command was logged: seq %d", seq)
 	}
 }
@@ -100,7 +94,7 @@ func TestRepeatedIdentifierReturnsTheOriginalAnswer(t *testing.T) {
 	// A fresh identifier is evaluated afresh.
 	f.accept("c5", "event.create", `{"name": "E", "ring_key": "ring-1", "ruleset": {"id": "uswu-ten-point", "version": 1}}`)
 	// Answers survive a new handler over the same store for accepted commands.
-	h2 := New(f.s, OrganizerPolicy(), Management{Model: f.m})
+	h2 := New(f.Store, OrganizerPolicy(), Management{Model: f.Model})
 	if ans := h2.Handle(ctx, env("c2", "competitor.create", organizer, `{"name": "X"}`)); !sameAnswer(ans, first) {
 		t.Errorf("new handler answered the old command %+v", ans)
 	}
@@ -108,7 +102,7 @@ func TestRepeatedIdentifierReturnsTheOriginalAnswer(t *testing.T) {
 
 func (f *fixture) read(fn func(tx *sql.Tx) error) {
 	f.t.Helper()
-	if err := f.s.Read(ctx, fn); err != nil {
+	if err := f.Store.Read(ctx, fn); err != nil {
 		f.t.Fatal(err)
 	}
 }
@@ -142,7 +136,7 @@ func TestMalformedAndUnknownAndUnentitled(t *testing.T) {
 	if ans := f.h.Handle(ctx, env("k8", "ring.create", judge, `{"name": "R"}`)); !strings.Contains(ans.Message, "a seat may not create a ring") {
 		t.Errorf("entitlement message %q", ans.Message)
 	}
-	if seq, _ := f.s.LastSeq(ctx); seq != 1 {
+	if seq, _ := f.Store.LastSeq(ctx); seq != 1 {
 		t.Errorf("a refused command was logged: seq %d", seq)
 	}
 }
@@ -181,8 +175,8 @@ func (a allowAll) Allow(q domain.DB, env Envelope) error {
 func TestInternalFaultsAreHiddenAndNotRemembered(t *testing.T) {
 	f := newFixture(t)
 	f.accept("c1", "competition.create", `{"name": "Lakeside Open 2026"}`)
-	flaky := &failing{m: f.m}
-	f.h = New(f.s, allowAll{OrganizerPolicy()}, Management{Model: f.m}, flaky)
+	flaky := &failing{m: f.Model}
+	f.h = New(f.Store, allowAll{OrganizerPolicy()}, Management{Model: f.Model}, flaky)
 	f.h.Logf = func(format string, args ...any) { f.logs = append(f.logs, fmt.Sprintf(format, args...)) }
 	ans := f.h.Handle(ctx, env("x1", "test.flaky", judge, `{}`))
 	if ans.Accepted || ans.Code != CodeInternal || strings.Contains(ans.Message, "disk") || strings.Contains(ans.Message, "/very") {
@@ -191,7 +185,7 @@ func TestInternalFaultsAreHiddenAndNotRemembered(t *testing.T) {
 	if len(f.logs) != 1 || !strings.Contains(f.logs[0], "disk on fire") {
 		t.Errorf("fault not logged: %v", f.logs)
 	}
-	if seq, _ := f.s.LastSeq(ctx); seq != 1 {
+	if seq, _ := f.Store.LastSeq(ctx); seq != 1 {
 		t.Errorf("a failed command was logged: seq %d", seq)
 	}
 	// The retry is tried again, not answered from memory.
@@ -227,7 +221,7 @@ func (x expecting) Execute(tx *store.Tx, env Envelope) (store.Entry, error) {
 
 func TestExpectedStateChecks(t *testing.T) {
 	f := newFixture(t)
-	f.h = New(f.s, allowAll{OrganizerPolicy()}, Management{Model: f.m}, expecting{m: f.m})
+	f.h = New(f.Store, allowAll{OrganizerPolicy()}, Management{Model: f.Model}, expecting{m: f.Model})
 	f.accept("c1", "competition.create", `{"name": "Lakeside Open 2026"}`)
 	f.accept("c2", "ring.create", `{"key": "ring-1", "name": "Ring 1"}`)
 	f.accept("c3", "event.create", `{"key": "e", "name": "E", "ring_key": "ring-1", "ruleset": {"id": "uswu-ten-point", "version": 1}}`)

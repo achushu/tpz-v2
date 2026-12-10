@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"tpz/internal/domain"
+	"tpz/internal/domain/domaintest"
 	"tpz/internal/engine"
 	"tpz/internal/health"
 	"tpz/internal/store"
@@ -56,10 +57,10 @@ func newVenue(t *testing.T, rings, judges int) *venue {
 	ts := newTestServer(t)
 	v := &venue{t: t, ts: ts}
 	// The testServer's ring gets the asked seat count and keeps its event.
-	ts.do(organizer, &domain.RingSeats{Ring: ts.ring, Judges: judges, Timekeeper: true})
+	ts.Do(organizer, &domain.RingSeats{Ring: ts.ring, Judges: judges, Timekeeper: true})
 	r1 := &vring{id: ts.ring, key: "ring-1", entries: map[string][]string{}, names: map[string]string{}}
 	var ev []domain.Event
-	ts.s.Read(ctx, func(tx *sql.Tx) error { ev, _ = domain.ListEvents(tx, ts.ring); return nil })
+	ts.Store.Read(ctx, func(tx *sql.Tx) error { ev, _ = domain.ListEvents(tx, ts.ring); return nil })
 	for _, e := range ev {
 		if e.RingID == ts.ring {
 			r1.events = append(r1.events, e.ID)
@@ -73,8 +74,8 @@ func newVenue(t *testing.T, rings, judges int) *venue {
 	v.comps = 3
 	for n := 2; n <= rings; n++ {
 		rc := &domain.RingCreate{Key: fmt.Sprint("ring-", n), Name: fmt.Sprint("Ring ", n)}
-		ts.do(organizer, rc)
-		ts.do(organizer, &domain.RingSeats{Ring: rc.ID, Judges: judges, Timekeeper: true})
+		ts.Do(organizer, rc)
+		ts.Do(organizer, &domain.RingSeats{Ring: rc.ID, Judges: judges, Timekeeper: true})
 		v.rings = append(v.rings, &vring{id: rc.ID, key: rc.Key, entries: map[string][]string{}, names: map[string]string{}})
 	}
 	for _, r := range v.rings {
@@ -85,7 +86,7 @@ func newVenue(t *testing.T, rings, judges int) *venue {
 
 func (v *venue) loadSeats(r *vring) {
 	r.seats = map[string]domain.Seat{}
-	v.ts.s.Read(ctx, func(tx *sql.Tx) error {
+	v.ts.Store.Read(ctx, func(tx *sql.Tx) error {
 		list, _ := domain.ListSeats(tx, r.id)
 		for _, st := range list {
 			r.seats[st.Label()] = st
@@ -101,7 +102,7 @@ func (v *venue) event(r *vring, key, name string, ref domain.RulesetRef, style s
 	if pairing {
 		ev.PairingAllowed = ptr(true)
 	}
-	v.ts.do(organizer, ev)
+	v.ts.Do(organizer, ev)
 	r.events = append(r.events, ev.ID)
 	for i := 0; i < entries; i++ {
 		v.entry(r, ev.ID, key, declared)
@@ -115,9 +116,9 @@ func (v *venue) entry(r *vring, eventID, eventKey string, declared []string) str
 	v.comps++
 	name := fmt.Sprintf("Athlete %d", v.comps)
 	c := &domain.CompetitorCreate{Key: fmt.Sprint("a", v.comps), Name: name, Bib: fmt.Sprint(100 + v.comps)}
-	v.ts.do(organizer, c)
+	v.ts.Do(organizer, c)
 	en := &domain.EntryCreate{Key: fmt.Sprintf("%s/%s", eventKey, c.Key), Event: eventID, Competitor: c.ID, Declared: declared}
-	v.ts.do(organizer, en)
+	v.ts.Do(organizer, en)
 	r.entries[eventID] = append(r.entries[eventID], en.ID)
 	r.names[en.ID] = name
 	return en.ID
@@ -195,7 +196,7 @@ func (v *venue) reconnectRing(r *vring) {
 // current reads the ring's current entry from the head judge's view.
 func (v *venue) current(r *vring) string {
 	var cur domain.Cursor
-	v.ts.s.Read(ctx, func(tx *sql.Tx) error {
+	v.ts.Store.Read(ctx, func(tx *sql.Tx) error {
 		if c, _ := domain.GetCursor(tx, r.id); c != nil {
 			cur = *c
 		}
@@ -354,7 +355,7 @@ func (v *venue) runIWUF(r *vring, entry string, n int) string {
 // result reads an entry's latest result.
 func (v *venue) result(entry string) *domain.ResultRecord {
 	var rec *domain.ResultRecord
-	v.ts.s.Read(ctx, func(tx *sql.Tx) error { rec, _ = domain.LatestResult(tx, entry); return nil })
+	v.ts.Store.Read(ctx, func(tx *sql.Tx) error { rec, _ = domain.LatestResult(tx, entry); return nil })
 	return rec
 }
 
@@ -366,15 +367,12 @@ func (v *venue) crash() {
 	v.t.Helper()
 	t := v.t
 	ts := v.ts
-	dir := ts.s.Location()
+	dir := ts.Store.Location()
 	ts.http.Close()
 	ts.mon.Close()
-	ts.s.Close()
-	m := domain.New(nil, nil)
-	s, err := store.Open(dir, m, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ts.Store.Close()
+	w := domaintest.Open(t, dir, nil)
+	s, m := w.Store, w.Model
 	mon, err := health.Open(dir, func(device string) (bool, string, string) {
 		var seat *domain.Seat
 		s.Read(ctx, func(tx *sql.Tx) error { seat, _ = domain.SeatOfDevice(tx, device); return nil })
@@ -392,8 +390,8 @@ func (v *venue) crash() {
 	g.Version = ts.g.Version
 	srv := httptest.NewServer(g.Handler())
 	g.Address = srv.URL
-	t.Cleanup(func() { srv.Close(); mon.Close(); s.Close() })
-	ts.s, ts.m, ts.g, ts.mon, ts.http = s, m, g, mon, srv
+	t.Cleanup(func() { srv.Close(); mon.Close() }) // before the world closes its store
+	ts.World, ts.g, ts.mon, ts.http = w, g, mon, srv
 	for _, r := range v.rings {
 		if r.hj != nil {
 			v.reconnectRing(r)
@@ -405,7 +403,7 @@ func (v *venue) crash() {
 func (v *venue) storeBytes() int64 {
 	var n int64
 	for _, suffix := range []string{"", "-wal"} {
-		if fi, err := os.Stat(filepath.Join(v.ts.s.Location(), store.DatabaseFile+suffix)); err == nil {
+		if fi, err := os.Stat(filepath.Join(v.ts.Store.Location(), store.DatabaseFile+suffix)); err == nil {
 			n += fi.Size()
 		}
 	}
@@ -415,7 +413,7 @@ func (v *venue) storeBytes() int64 {
 // healthRows counts the stored health samples.
 func (v *venue) healthRows() int {
 	var n int
-	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(filepath.Join(v.ts.s.Location(), "devices", "health.sqlite")))
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(filepath.Join(v.ts.Store.Location(), "devices", "health.sqlite")))
 	if err != nil {
 		return -1
 	}

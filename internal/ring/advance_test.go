@@ -3,90 +3,42 @@ package ring
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"sync"
 	"testing"
 	"time"
 
 	"tpz/internal/domain"
+	"tpz/internal/domain/domaintest"
 	"tpz/internal/store"
 )
 
 var ctx = context.Background()
 
-// world is a competition with one ring of five seats and a USWU event of
-// three entries, with scores given so that each routine can be published.
+// world is the Lakeside competition (domaintest): one ring of five judges
+// and a USWU event of three entries, with scores given so that each routine
+// can be published.
 type world struct {
+	*domaintest.World
 	t       *testing.T
-	s       *store.Store
-	m       *domain.Model
 	ring    string
 	entries []string
 	head    store.Actor
 	judges  []store.Actor
-	n       int
-	dir     string
 }
 
-func (w *world) req(actor store.Actor) domain.Request {
-	w.n++
-	return domain.Request{ID: fmt.Sprintf("w%d", w.n), Actor: actor}
-}
-
-func (w *world) do(actor store.Actor, c domain.Command) {
-	w.t.Helper()
-	if _, err := w.m.Do(ctx, w.s, w.req(actor), c); err != nil {
-		w.t.Fatalf("%s: %v", c.Kind(), err)
-	}
-}
-
-var organizer = store.Actor{Kind: store.ActorUser, ID: "organizer"}
+var organizer = domaintest.Organizer
 
 func newWorld(t *testing.T, settings domain.Settings) *world {
 	t.Helper()
-	w := &world{t: t, dir: t.TempDir()}
-	w.m = domain.New(nil, &domain.Counter{})
-	s, err := store.Open(w.dir, w.m, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	w.s = s
-	t.Cleanup(func() { w.s.Close() })
-	w.do(organizer, &domain.CompetitionCreate{Name: "Lakeside Open", Settings: settings})
-	ring := &domain.RingCreate{Key: "ring-1", Name: "Ring 1"}
-	w.do(organizer, ring)
-	w.ring = ring.ID
-	w.do(organizer, &domain.RingSeats{Ring: w.ring, Judges: 5, Timekeeper: true})
-	ev := &domain.EventCreate{Key: "us", Name: "USWU", RingKey: "ring-1", Ruleset: domain.RulesetRef{ID: "uswu-ten-point", Version: 1}}
-	w.do(organizer, ev)
-	for i := 0; i < 3; i++ {
-		c := &domain.CompetitorCreate{Key: fmt.Sprint("c", i), Name: fmt.Sprint("Competitor ", i)}
-		w.do(organizer, c)
-		en := &domain.EntryCreate{Key: fmt.Sprint("us/c", i), Event: ev.ID, Competitor: c.ID}
-		w.do(organizer, en)
-		w.entries = append(w.entries, en.ID)
-	}
-	if err := s.Read(ctx, func(tx *sql.Tx) error {
-		seats, err := domain.ListSeats(tx, w.ring)
-		for _, st := range seats {
-			a := store.Actor{Kind: store.ActorSeat, ID: st.ID}
-			switch st.Kind {
-			case domain.SeatHead:
-				w.head = a
-			case domain.SeatJudge:
-				w.judges = append(w.judges, a)
-			}
-		}
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	w := &world{World: domaintest.New(t, nil), t: t}
+	l := w.Lakeside(settings)
+	w.ring, w.entries, w.head, w.judges = l.Ring.ID, l.Entries, l.Ring.Head, l.Ring.Judges
 	return w
 }
 
 func (w *world) cursor() string {
 	var id string
-	w.s.Read(ctx, func(tx *sql.Tx) error {
+	w.Store.Read(ctx, func(tx *sql.Tx) error {
 		c, err := domain.GetCursor(tx, w.ring)
 		id = c.EntryID
 		return err
@@ -98,9 +50,9 @@ func (w *world) publishCurrent() {
 	w.t.Helper()
 	entry := w.cursor()
 	for i := 0; i < 4; i++ {
-		w.do(w.judges[i], &domain.ScoreSubmit{Entry: entry, Value: "8.0"})
+		w.Do(w.judges[i], &domain.ScoreSubmit{Entry: entry, Value: "8.0"})
 	}
-	w.do(w.head, &domain.Publish{Entry: entry, Result: "8.00", Confirm: domain.Confirmed, At: domain.Instant{Run: "r", Wall: time.Now()}})
+	w.Do(w.head, &domain.Publish{Entry: entry, Result: "8.00", Confirm: domain.Confirmed, At: domain.Instant{Run: "r", Wall: time.Now()}})
 }
 
 // fakeTimers captures scheduled functions so that tests fire them by hand.
@@ -129,9 +81,9 @@ func (f *fakeTimers) fireLast() {
 func TestAutoAdvanceMovesOnAfterPublish(t *testing.T) {
 	w := newWorld(t, domain.Settings{SettingAutoAdvance: true, SettingAutoAdvanceSeconds: 3.0})
 	ft := &fakeTimers{}
-	a := New(w.s, w.m, nil)
+	a := New(w.Store, w.Model, nil)
 	a.afterFunc = ft.afterFunc
-	w.do(w.head, func() domain.Command { c := &domain.RingNext{}; c.Ring = w.ring; return c }())
+	w.Do(w.head, func() domain.Command { c := &domain.RingNext{}; c.Ring = w.ring; return c }())
 	if w.cursor() != w.entries[0] {
 		t.Fatalf("cursor %s", w.cursor())
 	}
@@ -144,7 +96,7 @@ func TestAutoAdvanceMovesOnAfterPublish(t *testing.T) {
 		t.Errorf("after firing: cursor %s pending %v", w.cursor(), a.Pending(w.ring))
 	}
 	// The move is the server's and marked auto.
-	entries, _ := w.s.Entries(ctx, 0, 0)
+	entries, _ := w.Store.Entries(ctx, 0, 0)
 	last := entries[len(entries)-1]
 	if last.Kind != "ring.next" || last.Actor.Kind != store.ActorSystem {
 		t.Errorf("auto move %+v", last)
@@ -156,7 +108,7 @@ func TestAutoAdvanceMovesOnAfterPublish(t *testing.T) {
 	}
 	c := &domain.RingNext{}
 	c.Ring, c.Expect = w.ring, w.entries[1]
-	w.do(w.head, c)
+	w.Do(w.head, c)
 	if a.Pending(w.ring) {
 		t.Error("head judge navigation did not cancel the advance")
 	}
@@ -166,9 +118,9 @@ func TestAutoAdvanceMovesOnAfterPublish(t *testing.T) {
 	}
 	// With the last entry published there is nowhere to go; nothing is logged.
 	w.publishCurrent()
-	before, _ := w.s.LastSeq(ctx)
+	before, _ := w.Store.LastSeq(ctx)
 	ft.fireLast()
-	after, _ := w.s.LastSeq(ctx)
+	after, _ := w.Store.LastSeq(ctx)
 	if before != after {
 		t.Errorf("advance at the end logged something")
 	}
@@ -193,11 +145,11 @@ func TestAutoAdvanceOnByDefault(t *testing.T) {
 	}
 	w := newWorld(t, nil)
 	ft := &fakeTimers{}
-	a := New(w.s, w.m, nil)
+	a := New(w.Store, w.Model, nil)
 	a.afterFunc = ft.afterFunc
 	c := &domain.RingNext{}
 	c.Ring = w.ring
-	w.do(w.head, c)
+	w.Do(w.head, c)
 	w.publishCurrent()
 	if !a.Pending(w.ring) || len(ft.delays) != 1 || ft.delays[0] != DefaultAdvanceDelay {
 		t.Fatalf("not scheduled with untouched settings: pending=%v delays=%v", a.Pending(w.ring), ft.delays)
@@ -211,27 +163,27 @@ func TestAutoAdvanceOnByDefault(t *testing.T) {
 func TestAutoAdvanceOffWhenTurnedOffAndSurvivesRestart(t *testing.T) {
 	w := newWorld(t, domain.Settings{SettingAutoAdvance: false})
 	ft := &fakeTimers{}
-	a := New(w.s, w.m, nil)
+	a := New(w.Store, w.Model, nil)
 	a.afterFunc = ft.afterFunc
 	c := &domain.RingNext{}
 	c.Ring = w.ring
-	w.do(w.head, c)
+	w.Do(w.head, c)
 	w.publishCurrent()
 	if a.Pending(w.ring) || len(ft.fns) != 0 {
 		t.Fatal("auto-advance scheduled while off")
 	}
 	// Turn it on, then "restart": a new advancer over the reopened store
 	// finds the published current routine and arms the advance (17.2).
-	w.do(organizer, &domain.CompetitionUpdate{Settings: domain.Settings{SettingAutoAdvance: true}})
-	w.s.Close()
-	s2, err := store.Open(w.dir, w.m, nil)
+	w.Do(organizer, &domain.CompetitionUpdate{Settings: domain.Settings{SettingAutoAdvance: true}})
+	w.Store.Close()
+	s2, err := store.Open(w.Dir, w.Model, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s2.Close()
-	w.s = s2
+	w.Store = s2
 	ft2 := &fakeTimers{}
-	a2 := New(s2, w.m, nil)
+	a2 := New(s2, w.Model, nil)
 	a2.afterFunc = ft2.afterFunc
 	if err := a2.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -249,13 +201,13 @@ func TestAutoAdvanceOffWhenTurnedOffAndSurvivesRestart(t *testing.T) {
 func (w *world) device(label string) store.Actor {
 	w.t.Helper()
 	reg := &domain.DeviceRegister{Label: label}
-	w.do(store.Actor{Kind: store.ActorDevice}, reg)
+	w.Do(store.Actor{Kind: store.ActorDevice}, reg)
 	return store.Actor{Kind: store.ActorDevice, ID: reg.ID}
 }
 
 func (w *world) lastEntry() store.Entry {
 	w.t.Helper()
-	entries, err := w.s.Entries(ctx, 0, 0)
+	entries, err := w.Store.Entries(ctx, 0, 0)
 	if err != nil || len(entries) == 0 {
 		w.t.Fatalf("reading the log: %v", err)
 	}
@@ -267,14 +219,14 @@ func (w *world) lastEntry() store.Entry {
 // stays where it is when the head judge seat changes hands.
 func TestHeadJudgeJoiningCallsTheFirstEntry(t *testing.T) {
 	w := newWorld(t, nil)
-	New(w.s, w.m, nil)
+	New(w.Store, w.Model, nil)
 	tablet := w.device("Tablet")
-	w.do(tablet, &domain.SeatClaim{Seat: w.judges[0].ID, Device: tablet.ID})
+	w.Do(tablet, &domain.SeatClaim{Seat: w.judges[0].ID, Device: tablet.ID})
 	if got := w.cursor(); got != "" {
 		t.Fatalf("a judge joining moved the ring to %s", got)
 	}
 	laptop := w.device("Laptop")
-	w.do(laptop, &domain.SeatClaim{Seat: w.head.ID, Device: laptop.ID})
+	w.Do(laptop, &domain.SeatClaim{Seat: w.head.ID, Device: laptop.ID})
 	if got := w.cursor(); got != w.entries[0] {
 		t.Fatalf("after the head judge joined the cursor is %q, want the first entry %s", got, w.entries[0])
 	}
@@ -285,9 +237,9 @@ func TestHeadJudgeJoiningCallsTheFirstEntry(t *testing.T) {
 
 	c := &domain.RingNext{}
 	c.Ring, c.Expect, c.Confirm = w.ring, w.entries[0], domain.Confirmed
-	w.do(w.head, c)
+	w.Do(w.head, c)
 	spare := w.device("Spare")
-	w.do(organizer, &domain.SeatAssign{Seat: w.head.ID, Device: spare.ID})
+	w.Do(organizer, &domain.SeatAssign{Seat: w.head.ID, Device: spare.ID})
 	if got := w.cursor(); got != w.entries[1] {
 		t.Errorf("a handover moved a ring under way to %s", got)
 	}
@@ -301,10 +253,10 @@ func TestHeadJudgeJoiningCallsTheFirstEntry(t *testing.T) {
 // judge calls the first entry once the organizer has fixed the seats.
 func TestHeadJudgeJoiningARingThatCannotRun(t *testing.T) {
 	w := newWorld(t, nil)
-	New(w.s, w.m, nil)
-	w.do(organizer, &domain.RingSeats{Ring: w.ring, Judges: 1, Timekeeper: true})
+	New(w.Store, w.Model, nil)
+	w.Do(organizer, &domain.RingSeats{Ring: w.ring, Judges: 1, Timekeeper: true})
 	laptop := w.device("Laptop")
-	w.do(laptop, &domain.SeatClaim{Seat: w.head.ID, Device: laptop.ID})
+	w.Do(laptop, &domain.SeatClaim{Seat: w.head.ID, Device: laptop.ID})
 	if got := w.cursor(); got != "" {
 		t.Fatalf("a ring with an invalid layout was moved to %s", got)
 	}
@@ -320,13 +272,13 @@ func TestPendingAdvanceIsReported(t *testing.T) {
 	w := newWorld(t, domain.Settings{SettingAutoAdvance: true, SettingAutoAdvanceSeconds: 3.0})
 	ft := &fakeTimers{}
 	now := domain.Instant{Run: "run", Mono: 40 * time.Second, Wall: time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)}
-	a := New(w.s, w.m, func() domain.Instant { return now })
+	a := New(w.Store, w.Model, func() domain.Instant { return now })
 	a.afterFunc = ft.afterFunc
 	var told []string
 	a.OnArmed = func(ring string) {
 		told = append(told, ring)
 		// The gateway rebuilds views here, which reads the store.
-		if err := w.s.Read(ctx, func(tx *sql.Tx) error { _, err := domain.GetCursor(tx, ring); return err }); err != nil {
+		if err := w.Store.Read(ctx, func(tx *sql.Tx) error { _, err := domain.GetCursor(tx, ring); return err }); err != nil {
 			t.Errorf("reading the store when told: %v", err)
 		}
 		if _, _, ok := a.Due(ring); !ok {
@@ -338,7 +290,7 @@ func TestPendingAdvanceIsReported(t *testing.T) {
 	}
 	c := &domain.RingNext{}
 	c.Ring = w.ring
-	w.do(w.head, c)
+	w.Do(w.head, c)
 	w.publishCurrent()
 	from, due, ok := a.Due(w.ring)
 	if !ok || from != w.entries[0] || due.Run != "run" || due.Mono != 43*time.Second || !due.Wall.Equal(now.Wall.Add(3*time.Second)) {
@@ -350,7 +302,7 @@ func TestPendingAdvanceIsReported(t *testing.T) {
 	// The head judge moves first: nothing is pending, and nothing is told.
 	c = &domain.RingNext{}
 	c.Ring, c.Expect = w.ring, w.entries[0]
-	w.do(w.head, c)
+	w.Do(w.head, c)
 	if _, _, ok := a.Due(w.ring); ok {
 		t.Error("an advance is reported after the head judge moved")
 	}
@@ -360,7 +312,7 @@ func TestPendingAdvanceIsReported(t *testing.T) {
 	// A restart arms the advance of a ring left on a published routine, and tells of it.
 	w.publishCurrent()
 	a.Stop()
-	b := New(w.s, w.m, func() domain.Instant { return now })
+	b := New(w.Store, w.Model, func() domain.Instant { return now })
 	b.afterFunc = ft.afterFunc
 	var again []string
 	b.OnArmed = func(ring string) { again = append(again, ring) }

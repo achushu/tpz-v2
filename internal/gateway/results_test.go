@@ -26,23 +26,22 @@ func (ts *testServer) headActor() store.Actor {
 func (ts *testServer) publishCurrent(entry string, values ...string) {
 	ts.t.Helper()
 	for i, v := range values {
-		ts.do(organizer, &domain.ScoreSubmit{Entry: entry, Panel: "score", Position: itoa(int64(i + 1)), Value: v})
+		ts.Do(organizer, &domain.ScoreSubmit{Entry: entry, Panel: "score", Position: itoa(int64(i + 1)), Value: v})
 	}
-	ts.n++
-	_, err := ts.m.Do(ctx, ts.s, domain.Request{ID: itoa(int64(1000 + ts.n)), Actor: ts.headActor()}, &domain.Publish{Entry: entry, At: domain.Instant{Run: "r", Mono: time.Second, Wall: time.Now()}})
+	_, err := ts.Model.Do(ctx, ts.Store, ts.Request(ts.headActor()), &domain.Publish{Entry: entry, At: domain.Instant{Run: "r", Mono: time.Second, Wall: time.Now()}})
 	rej, ok := domain.IsRejection(err)
 	if !ok || rej.Code != domain.CodeConfirmation {
 		ts.t.Fatalf("publish without confirmation: %v", err)
 	}
 	conf := rej.Details.(*domain.Confirmation)
-	ts.do(ts.headActor(), &domain.Publish{Entry: entry, Result: conf.Result, Confirm: domain.Confirmed, At: domain.Instant{Run: "r", Mono: 2 * time.Second, Wall: time.Now()}})
+	ts.Do(ts.headActor(), &domain.Publish{Entry: entry, Result: conf.Result, Confirm: domain.Confirmed, At: domain.Instant{Run: "r", Mono: 2 * time.Second, Wall: time.Now()}})
 }
 
 func TestResultsViewPublicAndOrganizer(t *testing.T) {
 	ts := newTestServer(t)
 	next := domain.RingNext{}
 	next.Ring = ts.ring
-	ts.do(ts.headActor(), &next)
+	ts.Do(ts.headActor(), &next)
 	ts.publishCurrent(ts.entries[0], "8.00", "8.50", "8.50", "8.50", "9.00")
 
 	// The public application connects without identity (15.7); while results
@@ -67,7 +66,7 @@ func TestResultsViewPublicAndOrganizer(t *testing.T) {
 		t.Fatalf("organizer view %+v", rv)
 	}
 	// Made public, the view fills in live for the waiting public client (15.4).
-	ts.do(organizer, &domain.CompetitionUpdate{Settings: domain.Settings{domain.SettingPublicResults: true, domain.SettingPublicNameFormat: domain.NameFirstInitial}})
+	ts.Do(organizer, &domain.CompetitionUpdate{Settings: domain.Settings{domain.SettingPublicResults: true, domain.SettingPublicNameFormat: domain.NameFirstInitial}})
 	pub.waitView(ViewResults, func(d json.RawMessage) bool { return strings.Contains(string(d), `"available":true`) })
 	rv = domain.ResultsView{}
 	pub.view(ViewResults, &rv)
@@ -97,7 +96,7 @@ func TestResultsExportsAndRoutineDetail(t *testing.T) {
 	ts := newTestServer(t)
 	next := domain.RingNext{}
 	next.Ring = ts.ring
-	ts.do(ts.headActor(), &next)
+	ts.Do(ts.headActor(), &next)
 	ts.publishCurrent(ts.entries[0], "8.00", "8.50", "8.50", "8.50", "9.00")
 	anon := &httpClient{t: t, base: ts.http.URL}
 	org := &httpClient{t: t, base: ts.http.URL, token: ts.organizerToken()}
@@ -116,7 +115,7 @@ func TestResultsExportsAndRoutineDetail(t *testing.T) {
 		t.Errorf("all-around export %d %s", code, body)
 	}
 	// Public: standings yes, judges' inputs only when enabled (25.3).
-	ts.do(organizer, &domain.CompetitionUpdate{Settings: domain.Settings{domain.SettingPublicResults: true}})
+	ts.Do(organizer, &domain.CompetitionUpdate{Settings: domain.Settings{domain.SettingPublicResults: true}})
 	if code, body := anon.do("GET", "/api/results.csv", ""); code != 200 || !strings.Contains(string(body), "Competitor 0") {
 		t.Errorf("public export %d %s", code, body)
 	}
@@ -126,7 +125,7 @@ func TestResultsExportsAndRoutineDetail(t *testing.T) {
 	if code, _ := anon.do("GET", "/api/results/routine/"+ts.entries[0], ""); code != 403 {
 		t.Errorf("public routine detail without the setting: %d", code)
 	}
-	ts.do(organizer, &domain.CompetitionUpdate{Settings: domain.Settings{domain.SettingPublicShowInputs: true}})
+	ts.Do(organizer, &domain.CompetitionUpdate{Settings: domain.Settings{domain.SettingPublicShowInputs: true}})
 	var detail struct {
 		Inputs  []map[string]any `json:"inputs"`
 		Results []any            `json:"results"`
@@ -199,7 +198,7 @@ func TestFeedKeysRevisionsRateLimitAndRelayRecords(t *testing.T) {
 	if code, _, body := get(issued.Key, "0"); code != 404 || !strings.Contains(string(body), "off") {
 		t.Errorf("feed off: %d %s", code, body)
 	}
-	ts.do(organizer, &domain.CompetitionUpdate{Settings: domain.Settings{domain.SettingPublicFeed: true}})
+	ts.Do(organizer, &domain.CompetitionUpdate{Settings: domain.Settings{domain.SettingPublicFeed: true}})
 	code, hdr, body := get(issued.Key, "0")
 	var feedDoc domain.ResultsView
 	json.Unmarshal(body, &feedDoc)
@@ -219,7 +218,7 @@ func TestFeedKeysRevisionsRateLimitAndRelayRecords(t *testing.T) {
 	if code, _, _ := get(issued.Key, rev); code != 304 {
 		t.Errorf("unchanged: %d", code)
 	}
-	ts.do(organizer, &domain.CompetitionUpdate{Theme: ptr("blue")})
+	ts.Do(organizer, &domain.CompetitionUpdate{Theme: ptr("blue")})
 	if code, hdr2, _ := get(issued.Key, rev); code != 200 || hdr2.Get("X-Feed-Revision") == rev {
 		t.Errorf("after a change: %d %s", code, hdr2.Get("X-Feed-Revision"))
 	}
@@ -252,8 +251,8 @@ func TestFeedKeysRevisionsRateLimitAndRelayRecords(t *testing.T) {
 	}
 	// While paused no relay alert is raised (19.10).
 	ts.mon.Dismiss(alerts[0].ID)
-	ts.do(organizer, &domain.CompetitionStatus{Status: domain.StatusRunning})
-	ts.do(organizer, &domain.CompetitionStatus{Status: domain.StatusPaused})
+	ts.Do(organizer, &domain.CompetitionStatus{Status: domain.StatusRunning})
+	ts.Do(organizer, &domain.CompetitionStatus{Status: domain.StatusPaused})
 	time.Sleep(40 * time.Millisecond)
 	ts.g.Tick()
 	if alerts = ts.mon.Alerts(); len(alerts) != 0 {

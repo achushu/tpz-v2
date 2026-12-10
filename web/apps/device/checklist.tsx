@@ -25,6 +25,7 @@ import { nameOf, t } from '../../shared/i18n';
 import { sync } from '../../shared/device';
 import { Button } from '../../shared/ui';
 import type { Element, Outcome, Panel, Routine } from '../../shared/types';
+import { rejection } from '../../sync/sync';
 
 // The combination as it was declared ("353B+323B+6"), rebuilt from its
 // elements: a connection's code repeats the technique before it, and a
@@ -87,7 +88,7 @@ export function ChecklistView(props: { routine: Routine; panel: Panel; position:
       sending.current--;
       if (a.accepted) return;
       // A refused mark is said, and the checklist shows what the server holds again.
-      setStatus(a.message || a.code || 'rejected');
+      setStatus(rejection(a));
       if (sending.current === 0) setOutcomes(heldNow.current.slice());
     });
   };
@@ -95,7 +96,7 @@ export function ChecklistView(props: { routine: Routine; panel: Panel; position:
     setStatus('sending');
     const full = elements.map((_, i) => outcomes[i] || '');
     const a = await sync().command('checklist.submit', routine.entry, { entry: routine.entry, outcomes: full });
-    setStatus(a.accepted ? '' : a.message || a.code || 'rejected');
+    setStatus(a.accepted ? '' : rejection(a));
   };
 
   const sections = new Map<number, Map<number, Element[]>>();

@@ -8,10 +8,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
+	"slices"
 	"testing"
 	"time"
 
@@ -62,11 +63,7 @@ func Zip(t testing.TB, path string, m update.Manifest, files map[string][]byte) 
 	defer f.Close()
 	zw := zip.NewWriter(f)
 	const root = "tpz-update/"
-	names := make([]string, 0, len(files))
-	for rel := range files {
-		names = append(names, rel)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(files))
 	for _, rel := range names {
 		w, err := zw.Create(root + rel)
 		if err != nil {

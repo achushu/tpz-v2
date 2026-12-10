@@ -14,7 +14,8 @@ import { t } from './i18n';
 import { Button, Confirm, ConnectionBadge, LanguageSwitch } from './ui';
 import type { Connection } from '../sync/sync';
 import type { JoinInfo, JoinRing, JoinSeat } from './types';
-import { connectionInfo, sync } from './device';
+import { connectionInfo, forgetSeat, sync } from './device';
+import { rejection } from '../sync/sync';
 
 export function Join(props: { info: JoinInfo | null; connection: Connection; unsent: number; standby?: string | null; onStandby?: (ring: string) => void; ring?: string | null }) {
   const params = new URLSearchParams(location.search);
@@ -36,7 +37,7 @@ export function Join(props: { info: JoinInfo | null; connection: Connection; uns
     setBusy(false);
     if (a.accepted) { history.replaceState(null, '', location.pathname); return; }
     if (a.code === 'needs-confirmation') { setPending(seat); return; }
-    setError(a.message || a.code || 'rejected');
+    setError(rejection(a));
   };
 
   // One scan, one tap: a seat named in the URL is claimed at once (4.7).
@@ -133,6 +134,20 @@ export function Join(props: { info: JoinInfo | null; connection: Connection; uns
         ) : null}
       </main>
     </>
+  );
+}
+
+/**
+ * The screen of a device whose seat another device took (4.9, 20.8): it says
+ * so, and its one button forgets the seat and opens the join screen at `home`.
+ */
+export function Replaced(props: { home: string }) {
+  return (
+    <div class="blocking" data-testid="replaced">
+      <h1>{t('shell.replaced')}</h1>
+      <p>{t('shell.replaced.text')}</p>
+      <Button kind="primary" onClick={() => { forgetSeat(); location.replace(props.home); }}>{t('shell.rejoin')}</Button>
+    </div>
   );
 }
 

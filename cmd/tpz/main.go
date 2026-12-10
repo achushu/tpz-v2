@@ -16,6 +16,7 @@ import (
 	"tpz/internal/domain"
 	"tpz/internal/ruleset"
 	"tpz/internal/store"
+	"tpz/internal/yamldoc"
 )
 
 func main() {
@@ -187,6 +188,21 @@ func fail(err error) int {
 	return 1
 }
 
+// printProblem prints one problem of a file that validate or check read, in
+// the form an editor follows to the place: "file:line:column: path: message",
+// without the position or the path where the problem has none.
+func printProblem(file string, p yamldoc.Problem) {
+	if p.Line > 0 {
+		fmt.Printf("%s:%d:%d: ", file, p.Line, p.Column)
+	} else {
+		fmt.Printf("%s: ", file)
+	}
+	if p.Path != "" {
+		fmt.Printf("%s: ", p.Path)
+	}
+	fmt.Println(p.Message)
+}
+
 func validate(files []string) int {
 	if len(files) == 0 {
 		usage()
@@ -206,15 +222,7 @@ func validate(files []string) int {
 			continue
 		}
 		for _, p := range ps {
-			if p.Line > 0 {
-				fmt.Printf("%s:%d:%d: ", f, p.Line, p.Column)
-			} else {
-				fmt.Printf("%s: ", f)
-			}
-			if p.Path != "" {
-				fmt.Printf("%s: ", p.Path)
-			}
-			fmt.Println(p.Message)
+			printProblem(f, p)
 		}
 	}
 	return status
@@ -259,15 +267,7 @@ func check(args []string) int {
 		}
 		status = 1
 		for _, p := range ps {
-			if p.Line > 0 {
-				fmt.Printf("%s:%d:%d: ", f, p.Line, p.Column)
-			} else {
-				fmt.Printf("%s: ", f)
-			}
-			if p.Path != "" {
-				fmt.Printf("%s: ", p.Path)
-			}
-			fmt.Println(p.Message)
+			printProblem(f, p.Problem)
 		}
 	}
 	return status

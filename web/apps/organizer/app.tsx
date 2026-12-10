@@ -49,7 +49,7 @@ export function App(props: { user: string; onSignOut: () => void }) {
         </nav>
         <span class="spacer" />
         {s.undo.length ? <Button onClick={() => void undoLast()} testid="undo" disabled={!live}>{t('org.undo', { what: s.undo[s.undo.length - 1].label })}</Button> : null}
-        <ConnectionBadge connection={s.connection} unsent={0} />
+        <ConnectionBadge connection={s.connection} />
         <LanguageSwitch />
         <span class="muted">{props.user}</span>
         <Button onClick={() => void signOut()} testid="sign-out">{t('org.signout')}</Button>

@@ -101,106 +101,71 @@ type RoutineInputs struct {
 
 // CurrentScores returns a routine's current (not superseded) scores.
 func CurrentScores(q DB, entryID string) ([]Score, error) {
-	rows, err := q.Query(`SELECT id, entry_id, panel, position, value, seat_id, device, judge_name, on_behalf, reopened, superseded
-		FROM scores WHERE entry_id=? AND superseded='' ORDER BY panel, position`, entryID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Score
-	for rows.Next() {
+	return queryAll(q, func(row scanner) (Score, error) {
 		var s Score
-		if err := rows.Scan(&s.ID, &s.EntryID, &s.Panel, &s.Position, &s.Value, &s.SeatID, &s.Device, &s.JudgeName, &s.OnBehalf, &s.Reopened, &s.Superseded); err != nil {
-			return nil, err
+		if err := row.Scan(&s.ID, &s.EntryID, &s.Panel, &s.Position, &s.Value, &s.SeatID, &s.Device, &s.JudgeName, &s.OnBehalf, &s.Reopened, &s.Superseded); err != nil {
+			return s, err
 		}
-		out = append(out, s)
-	}
-	return out, rows.Err()
+		return s, nil
+	}, `SELECT id, entry_id, panel, position, value, seat_id, device, judge_name, on_behalf, reopened, superseded
+		FROM scores WHERE entry_id=? AND superseded='' ORDER BY panel, position`, entryID)
 }
 
 // CurrentMarks returns a routine's marks.
 func CurrentMarks(q DB, entryID string) ([]Mark, error) {
-	rows, err := q.Query(`SELECT id, entry_id, panel, position, seat_id, device, judge_name, at_run, at_mono, at_wall, code
-		FROM marks WHERE entry_id=? ORDER BY at_wall, position, id`, entryID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Mark
-	for rows.Next() {
+	return queryAll(q, func(row scanner) (Mark, error) {
 		var m Mark
 		var wall int64
-		if err := rows.Scan(&m.ID, &m.EntryID, &m.Panel, &m.Position, &m.SeatID, &m.Device, &m.JudgeName, &m.At.Run, &m.At.Mono, &wall, &m.Code); err != nil {
-			return nil, err
+		if err := row.Scan(&m.ID, &m.EntryID, &m.Panel, &m.Position, &m.SeatID, &m.Device, &m.JudgeName, &m.At.Run, &m.At.Mono, &wall, &m.Code); err != nil {
+			return m, err
 		}
 		m.At.Wall = time.Unix(0, wall).UTC()
-		out = append(out, m)
-	}
-	return out, rows.Err()
+		return m, nil
+	}, `SELECT id, entry_id, panel, position, seat_id, device, judge_name, at_run, at_mono, at_wall, code
+		FROM marks WHERE entry_id=? ORDER BY at_wall, position, id`, entryID)
 }
 
 // CurrentDones returns the positions that gave Done.
 func CurrentDones(q DB, entryID string) ([]Done, error) {
-	rows, err := q.Query("SELECT entry_id, panel, position, seat_id, judge_name FROM dones WHERE entry_id=? ORDER BY panel, position", entryID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Done
-	for rows.Next() {
+	return queryAll(q, func(row scanner) (Done, error) {
 		var d Done
-		if err := rows.Scan(&d.EntryID, &d.Panel, &d.Position, &d.SeatID, &d.JudgeName); err != nil {
-			return nil, err
+		if err := row.Scan(&d.EntryID, &d.Panel, &d.Position, &d.SeatID, &d.JudgeName); err != nil {
+			return d, err
 		}
-		out = append(out, d)
-	}
-	return out, rows.Err()
+		return d, nil
+	}, "SELECT entry_id, panel, position, seat_id, judge_name FROM dones WHERE entry_id=? ORDER BY panel, position", entryID)
 }
 
 // CurrentChecklists returns a routine's current checklists.
 func CurrentChecklists(q DB, entryID string) ([]ChecklistInput, error) {
-	rows, err := q.Query(`SELECT id, entry_id, panel, position, seat_id, device, judge_name, outcomes, reopened, superseded
-		FROM checklists WHERE entry_id=? AND superseded='' ORDER BY panel, position`, entryID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []ChecklistInput
-	for rows.Next() {
+	return queryAll(q, func(row scanner) (ChecklistInput, error) {
 		var c ChecklistInput
 		var outcomes string
-		if err := rows.Scan(&c.ID, &c.EntryID, &c.Panel, &c.Position, &c.SeatID, &c.Device, &c.JudgeName, &outcomes, &c.Reopened, &c.Superseded); err != nil {
-			return nil, err
+		if err := row.Scan(&c.ID, &c.EntryID, &c.Panel, &c.Position, &c.SeatID, &c.Device, &c.JudgeName, &outcomes, &c.Reopened, &c.Superseded); err != nil {
+			return c, err
 		}
 		if err := json.Unmarshal([]byte(outcomes), &c.Outcomes); err != nil {
-			return nil, err
+			return c, err
 		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
+		return c, nil
+	}, `SELECT id, entry_id, panel, position, seat_id, device, judge_name, outcomes, reopened, superseded
+		FROM checklists WHERE entry_id=? AND superseded='' ORDER BY panel, position`, entryID)
 }
 
 // CurrentChecklistDrafts returns a routine's checklists in progress.
 func CurrentChecklistDrafts(q DB, entryID string) ([]ChecklistDraft, error) {
-	rows, err := q.Query(`SELECT entry_id, panel, position, seat_id, judge_name, outcomes
-		FROM checklist_drafts WHERE entry_id=? ORDER BY panel, position`, entryID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []ChecklistDraft
-	for rows.Next() {
+	return queryAll(q, func(row scanner) (ChecklistDraft, error) {
 		var d ChecklistDraft
 		var outcomes string
-		if err := rows.Scan(&d.EntryID, &d.Panel, &d.Position, &d.SeatID, &d.JudgeName, &outcomes); err != nil {
-			return nil, err
+		if err := row.Scan(&d.EntryID, &d.Panel, &d.Position, &d.SeatID, &d.JudgeName, &outcomes); err != nil {
+			return d, err
 		}
 		if err := json.Unmarshal([]byte(outcomes), &d.Outcomes); err != nil {
-			return nil, err
+			return d, err
 		}
-		out = append(out, d)
-	}
-	return out, rows.Err()
+		return d, nil
+	}, `SELECT entry_id, panel, position, seat_id, judge_name, outcomes
+		FROM checklist_drafts WHERE entry_id=? ORDER BY panel, position`, entryID)
 }
 
 // checklistPositions counts the positions of a routine, or of one of its
@@ -311,7 +276,7 @@ func beginInput(p *prep, entryID string) (*inputContext, error) {
 			return nil, err
 		}
 		if ic.seat == nil || ic.seat.RingID != ic.event.RingID {
-			return nil, reject("not-entitled", "entry", "this seat is not in the routine's ring")
+			return nil, reject(CodeNotEntitled, "entry", "this seat is not in the routine's ring")
 		}
 		if ic.seat.Kind == SeatJudge {
 			ic.assignment = ic.layout.Assignments[ic.seat.Number]
@@ -324,18 +289,18 @@ func beginInput(p *prep, entryID string) (*inputContext, error) {
 // given kind, checking the panel named (when any) is the seat's.
 func (ic *inputContext) judgePosition(panel, kind string) (string, string, error) {
 	if ic.seat == nil || ic.seat.Kind != SeatJudge {
-		return "", "", reject("not-entitled", "panel", "only a judge seat gives this input")
+		return "", "", reject(CodeNotEntitled, "panel", "only a judge seat gives this input")
 	}
 	a := ic.assignment
 	if a.Standby() {
-		return "", "", reject("not-entitled", "panel", "this seat is standing by for %q and has nothing to enter", ic.event.Name)
+		return "", "", reject(CodeNotEntitled, "panel", "this seat is standing by for %q and has nothing to enter", ic.event.Name)
 	}
 	pd := ic.def.Panel(a.Panel)
 	if pd == nil || pd.Input != kind {
-		return "", "", reject("not-entitled", "panel", "position %s takes %s, not %s", a, inputNoun(pd), inputNoun(&ruleset.Panel{Input: kind}))
+		return "", "", reject(CodeNotEntitled, "panel", "position %s takes %s, not %s", a, inputNoun(pd), inputNoun(&ruleset.Panel{Input: kind}))
 	}
 	if panel != "" && panel != a.Panel {
-		return "", "", reject("not-entitled", "panel", "this seat is position %s, not on panel %s", a, panel)
+		return "", "", reject(CodeNotEntitled, "panel", "this seat is position %s, not on panel %s", a, panel)
 	}
 	return a.Panel, strconv.Itoa(a.Position), nil
 }
@@ -436,7 +401,7 @@ func (c *ScoreSubmit) prepare(p *prep) error {
 			c.SeatID = ic.seat.ID
 		}
 	default:
-		return reject("not-entitled", "entry", "this seat does not give scores")
+		return reject(CodeNotEntitled, "entry", "this seat does not give scores")
 	}
 	v, err := decimal.NewFromString(c.Value)
 	if err != nil {
@@ -568,7 +533,7 @@ func ownMark(p *prep, ic *inputContext, entry, mark string) (*Mark, error) {
 		// Another position's mark of that id is not this seat's to touch.
 		var owner string
 		if e := p.tx.QueryRow("SELECT position FROM marks WHERE entry_id=? AND id LIKE ?", entry, entry+"/%/"+mark).Scan(&owner); e == nil {
-			return nil, reject("not-entitled", "mark", "the mark belongs to position %s", positionLabel(panel, owner))
+			return nil, reject(CodeNotEntitled, "mark", "the mark belongs to position %s", positionLabel(panel, owner))
 		}
 		return nil, reject(CodeNotFound, "mark", "no such mark")
 	}
@@ -901,7 +866,7 @@ func headJudgeInput(p *prep, entryID string) (*inputContext, error) {
 		return nil, err
 	}
 	if p.req.Actor.Kind == store.ActorSeat && (ic.seat == nil || ic.seat.Kind != SeatHead) {
-		return nil, reject("not-entitled", "entry", "only the head judge seat may do this")
+		return nil, reject(CodeNotEntitled, "entry", "only the head judge seat may do this")
 	}
 	return ic, nil
 }

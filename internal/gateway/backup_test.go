@@ -15,8 +15,8 @@ import (
 
 	"tpz/internal/backup"
 	"tpz/internal/domain"
+	"tpz/internal/domain/domaintest"
 	"tpz/internal/health"
-	"tpz/internal/store"
 )
 
 // TestBackupsAndFirstStartRestoreMoveACompetition (17.5, 17.6, 2.12): the
@@ -27,14 +27,14 @@ import (
 // account — and a server that already holds a competition refuses.
 func TestBackupsAndFirstStartRestoreMoveACompetition(t *testing.T) {
 	ts := newTestServer(t)
-	ts.g.Backups = backup.New(ts.s)
+	ts.g.Backups = backup.New(ts.Store)
 	now := time.Now()
 	ts.g.Backups.SetClock(func() time.Time { return now })
 	dir := filepath.Join(t.TempDir(), "backups")
 	org := &httpClient{t: t, base: ts.http.URL, token: ts.organizerToken()}
 
 	// No location: the readiness item warns, an on-demand backup is refused.
-	ts.g.Checks = health.DefaultServerChecks{Location: ts.s.Location(), Backups: ts.g.Backups, Address: ts.http.URL}
+	ts.g.Checks = health.DefaultServerChecks{Location: ts.Store.Location(), Backups: ts.g.Backups, Address: ts.http.URL}
 	var rep health.Report
 	org.getJSON("/api/ops/readiness", &rep)
 	if item := find(rep.Items, "backup"); item == nil || item.Verdict != health.Warn {
@@ -44,7 +44,7 @@ func TestBackupsAndFirstStartRestoreMoveACompetition(t *testing.T) {
 		t.Errorf("on demand without a location: %d", code)
 	}
 	// The settings turn backups on; the tick writes one when due.
-	ts.do(organizer, &domain.CompetitionUpdate{Settings: domain.Settings{backup.SettingLocation: dir, backup.SettingInterval: 10.0}})
+	ts.Do(organizer, &domain.CompetitionUpdate{Settings: domain.Settings{backup.SettingLocation: dir, backup.SettingInterval: 10.0}})
 	ts.g.Tick()
 	now = now.Add(10 * time.Minute)
 	ts.g.Tick()
@@ -56,12 +56,12 @@ func TestBackupsAndFirstStartRestoreMoveACompetition(t *testing.T) {
 	// Work continues; an on-demand backup carries it.
 	next := domain.RingNext{}
 	next.Ring = ts.ring
-	ts.do(ts.headActor(), &next)
+	ts.Do(ts.headActor(), &next)
 	ts.publishCurrent(ts.entries[0], "8.00", "8.50", "8.50", "8.50", "9.00")
 	code, body := org.do("POST", "/api/backup", "")
 	var rec backup.Record
 	json.Unmarshal(body, &rec)
-	lastSeq, _ := ts.s.LastSeq(ctx)
+	lastSeq, _ := ts.Store.LastSeq(ctx)
 	if code != 200 || rec.LastSeq != lastSeq || !strings.Contains(rec.Path, "-manual") {
 		t.Fatalf("on demand %d %s", code, body)
 	}
@@ -69,16 +69,12 @@ func TestBackupsAndFirstStartRestoreMoveACompetition(t *testing.T) {
 	if item := find(rep.Items, "backup"); item == nil || item.Verdict != health.Pass {
 		t.Errorf("backup item with backups: %+v", item)
 	}
-	wantEntries, _ := ts.s.Entries(ctx, 0, 0)
+	wantEntries, _ := ts.Store.Entries(ctx, 0, 0)
 
 	// ---- the replacement machine: a fresh location, first start ----
-	dir2 := t.TempDir()
-	m2 := domain.New(nil, &domain.Counter{})
-	s2, err := store.Open(dir2, m2, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	mon2, _ := health.Open(dir2, nil)
+	w2 := domaintest.New(t, nil)
+	s2, m2 := w2.Store, w2.Model
+	mon2, _ := health.Open(w2.Dir, nil)
 	g2 := New(s2, m2, mon2)
 	g2.AllowInsecureOrigins = true
 	g2.Logf = func(format string, args ...any) { t.Logf(format, args...) }
@@ -86,7 +82,7 @@ func TestBackupsAndFirstStartRestoreMoveACompetition(t *testing.T) {
 	g2.OnRestore = func() { restarted++ }
 	srv2 := newHTTP(t, g2)
 	anon2 := &httpClient{t: t, base: srv2, token: ""}
-	t.Cleanup(func() { mon2.Close(); s2.Close() })
+	t.Cleanup(func() { mon2.Close() })
 	var fs map[string]bool
 	anon2.getJSON("/api/first-start", &fs)
 	if !fs["first_start"] {
@@ -137,11 +133,10 @@ func TestBackupsAndFirstStartRestoreMoveACompetition(t *testing.T) {
 	if len(seats) != 7 || seats[0].Device != ts.seats["Head judge"].Device {
 		t.Errorf("seats on the replacement %+v", seats)
 	}
-	ts2 := &testServer{t: t, s: s2, m: m2, g: g2, ring: ts.ring, entries: ts.entries, seats: ts.seats}
-	ts2.n = 500
+	ts2 := &testServer{World: w2, t: t, g: g2, ring: ts.ring, entries: ts.entries, seats: ts.seats}
 	next2 := domain.RingNext{}
 	next2.Ring, next2.Expect = ts.ring, ts.entries[0]
-	ts2.do(ts2.headActor(), &next2)
+	ts2.Do(ts2.headActor(), &next2)
 	// A second restore is refused: the location holds a competition now.
 	if code, _ := upload(t, srv2, "/api/restore", archive); code != 409 {
 		t.Errorf("restore over a competition: %d", code)

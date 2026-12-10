@@ -4,13 +4,12 @@ import (
 	"database/sql"
 	"encoding/csv"
 	"fmt"
+	"maps"
 	"net/http"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
-	"time"
 
-	"tpz/internal/auth"
 	"tpz/internal/domain"
 )
 
@@ -23,15 +22,8 @@ import (
 // public; inputs additionally needs the show-inputs setting for the public.
 func (g *Server) authOrPublic(inputs bool, h func(w http.ResponseWriter, r *http.Request, organizer bool)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if token != "" {
-			var sess *auth.Session
-			g.store.Aside(r.Context(), func(tx *sql.Tx) error {
-				var err error
-				sess, err = auth.Authenticate(tx, token, time.Now())
-				return err
-			})
-			if sess != nil {
+		if bearer(r) != "" {
+			if sess, _ := g.session(r); sess != nil {
 				h(w, r, true)
 				return
 			}
@@ -44,11 +36,11 @@ func (g *Server) authOrPublic(inputs bool, h func(w http.ResponseWriter, r *http
 			return nil
 		})
 		if !pub.Results {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "results are not public"})
+			writeError(w, http.StatusForbidden, "results are not public")
 			return
 		}
 		if inputs && !pub.ShowInputs {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "judges' inputs are not public"})
+			writeError(w, http.StatusForbidden, "judges' inputs are not public")
 			return
 		}
 		h(w, r, false)
@@ -120,11 +112,11 @@ func (g *Server) serveResultsCSV(w http.ResponseWriter, r *http.Request, organiz
 		return nil
 	})
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not build the results"})
+		writeError(w, http.StatusInternalServerError, "could not build the results")
 		return
 	}
 	if detail && !organizer && !view.Inputs {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "judges' inputs are not public"})
+		writeError(w, http.StatusForbidden, "judges' inputs are not public")
 		return
 	}
 	name := "results.csv"
@@ -172,11 +164,7 @@ func (g *Server) serveResultsCSV(w http.ResponseWriter, r *http.Request, organiz
 }
 
 func components(c map[string]string) string {
-	keys := make([]string, 0, len(c))
-	for k := range c {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
+	keys := slices.Sorted(maps.Keys(c))
 	var parts []string
 	for _, k := range keys {
 		parts = append(parts, k+"="+c[k])
@@ -186,14 +174,11 @@ func components(c map[string]string) string {
 
 // serveAllAroundCSV exports the all-around standings (24.8).
 func (g *Server) serveAllAroundCSV(w http.ResponseWriter, r *http.Request, organizer bool) {
-	var view *domain.ResultsView
-	err := g.store.Read(r.Context(), func(tx *sql.Tx) error {
-		var err error
-		view, err = g.model.BuildResultsView(tx, domain.ResultsOptions{Organizer: organizer, Public: true})
-		return err
+	view, err := readValue(r.Context(), g.store, func(tx *sql.Tx) (*domain.ResultsView, error) {
+		return g.model.BuildResultsView(tx, domain.ResultsOptions{Organizer: organizer, Public: true})
 	})
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not build the standings"})
+		writeError(w, http.StatusInternalServerError, "could not build the standings")
 		return
 	}
 	cw := csvResponse(w, "all-around.csv")
@@ -346,11 +331,11 @@ func (g *Server) serveRoutineDetail(w http.ResponseWriter, r *http.Request, orga
 		return err
 	})
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not read the routine"})
+		writeError(w, http.StatusInternalServerError, "could not read the routine")
 		return
 	}
 	if d == nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such routine"})
+		writeError(w, http.StatusNotFound, "no such routine")
 		return
 	}
 	writeJSON(w, http.StatusOK, d)
@@ -362,14 +347,11 @@ func (g *Server) serveRoutineDetail(w http.ResponseWriter, r *http.Request, orga
 // entry costs a calculation: the organizer's page asks when it shows the
 // standings and again when they change.
 func (g *Server) serveResultDeductions(w http.ResponseWriter, r *http.Request) {
-	var entries map[string]domain.StandingDeductions
-	err := g.store.Read(r.Context(), func(tx *sql.Tx) error {
-		var err error
-		entries, err = g.model.ResultDeductions(tx)
-		return err
+	entries, err := readValue(r.Context(), g.store, func(tx *sql.Tx) (map[string]domain.StandingDeductions, error) {
+		return g.model.ResultDeductions(tx)
 	})
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not read the deductions"})
+		writeError(w, http.StatusInternalServerError, "could not read the deductions")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"entries": entries})
@@ -378,14 +360,11 @@ func (g *Server) serveResultDeductions(w http.ResponseWriter, r *http.Request) {
 // serveResultsJSON is the results view over HTTP, for the printable page
 // and anything that does not keep a connection (15.5, 15.7).
 func (g *Server) serveResultsJSON(w http.ResponseWriter, r *http.Request, organizer bool) {
-	var view *domain.ResultsView
-	err := g.store.Read(r.Context(), func(tx *sql.Tx) error {
-		var err error
-		view, err = g.model.BuildResultsView(tx, domain.ResultsOptions{Organizer: organizer, Public: true})
-		return err
+	view, err := readValue(r.Context(), g.store, func(tx *sql.Tx) (*domain.ResultsView, error) {
+		return g.model.BuildResultsView(tx, domain.ResultsOptions{Organizer: organizer, Public: true})
 	})
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not build the results"})
+		writeError(w, http.StatusInternalServerError, "could not build the results")
 		return
 	}
 	writeJSON(w, http.StatusOK, view)

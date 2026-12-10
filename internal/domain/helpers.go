@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"tpz/internal/engine"
@@ -201,7 +203,7 @@ func checkLabel(p *prep, category, value, field string) error {
 }
 
 func checkLabels(p *prep, labels map[string]string, field string) error {
-	for _, c := range sortedKeys(labels) {
+	for _, c := range slices.Sorted(maps.Keys(labels)) {
 		if !isCategory(c) {
 			return reject(CodeInvalid, field, "%q is not a label category (%s)", c, strings.Join(Categories, ", "))
 		}

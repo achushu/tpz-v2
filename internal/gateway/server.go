@@ -179,15 +179,42 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
-func (g *Server) serveJoin(w http.ResponseWriter, r *http.Request) {
-	var info *domain.JoinInfo
-	err := g.store.Read(r.Context(), func(tx *sql.Tx) error {
+// writeError answers a request with an error: the one shape every endpoint's
+// refusal has, a JSON object whose "error" is the message for the user.
+func writeError(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, map[string]string{"error": message})
+}
+
+// readValue returns what fn reads in one read-only transaction over the
+// store. The value is returned with the error, as fn left it.
+func readValue[T any](ctx context.Context, s *store.Store, fn func(tx *sql.Tx) (T, error)) (T, error) {
+	var out T
+	err := s.Read(ctx, func(tx *sql.Tx) error {
 		var err error
-		info, err = domain.GetJoinInfo(tx, g.model.Rulesets())
+		out, err = fn(tx)
 		return err
 	})
+	return out, err
+}
+
+// asideValue is readValue in a transaction over the aside tables (accounts,
+// sessions, relay keys), which the store runs under its writer lock.
+func asideValue[T any](ctx context.Context, s *store.Store, fn func(tx *sql.Tx) (T, error)) (T, error) {
+	var out T
+	err := s.Aside(ctx, func(tx *sql.Tx) error {
+		var err error
+		out, err = fn(tx)
+		return err
+	})
+	return out, err
+}
+
+func (g *Server) serveJoin(w http.ResponseWriter, r *http.Request) {
+	info, err := readValue(r.Context(), g.store, func(tx *sql.Tx) (*domain.JoinInfo, error) {
+		return domain.GetJoinInfo(tx, g.model.Rulesets())
+	})
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot read the competition"})
+		writeError(w, http.StatusInternalServerError, "cannot read the competition")
 		return
 	}
 	writeJSON(w, http.StatusOK, info)
@@ -225,7 +252,7 @@ func (g *Server) serveSeatCode(w http.ResponseWriter, r *http.Request) {
 		}
 		code := ""
 		if comp != nil {
-			code, _ = comp.Settings[domain.SettingJoinCode].(string)
+			code = domain.JoinCodeOf(comp.Settings)
 		}
 		target = domain.JoinURL(g.Address, seat.RingID, seat.ID, code)
 		return nil
@@ -249,11 +276,8 @@ func (g *Server) serveSeatCode(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g *Server) serveFirstStart(w http.ResponseWriter, r *http.Request) {
-	var first bool
-	g.store.Read(r.Context(), func(tx *sql.Tx) error {
-		var err error
-		first, err = auth.FirstStart(tx)
-		return err
+	first, _ := readValue(r.Context(), g.store, func(tx *sql.Tx) (bool, error) {
+		return auth.FirstStart(tx)
 	})
 	writeJSON(w, http.StatusOK, map[string]bool{"first_start": first})
 }
@@ -266,14 +290,14 @@ type credentials struct {
 func (g *Server) serveSetCredential(w http.ResponseWriter, r *http.Request) {
 	var c credentials
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&c); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "name and password expected"})
+		writeError(w, http.StatusBadRequest, "name and password expected")
 		return
 	}
 	err := g.store.Aside(r.Context(), func(tx *sql.Tx) error {
 		return auth.SetFirstCredential(tx, c.Name, c.Password, time.Now())
 	})
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -282,31 +306,28 @@ func (g *Server) serveSetCredential(w http.ResponseWriter, r *http.Request) {
 func (g *Server) serveLogin(w http.ResponseWriter, r *http.Request) {
 	var c credentials
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&c); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "name and password expected"})
+		writeError(w, http.StatusBadRequest, "name and password expected")
 		return
 	}
-	var token string
-	err := g.store.Aside(r.Context(), func(tx *sql.Tx) error {
-		var err error
-		token, err = auth.Login(tx, c.Name, c.Password, time.Now())
-		return err
+	token, err := asideValue(r.Context(), g.store, func(tx *sql.Tx) (string, error) {
+		return auth.Login(tx, c.Name, c.Password, time.Now())
 	})
 	if err != nil {
 		status := http.StatusUnauthorized
 		if errors.Is(err, auth.ErrFirstStart) {
 			status = http.StatusConflict
 		}
-		writeJSON(w, status, map[string]string{"error": err.Error()})
+		writeError(w, status, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"session": token})
 }
 
 func (g *Server) serveLogout(w http.ResponseWriter, r *http.Request) {
-	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	token := bearer(r)
 	err := g.store.Aside(r.Context(), func(tx *sql.Tx) error { return auth.Logout(tx, token) })
 	if err != nil {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
+		writeError(w, http.StatusUnauthorized, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -583,16 +604,7 @@ func (g *Server) tellLiveChange(e store.Entry) {
 	if json.Unmarshal(e.Payload, &lc) != nil || lc.AffectsRing == "" || g.monitor == nil {
 		return
 	}
-	var head *domain.Seat
-	g.store.Read(context.Background(), func(tx *sql.Tx) error {
-		seats, _ := domain.ListSeats(tx, lc.AffectsRing)
-		for i := range seats {
-			if seats[i].Kind == domain.SeatHead && seats[i].Device != "" {
-				head = &seats[i]
-			}
-		}
-		return nil
-	})
+	head := g.headJudgeSeat(context.Background(), lc.AffectsRing)
 	if head == nil {
 		return
 	}
@@ -613,15 +625,7 @@ func (g *Server) tellReplaced(e store.Entry) {
 	if json.Unmarshal(e.Payload, &p) != nil || p.Replaced == "" || p.When == "next-event" {
 		return
 	}
-	g.mu.Lock()
-	var targets []*conn
-	for c := range g.conns {
-		if c.device == p.Replaced {
-			targets = append(targets, c)
-		}
-	}
-	g.mu.Unlock()
-	for _, c := range targets {
+	for _, c := range g.connectionsOf(p.Replaced) {
 		c.markReplaced()
 	}
 }

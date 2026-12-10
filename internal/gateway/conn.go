@@ -198,11 +198,8 @@ func (c *conn) handleHello(ctx context.Context, in Inbound) {
 	welcome := Outbound{Type: MsgWelcome, Server: serverTime(c.g.store.Now()), Run: c.g.store.Now().Run}
 	switch {
 	case in.Session != "":
-		var sess *auth.Session
-		err := c.g.store.Aside(ctx, func(tx *sql.Tx) error {
-			var err error
-			sess, err = auth.Authenticate(tx, in.Session, time.Now())
-			return err
+		sess, err := asideValue(ctx, c.g.store, func(tx *sql.Tx) (*auth.Session, error) {
+			return auth.Authenticate(tx, in.Session, time.Now())
 		})
 		if err != nil {
 			c.refuse("the session is not signed in")
@@ -349,6 +346,35 @@ func (g *Server) seatOf(ctx context.Context, device string) *domain.Seat {
 		return nil
 	})
 	return seat
+}
+
+// headJudgeSeat returns a ring's head judge seat when a device holds it, or
+// nil: where what the head judge must be told is sent.
+func (g *Server) headJudgeSeat(ctx context.Context, ringID string) *domain.Seat {
+	var head *domain.Seat
+	g.store.Read(ctx, func(tx *sql.Tx) error {
+		seats, _ := domain.ListSeats(tx, ringID)
+		for i := range seats {
+			if seats[i].Kind == domain.SeatHead && seats[i].Device != "" {
+				head = &seats[i]
+			}
+		}
+		return nil
+	})
+	return head
+}
+
+// connectionsOf returns the connections a device has open now.
+func (g *Server) connectionsOf(device string) []*conn {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var out []*conn
+	for c := range g.conns {
+		if c.device == device {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // actorNow resolves the connection's actor afresh: a device's seat may have
@@ -695,17 +721,7 @@ func (c *conn) handleNotice(ctx context.Context, in Inbound) {
 		if seat == nil {
 			return
 		}
-		var head *domain.Seat
-		c.g.store.Read(ctx, func(tx *sql.Tx) error {
-			seats, _ := domain.ListSeats(tx, seat.RingID)
-			for i := range seats {
-				if seats[i].Kind == domain.SeatHead && seats[i].Device != "" {
-					head = &seats[i]
-				}
-			}
-			return nil
-		})
-		if head != nil && head.Device != device {
+		if head := c.g.headJudgeSeat(ctx, seat.RingID); head != nil && head.Device != device {
 			n := c.g.monitor.Notify(head.Device, "message", fmt.Sprintf("%s: a queued input was rejected on reconnecting: %s", seat.Label(), in.Text))
 			c.g.deliver(head.Device, n)
 		}
@@ -729,15 +745,7 @@ func (c *conn) markReplaced() {
 // deliver pushes a notice to a device's live connections; the monitor keeps
 // it for a device that is away. ReadyRequest sends it to a ring.
 func (g *Server) deliver(device string, n health.Notice) {
-	g.mu.Lock()
-	var targets []*conn
-	for c := range g.conns {
-		if c.device == device {
-			targets = append(targets, c)
-		}
-	}
-	g.mu.Unlock()
-	for _, c := range targets {
+	for _, c := range g.connectionsOf(device) {
 		c.g.monitor.Pending(device) // marks delivered
 		nn := n
 		c.send(Outbound{Type: MsgNoticeS, Notice: &nn})
@@ -750,11 +758,8 @@ func (g *Server) ReadyRequest(ctx context.Context, ringID string) error {
 	if g.monitor == nil {
 		return nil
 	}
-	var seats []domain.Seat
-	err := g.store.Read(ctx, func(tx *sql.Tx) error {
-		var err error
-		seats, err = domain.ListSeats(tx, ringID)
-		return err
+	seats, err := readValue(ctx, g.store, func(tx *sql.Tx) ([]domain.Seat, error) {
+		return domain.ListSeats(tx, ringID)
 	})
 	if err != nil {
 		return err

@@ -7,6 +7,7 @@ import { leaveSeat, state, sync } from './device';
 import { t } from './i18n';
 import { useStore } from './store';
 import { Button, Confirm } from './ui';
+import { rejection } from '../sync/sync';
 
 export function LeaveButton(props: { seat: string }) {
   const s = useStore(state);
@@ -22,7 +23,7 @@ export function LeaveButton(props: { seat: string }) {
     setBusy(false);
     if (!a.accepted) {
       sync().notice({ id: 'leave-refused', source: 'system', severity: 'error', lifetime: 'until-read',
-        text: t('shell.leave.refused', { reason: a.message || a.code || 'rejected' }) });
+        text: t('shell.leave.refused', { reason: rejection(a) }) });
     }
   };
 

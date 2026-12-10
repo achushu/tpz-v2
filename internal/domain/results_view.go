@@ -212,15 +212,11 @@ func (m *Model) BuildResultsView(q DB, opts ResultsOptions) (*ResultsView, error
 			}
 			rc := ResultsCurrent{Entry: id, Event: entry.EventID}
 			if c, _ := GetCompetitor(q, entry.CompetitorID); c != nil {
-				rc.Competitor = ViewCompetitor{ID: c.ID, Name: c.Name, Bib: c.Bib, Team: c.Team}
+				rc.Competitor = viewCompetitor(c)
 				format(&rc.Competitor)
 			}
 			if pair != nil {
-				if pair.EntryA == id {
-					rc.Floor = pair.PositionA
-				} else {
-					rc.Floor = pair.PositionB
-				}
+				rc.Floor = pair.Position(id)
 			}
 			rr.Current = append(rr.Current, rc)
 		}
@@ -326,19 +322,15 @@ type VenueView struct {
 
 // BuildVenueView builds the venue board.
 func (m *Model) BuildVenueView(q DB) (*VenueView, error) {
-	view := &VenueView{Rings: []VenueRing{}, Recent: []DisplayResult{}, Language: "en", ResultTime: DefaultDisplayResultTime}
+	view := &VenueView{Rings: []VenueRing{}, Recent: []DisplayResult{}}
+	view.Language, view.ResultTime = DisplayOptionsOf(nil)
 	comp, err := GetCompetition(q)
 	if err != nil {
 		return nil, err
 	}
 	if comp != nil {
 		view.Competition, view.Theme = comp.Name, comp.Theme
-		if lang, ok := comp.Settings[SettingDisplayLanguage].(string); ok && lang != "" {
-			view.Language = lang
-		}
-		if secs, ok := comp.Settings[SettingDisplayResultSeconds].(float64); ok && secs > 0 {
-			view.ResultTime = time.Duration(secs * float64(time.Second))
-		}
+		view.Language, view.ResultTime = DisplayOptionsOf(comp.Settings)
 	}
 	rings, err := ListRings(q)
 	if err != nil {

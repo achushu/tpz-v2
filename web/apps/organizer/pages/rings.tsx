@@ -4,8 +4,8 @@
 // the join code, and the per-seat scannable codes on screen and printable.
 import { useState } from 'preact/hooks';
 import { t } from '../../../shared/i18n';
-import { useStore } from '../../../shared/store';
-import { Button } from '../../../shared/ui';
+import { useDraft, useStore } from '../../../shared/store';
+import { Button, seatLabel } from '../../../shared/ui';
 import type { Layout, ManageRing } from '../../../shared/orgtypes';
 import type { Seat } from '../../../shared/types';
 import { command, state } from '../org';
@@ -17,7 +17,6 @@ export function RingsPage() {
   const rings = (m.rings || []).filter((r) => r.status === 'active');
   const devices = m.devices || [];
   const [printing, setPrinting] = useState<ManageRing | null>(null);
-  const seatLabel = (x: Seat) => x.kind === 'head' ? t('org.seat.head') : x.kind === 'timekeeper' ? t('org.seat.timekeeper') : t('org.seat.judge', { n: x.number || 0 });
   const health = (device: string) => (ops.health || []).find((h) => h.device === device);
   const deviceLabel = (id: string) => { const d = devices.find((x) => x.id === id); return d ? d.label : id; };
   if (printing) {
@@ -80,9 +79,7 @@ export function RingsPage() {
 }
 
 function JoinCode(props: { value: string }) {
-  const [v, setV] = useState(props.value);
-  const [seen, setSeen] = useState(props.value);
-  if (seen !== props.value) { setSeen(props.value); setV(props.value); }
+  const [v, setV] = useDraft(props.value);
   return (
     <div class="row-fields">
       <input type="text" value={v} onInput={(e) => setV((e.target as HTMLInputElement).value)} data-testid="join-code" placeholder={t('org.rings.join_code.none')} />
@@ -94,10 +91,8 @@ function JoinCode(props: { value: string }) {
 function SeatCount(props: { ring: ManageRing }) {
   const judges = (props.ring.seats || []).filter((x) => x.kind === 'judge').length;
   const tk = (props.ring.seats || []).some((x) => x.kind === 'timekeeper');
-  const [n, setN] = useState(judges);
-  const [hasTK, setTK] = useState(tk);
-  const [seen, setSeen] = useState(judges + '/' + tk);
-  if (seen !== judges + '/' + tk) { setSeen(judges + '/' + tk); setN(judges); setTK(tk); }
+  const [n, setN] = useDraft(judges);
+  const [hasTK, setTK] = useDraft(tk);
   return (
     <span class="row-fields">
       <label class="field inline"><span>{t('org.rings.judges')}</span><input type="number" min={0} max={20} value={n} onInput={(e) => setN(Number((e.target as HTMLInputElement).value))} data-testid="judge-count" /></label>
@@ -108,9 +103,7 @@ function SeatCount(props: { ring: ManageRing }) {
 }
 
 function JudgeName(props: { seat: Seat }) {
-  const [v, setV] = useState(props.seat.judge_name || '');
-  const [seen, setSeen] = useState(props.seat.judge_name || '');
-  if (seen !== (props.seat.judge_name || '')) { setSeen(props.seat.judge_name || ''); setV(props.seat.judge_name || ''); }
+  const [v, setV] = useDraft(props.seat.judge_name || '');
   return (
     <span class="row-fields">
       <input type="text" value={v} onInput={(e) => setV((e.target as HTMLInputElement).value)} data-testid="judge-name" placeholder={t('org.rings.judge_name')} />
@@ -166,7 +159,7 @@ function LayoutEditor(props: { ring: ManageRing; layout: Layout }) {
       <div class="assignments">
         {judges.map((j) => (
           <span key={j.id} class="assignment">
-            {t('org.seat.judge', { n: j.number || 0 })}:
+            {seatLabel(j)}:
             {edit ? (
               <select value={edit[String(j.number)]} onChange={(e) => setEdit({ ...edit, [String(j.number)]: (e.target as HTMLSelectElement).value })} data-testid={'assign-' + j.number}>
                 <option value="">{t('shell.standby')}</option>

@@ -26,12 +26,13 @@ import { codeFor, codeHint, definition, findDeduction, rulesetsLoaded, styleGrou
 import { useStore } from '../../shared/store';
 import { formatDuration } from '../../shared/time';
 import { TimerPanel } from '../../shared/timer';
-import { Button, Confirm, Keypad, Modal, floorClass, floorLabel, formatScore, inRange } from '../../shared/ui';
+import { Button, Confirm, Keypad, Modal, floorClass, floorLabel, formatScore, inRange, seatLabel } from '../../shared/ui';
 import type { Adjustment, Panel, RingView, Routine, Score, ViewSeat } from '../../shared/types';
-import { seatName } from './app';
 import { ChecklistMatrix } from './checkmatrix';
+import { SeatDot, SeatWho, seatWho } from './seat';
 import { MarkGraph } from '../../shared/markgraph';
 import type { PublishRequest } from './publish';
+import { rejection } from '../../sync/sync';
 
 /**
  * How the result is made up (10.7), in a dialog over the page. It shows the
@@ -92,13 +93,9 @@ export function RoutineCard(props: { ring: RingView; routine: Routine; onPublish
     const done = (inputs && inputs.Dones || []).some((x) => x.panel === panel && x.position === position);
     return (
       <span class="mg-seat" data-testid={'input-' + seat.position} data-submitted={done ? 'true' : 'false'}>
-        <span class="mg-who">
-          <span>
-            <i class={`dot ${seat.connected ? 'ok' : 'bad'}`} /> <b>{seat.position}</b>{' '}
-            {done ? <span class="ok" data-testid="marks-done">{t('marks.done.given')}</span> : <span class="waiting" data-testid="waiting">{t('head.waiting.short')}</span>}
-          </span>
-          <small>{seatName(seat)}{seat.judge_name ? ` · ${seat.judge_name}` : ''}</small>
-        </span>
+        <SeatWho seat={seat} class="mg-who">
+          {done ? <span class="ok" data-testid="marks-done">{t('marks.done.given')}</span> : <span class="waiting" data-testid="waiting">{t('head.waiting.short')}</span>}
+        </SeatWho>
         {!published && done
           ? <Button class="small" onClick={() => void run('panel.reopen', { entry: routine.entry, panel, position })} testid={'reopen-' + seat.position}>{t('head.reopen')}</Button> : null}
       </span>
@@ -108,7 +105,7 @@ export function RoutineCard(props: { ring: RingView; routine: Routine; onPublish
   const run = async (kind: string, payload: Record<string, unknown>, target = routine.entry) => {
     setError('');
     const a = await s.command(kind, target, payload);
-    if (!a.accepted) setError(a.message || a.code || 'rejected');
+    if (!a.accepted) setError(rejection(a));
     return a;
   };
 
@@ -188,7 +185,7 @@ export function RoutineCard(props: { ring: RingView; routine: Routine; onPublish
                 {p.head_judge ? (
                   // The head judge's own score (11.11), a panel like a position's and the first of the row.
                   <div class={`seat-panel${head ? ' submitted' : ''}`} data-testid="head-row">
-                    <div class="sp-head"><span class="sp-seat"><b>{p.id}</b> {seatName({ kind: 'head' })}</span></div>
+                    <div class="sp-head"><span class="sp-seat"><b>{p.id}</b> {seatLabel({ kind: 'head' })}</span></div>
                     <div class="sp-score">
                       {head ? <span class="sp-value">{formatScore(head.value, p.range)}</span> : <span class="muted">—</span>}
                       {head && head.reopened ? <small class="muted">{t('head.reopened')}</small> : null}
@@ -274,7 +271,7 @@ function ScoreSeat(props: { panel: Panel; seat: ViewSeat; routine: Routine; onBe
   return (
     <div class={`seat-panel${sc ? ' submitted' : ''}`} data-testid={'input-' + seat.position} data-submitted={sc ? 'true' : 'false'}>
       <div class="sp-head">
-        <span class="sp-seat"><b>{seat.position}</b> <i class={`dot ${seat.connected ? 'ok' : 'bad'}`} /> {seat.judge_name || seatName(seat)}</span>
+        <span class="sp-seat"><b>{seat.position}</b> <SeatDot seat={seat} /> {seat.judge_name || seatLabel(seat)}</span>
       </div>
       <div class="sp-score">
         {sc ? <span class="sp-value" data-testid="score-value">{formatScore(sc.value, panel.range)}</span> : <span class="waiting" data-testid="waiting">{t('head.waiting.short')}</span>}
@@ -320,7 +317,7 @@ function InputRow(props: { panel: Panel; seat: ViewSeat; routine: Routine; def: 
   const locked = submitted && !reopened;
   return (
     <tr data-testid={'input-' + seat.position} data-submitted={submitted ? 'true' : 'false'}>
-      <td><i class={`dot ${seat.connected ? 'ok' : 'bad'}`} /> {seat.position} <small>{seatName(seat)}{seat.judge_name ? ` · ${seat.judge_name}` : ''}</small></td>
+      <td><SeatDot seat={seat} /> {seat.position} <small>{seatWho(seat)}</small></td>
       <td>{submitted ? cell : <span class="waiting" data-testid="waiting">{t('head.waiting.short')}</span>}</td>
       <td>
         {!published && locked
@@ -348,7 +345,7 @@ function BehalfDialog(props: { panel: Panel; position: string; routine: Routine;
     const payload: Record<string, unknown> = { entry: props.routine.entry, value };
     if (!own) { payload.panel = props.panel.id; payload.position = props.position; }
     const a = await sync().command('score.submit', props.routine.entry, payload);
-    if (a.accepted) props.onClose(); else setError(a.message || a.code || 'rejected');
+    if (a.accepted) props.onClose(); else setError(rejection(a));
   };
   // The cross at the top right is the way out, as a tap outside the dialog and Escape are.
   return (
@@ -383,7 +380,7 @@ function AddDeduction(props: { routine: Routine }) {
     setBusy(true);
     const a = await sync().command('adjustment.add', routine.entry, { entry: routine.entry, code: String(found.code) });
     setBusy(false);
-    if (a.accepted) setCode(''); else setError(a.message || a.code || 'rejected');
+    if (a.accepted) setCode(''); else setError(rejection(a));
   };
   return (
     <div class="add-deduction" data-testid="add-deduction">
@@ -444,7 +441,7 @@ function TimeDeduction(props: { routine: Routine }) {
     setBusy(true);
     const a = await sync().command('adjustment.add', routine.entry, { entry: routine.entry, value: amount.trim(), reason: t('head.time.reason.' + which, { s: seconds.trim() }) });
     setBusy(false);
-    if (a.accepted) { setAmount(''); setByHand(false); } else setError(a.message || a.code || 'rejected');
+    if (a.accepted) { setAmount(''); setByHand(false); } else setError(rejection(a));
   };
   const onEnter = (e: KeyboardEvent) => { if (e.key === 'Enter') void add(); };
   return (
@@ -495,7 +492,7 @@ function Adjustments(props: { ring: RingView; routine: Routine }) {
   const add = async (payload: Record<string, unknown>) => {
     setError('');
     const a = await sync().command('adjustment.add', routine.entry, { entry: routine.entry, ...payload });
-    if (a.accepted) { setAmount(''); setReason(''); setFilled(''); } else setError(a.message || a.code || 'rejected');
+    if (a.accepted) { setAmount(''); setReason(''); setFilled(''); } else setError(rejection(a));
   };
   const coded = def && reason.trim() ? findDeduction(def, reason.trim()) : null;
   const codedValue = coded ? codeFor(coded, styleGroup) : null;

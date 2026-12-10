@@ -3,18 +3,13 @@
 // endpoints, and the undo stack of compensating commands (13.9). The
 // organizer application is the one client that disables its controls while
 // offline, with the reason shown (16.4, design §6.3).
-import { Sync } from '../../sync/sync';
+import { Sync, rejection } from '../../sync/sync';
 import type { Answer, Connection, NoticeItem } from '../../sync/sync';
 import { Store } from '../../shared/store';
 import { applyTheme } from '../../shared/theme';
 import type { ManageView, OpsView } from '../../shared/orgtypes';
 import type { ResultsView } from '../../shared/results';
-
-import { pageVersion } from '../../shared/device';
-
-export const appVersion = pageVersion();
-export const wsURL = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws';
-const storageKey = 'tpz-organizer-' + location.host.replace(/[^a-z0-9]/gi, '_');
+import { appVersion, bearer, download as downloadFile, sessionToken, setSessionToken, storageKey, wsURL } from '../../shared/net';
 
 export interface Undo { label: string; kind: string; target: string; payload: unknown }
 
@@ -32,19 +27,15 @@ export interface OrgState {
 
 export const state = new Store<OrgState>({ connection: 'connecting', user: '', ops: null, manage: null, results: null, notices: [], undo: [], error: '' });
 
-export function token(): string {
-  try { return localStorage.getItem('tpz-session') || ''; } catch { return ''; }
-}
-export function setToken(t: string): void {
-  try { if (t) localStorage.setItem('tpz-session', t); else localStorage.removeItem('tpz-session'); } catch { /* none */ }
-}
+export const token = sessionToken;
+export const setToken = setSessionToken;
 
 let instance: Sync | null = null;
 
 export function start(user: string): Sync {
   if (instance) return instance;
   const sync = new Sync({
-    url: wsURL, appVersion, role: 'organizer', session: token(), views: ['ops', 'manage', 'results'], storageKey,
+    url: wsURL, appVersion, role: 'organizer', session: token(), views: ['ops', 'manage', 'results'], storageKey: storageKey('organizer'),
     onView: (view, data) => {
       if (view === 'ops') state.update((s) => ({ ...s, ops: data as OpsView }));
       else if (view === 'manage') {
@@ -88,7 +79,7 @@ export async function command(kind: string, target: string, payload: unknown, un
   if (a.accepted) {
     state.update((s) => ({ ...s, error: '', undo: undo ? s.undo.concat(undo).slice(-20) : s.undo }));
   } else if (a.code !== 'needs-confirmation') {
-    state.update((s) => ({ ...s, error: a.message || a.code || 'rejected' }));
+    state.update((s) => ({ ...s, error: rejection(a) }));
   }
   return a;
 }
@@ -106,7 +97,7 @@ export function clearError(): void { state.update((s) => ({ ...s, error: '' }));
 /** An HTTP call to the organizer endpoints with the session token. */
 export async function api<T = unknown>(method: string, path: string, body?: unknown): Promise<{ ok: boolean; status: number; data: T }> {
   const r = await fetch(path, {
-    method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token() },
+    method, headers: { 'Content-Type': 'application/json', ...bearer(token()) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   let data: unknown = null;
@@ -116,13 +107,13 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
 }
 
 /** A download of an organizer endpoint, with the token sent as a header. */
-export async function download(path: string, filename: string): Promise<void> {
-  const r = await fetch(path, { headers: { Authorization: 'Bearer ' + token() } });
-  const blob = await r.blob();
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url; a.download = filename; a.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+export function download(path: string, filename: string): Promise<void> {
+  return downloadFile(path, filename, token());
+}
+
+/** A record key made from a name: its lower-case letters and digits, joined by hyphens. */
+export function slug(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 }
 
 export function newID(prefix: string): string {

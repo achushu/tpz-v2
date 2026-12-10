@@ -3,7 +3,8 @@ package catalog
 import (
 	"encoding/json"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -41,11 +42,7 @@ func RunExamples(def *ruleset.Definition) ruleset.Problems {
 		if !res.Final.Equal(ex.Expect.Result) {
 			ps = append(ps, ruleset.Problem{Path: path + ".expect.result", Message: fmt.Sprintf("%q gives %s, not %s:\n  %s", ex.Name, res.Final, ex.Expect.Result, strings.Join(res.Explain(def), "\n  "))})
 		}
-		ids := make([]string, 0, len(ex.Expect.Components))
-		for id := range ex.Expect.Components {
-			ids = append(ids, id)
-		}
-		sort.Strings(ids)
+		ids := slices.Sorted(maps.Keys(ex.Expect.Components))
 		for _, id := range ids {
 			want := ex.Expect.Components[id]
 			c, ok := res.Components[id]
@@ -73,22 +70,14 @@ func exampleInputs(def *ruleset.Definition, ex ruleset.Example) (engine.Inputs, 
 	for _, a := range ex.Adjustments {
 		in.Adjustments = append(in.Adjustments, engine.Adjustment{Code: a.Code, Value: a.Value, Reason: a.Reason})
 	}
-	ids := make([]string, 0, len(ex.Inputs))
-	for id := range ex.Inputs {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
+	ids := slices.Sorted(maps.Keys(ex.Inputs))
 	for _, id := range ids {
 		p := def.Panel(id)
 		if p == nil {
 			return in, fmt.Errorf("no panel is called %q", id)
 		}
 		byPosition := ex.Inputs[id]
-		keys := make([]string, 0, len(byPosition))
-		for k := range byPosition {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
+		keys := slices.Sorted(maps.Keys(byPosition))
 		for _, key := range keys {
 			pos, err := parsePosition(key)
 			if err != nil {

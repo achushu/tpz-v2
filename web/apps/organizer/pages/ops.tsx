@@ -5,8 +5,8 @@
 // pause and resume, the readiness check and Ready? requests.
 import { useEffect, useState } from 'preact/hooks';
 import { t } from '../../../shared/i18n';
-import { useStore } from '../../../shared/store';
-import { Button } from '../../../shared/ui';
+import { usePoll, useStore } from '../../../shared/store';
+import { Button, seatLabel } from '../../../shared/ui';
 import type { Alert, Device, HealthStatus, OpsRing, Readiness, Thresholds } from '../../../shared/orgtypes';
 import { api, command, state, sync } from '../org';
 
@@ -68,7 +68,6 @@ function RingCard(props: { ring: OpsRing; health: Map<string, HealthStatus>; dev
   const r = props.ring;
   const [mode, setMode] = useState('live');
   const [message, setMessage] = useState('');
-  const seatLabel = (x: { kind: string; number?: number }) => x.kind === 'head' ? t('org.seat.head') : x.kind === 'timekeeper' ? t('org.seat.timekeeper') : t('org.seat.judge', { n: x.number || 0 });
   return (
     <section class="card ring-card" data-testid={'ops-ring-' + r.ring.key}>
       <div class="row-fields">
@@ -137,7 +136,7 @@ function DeviceList(props: { statuses: HealthStatus[]; devices: Device[]; rings:
             return (
               <tr key={h.device} class={'rating-' + h.rating} data-testid={'device-' + h.device} data-rating={h.rating}>
                 <td>{label(h.device)} <small class="muted">{h.device.slice(0, 6)}</small></td>
-                <td>{where ? `${where.ring.name} · ${where.seat.kind === 'judge' ? t('org.seat.judge', { n: where.seat.number || 0 }) : where.seat.kind}${where.seat.position ? ' · ' + where.seat.position : ''}${where.seat.judge_name ? ' · ' + where.seat.judge_name : ''}` : sb ? t('org.rings.standby') : ''}</td>
+                <td>{where ? `${where.ring.name} · ${seatLabel(where.seat)}${where.seat.position ? ' · ' + where.seat.position : ''}${where.seat.judge_name ? ' · ' + where.seat.judge_name : ''}` : sb ? t('org.rings.standby') : ''}</td>
                 <td><span class={'rating ' + h.rating}>{h.rating}</span>{h.signals && h.signals.length ? <small class="muted"> {h.signals.join(', ')}</small> : null}</td>
                 <td>{h.connected ? t('head.connected') + (h.connected_since ? ' ' + ago(h.connected_since) : '') : t('head.disconnected') + ' ' + ago(h.last_seen)}</td>
                 <td>{h.connected ? `${ms(h.rtt)} / ${ms(h.rtt_median)} ±${ms(h.jitter)} · ${t('org.ops.missed', { n: h.missed })}` : ''}</td>
@@ -189,7 +188,7 @@ function MoveToSeat(props: { device: string; rings: OpsRing[] }) {
     <span class="row-fields">
       <select value={seat} onChange={(e) => setSeat((e.target as HTMLSelectElement).value)} data-testid="act-seat">
         <option value="">{t('org.ops.move_seat')}</option>
-        {props.rings.flatMap((r) => (r.seats || []).map((x) => <option key={x.id} value={x.id}>{r.ring.name} · {x.kind === 'judge' ? t('org.seat.judge', { n: x.number || 0 }) : x.kind}{x.device ? ' (' + t('join.held') + ')' : ''}</option>))}
+        {props.rings.flatMap((r) => (r.seats || []).map((x) => <option key={x.id} value={x.id}>{r.ring.name} · {seatLabel(x)}{x.device ? ' (' + t('join.held') + ')' : ''}</option>))}
       </select>
       <select value={when} onChange={(e) => setWhen((e.target as HTMLSelectElement).value)}><option value="now">{t('org.rings.now')}</option><option value="next-event">{t('org.rings.next_event')}</option></select>
       <Button disabled={!seat} onClick={() => { void command('seat.assign', seat, { seat, device: props.device, when }); setSeat(''); }} testid="act-seat-go">{t('org.rings.move')}</Button>
@@ -234,7 +233,7 @@ function ReadinessPanel(props: { rings: OpsRing[] }) {
   const [rep, setRep] = useState<Readiness | null>(null);
   const [ring, setRing] = useState('');
   const load = async () => { const r = await api<Readiness>('GET', '/api/ops/readiness'); if (r.ok) setRep(r.data); };
-  useEffect(() => { void load(); const id = window.setInterval(() => void load(), 5000); return () => window.clearInterval(id); }, []);
+  usePoll(load, 5000);
   const items = (rep && rep.items || []).filter((i) => !ring || !i.ring || i.ring === ring);
   const worst = items.reduce((w, i) => (rank(i.verdict) > rank(w) ? i.verdict : w), 'pass');
   return (

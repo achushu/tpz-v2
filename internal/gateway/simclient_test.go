@@ -20,40 +20,36 @@ import (
 	"tpz/internal/clock"
 	"tpz/internal/command"
 	"tpz/internal/domain"
+	"tpz/internal/domain/domaintest"
 	"tpz/internal/health"
 	"tpz/internal/store"
 )
 
 var ctx = context.Background()
 
-// testServer is a gateway over a fresh competition with one ring of five
-// seats and a USWU event with three entries.
+// testServer is a gateway over the Lakeside competition (domaintest): one
+// ring of five judges and a USWU event with three entries.
 type testServer struct {
+	*domaintest.World
 	t       *testing.T
-	s       *store.Store
-	m       *domain.Model
 	g       *Server
 	mon     *health.Monitor
 	http    *httptest.Server
 	ring    string
 	entries []string
 	seats   map[string]domain.Seat
-	n       int
 }
 
-var organizer = store.Actor{Kind: store.ActorUser, ID: "organizer"}
+var organizer = domaintest.Organizer
 
 func newTestServer(t *testing.T) *testServer {
 	t.Helper()
-	dir := t.TempDir()
-	m := domain.New(nil, &domain.Counter{})
-	s, err := store.Open(dir, m, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.MkdirAll(filepath.Join(dir, "devices"), 0o755)
-	ts := &testServer{t: t, s: s, m: m, seats: map[string]domain.Seat{}}
-	ts.mon, err = health.Open(dir, func(device string) (bool, string, string) {
+	w := domaintest.New(t, nil)
+	s := w.Store
+	os.MkdirAll(filepath.Join(w.Dir, "devices"), 0o755)
+	ts := &testServer{World: w, t: t}
+	var err error
+	ts.mon, err = health.Open(w.Dir, func(device string) (bool, string, string) {
 		var seat *domain.Seat
 		s.Read(ctx, func(tx *sql.Tx) error { seat, _ = domain.SeatOfDevice(tx, device); return nil })
 		if seat == nil {
@@ -64,43 +60,16 @@ func newTestServer(t *testing.T) *testServer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ts.g = New(s, m, ts.mon)
+	ts.g = New(s, w.Model, ts.mon)
 	ts.g.AllowInsecureOrigins = true
 	ts.g.Logf = func(format string, args ...any) { t.Logf(format, args...) }
 	ts.http = httptest.NewServer(ts.g.Handler())
 	ts.g.Address = ts.http.URL
-	t.Cleanup(func() { ts.http.Close(); ts.mon.Close(); s.Close() })
+	t.Cleanup(func() { ts.http.Close(); ts.mon.Close() }) // before the world closes its store
 
-	ts.do(organizer, &domain.CompetitionCreate{Name: "Lakeside Open"})
-	ring := &domain.RingCreate{Key: "ring-1", Name: "Ring 1"}
-	ts.do(organizer, ring)
-	ts.ring = ring.ID
-	ts.do(organizer, &domain.RingSeats{Ring: ts.ring, Judges: 5, Timekeeper: true})
-	ev := &domain.EventCreate{Key: "us", Name: "USWU", RingKey: "ring-1", Ruleset: domain.RulesetRef{ID: "uswu-ten-point", Version: 1}}
-	ts.do(organizer, ev)
-	for i := 0; i < 3; i++ {
-		c := &domain.CompetitorCreate{Key: fmt.Sprint("c", i), Name: fmt.Sprint("Competitor ", i)}
-		ts.do(organizer, c)
-		en := &domain.EntryCreate{Key: fmt.Sprint("us/c", i), Event: ev.ID, Competitor: c.ID}
-		ts.do(organizer, en)
-		ts.entries = append(ts.entries, en.ID)
-	}
-	s.Read(ctx, func(tx *sql.Tx) error {
-		list, _ := domain.ListSeats(tx, ts.ring)
-		for _, st := range list {
-			ts.seats[st.Label()] = st
-		}
-		return nil
-	})
+	l := w.Lakeside(nil)
+	ts.ring, ts.entries, ts.seats = l.Ring.ID, l.Entries, l.Ring.Seats
 	return ts
-}
-
-func (ts *testServer) do(actor store.Actor, c domain.Command) {
-	ts.t.Helper()
-	ts.n++
-	if _, err := ts.m.Do(ctx, ts.s, domain.Request{ID: fmt.Sprint("setup", ts.n), Actor: actor}, c); err != nil {
-		ts.t.Fatalf("%s: %v", c.Kind(), err)
-	}
 }
 
 func (ts *testServer) wsURL() string { return "ws" + strings.TrimPrefix(ts.http.URL, "http") + "/ws" }
@@ -348,7 +317,7 @@ func (ts *testServer) organizerToken() string {
 		return resp.StatusCode, out
 	}
 	var first bool
-	ts.s.Read(ctx, func(tx *sql.Tx) error { first, _ = auth.FirstStart(tx); return nil })
+	ts.Store.Read(ctx, func(tx *sql.Tx) error { first, _ = auth.FirstStart(tx); return nil })
 	if first {
 		if code, out := post("/api/first-start", `{"name":"organizer","password":"correct horse battery"}`, nil); code != 200 {
 			ts.t.Fatalf("first start %d %v", code, out)

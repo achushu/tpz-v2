@@ -35,7 +35,8 @@ func (g *Server) configureBackups(tx *sql.Tx) {
 	g.Backups.Configure(backup.ConfigOf(comp.Settings))
 }
 
-// exportInfo is what a backup's manifest records about this server.
+// exportInfo is what the manifest of a backup or an export records about this
+// server and its competition.
 func (g *Server) exportInfo() store.ExportInfo {
 	info := store.ExportInfo{ServerAddress: g.Address, Program: "tpz " + g.Version}
 	g.store.Read(context.Background(), func(tx *sql.Tx) error {
@@ -59,7 +60,7 @@ func (g *Server) serveBackupStatus(w http.ResponseWriter, r *http.Request) {
 // writes there instead of the configured location.
 func (g *Server) serveBackupNow(w http.ResponseWriter, r *http.Request) {
 	if g.Backups == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "backups are not available in this server"})
+		writeError(w, http.StatusServiceUnavailable, "backups are not available in this server")
 		return
 	}
 	var req struct {
@@ -77,7 +78,7 @@ func (g *Server) serveBackupNow(w http.ResponseWriter, r *http.Request) {
 		rec, err = g.Backups.Now(r.Context())
 	}
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, rec)
@@ -97,19 +98,19 @@ func (g *Server) serveRestore(w http.ResponseWriter, r *http.Request) {
 	})
 	seq, _ = g.store.LastSeq(r.Context())
 	if !first || seq > 0 {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "this location already holds a competition; restore into an empty location"})
+		writeError(w, http.StatusConflict, "this location already holds a competition; restore into an empty location")
 		return
 	}
 	tmp, err := os.CreateTemp(g.store.Location(), ".upload-*.zip")
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot write the upload"})
+		writeError(w, http.StatusInternalServerError, "cannot write the upload")
 		return
 	}
 	defer os.Remove(tmp.Name())
 	_, err = io.Copy(tmp, http.MaxBytesReader(w, r.Body, 4<<30))
 	tmp.Close()
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "the upload did not complete"})
+		writeError(w, http.StatusBadRequest, "the upload did not complete")
 		return
 	}
 	m, staging, err := g.store.Replace(r.Context(), tmp.Name())
@@ -118,7 +119,7 @@ func (g *Server) serveRestore(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, store.ErrNotEmpty) {
 			status = http.StatusConflict
 		}
-		writeJSON(w, status, map[string]string{"error": err.Error()})
+		writeError(w, status, err.Error())
 		return
 	}
 	defer os.RemoveAll(staging)

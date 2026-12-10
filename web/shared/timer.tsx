@@ -11,6 +11,7 @@ import { useTick } from './store';
 import { formatClock, formatDuration, timerReading } from './time';
 import { Button, Confirm } from './ui';
 import type { Routine } from './types';
+import { rejection } from '../sync/sync';
 
 export function TimerPanel(props: { routines: Routine[]; sync: Sync; limits?: string[]; big?: boolean; compact?: boolean; pair?: boolean }) {
   const sync = props.sync;
@@ -33,17 +34,17 @@ export function TimerPanel(props: { routines: Routine[]; sync: Sync; limits?: st
     const at = sync.instant();
     if (!at) return;
     const a = await sync.command('timer.start', first.entry, { entry: first.entry, at });
-    if (!a.accepted) setLate(a.message || a.code || 'rejected');
+    if (!a.accepted) setLate(rejection(a));
   };
   const stop = async (r: Routine) => {
     const at = sync.instant();
     if (!at) return;
     const a = await sync.command('timer.stop', r.entry, { entry: r.entry, at });
-    if (!a.accepted) setLate(a.message || a.code || 'rejected');
+    if (!a.accepted) setLate(rejection(a));
   };
   const reset = async (r: Routine) => {
     const a = await sync.command('timer.reset', r.entry, { entry: r.entry, confirm: 'confirmed' });
-    if (!a.accepted) setLate(a.message || a.code || 'rejected');
+    if (!a.accepted) setLate(rejection(a));
   };
 
   return (

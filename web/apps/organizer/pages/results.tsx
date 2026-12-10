@@ -4,8 +4,8 @@
 // feed's settings, relay keys and the relays' records (25.1–25.5, 25.14).
 import { useEffect, useState } from 'preact/hooks';
 import { t } from '../../../shared/i18n';
-import { useStore } from '../../../shared/store';
-import { Button } from '../../../shared/ui';
+import { useDraft, useStore } from '../../../shared/store';
+import { Button, Modal } from '../../../shared/ui';
 import { ExportBar, ResultsBody } from '../../../shared/results';
 import type { AllAroundGroup, EventStandings, ResultsView, RoutineDetail, StandingDeductions } from '../../../shared/results';
 import type { RelayStatus } from '../../../shared/orgtypes';
@@ -59,29 +59,29 @@ export function ResultsPage() {
   );
 }
 
-/** The entries of each tied group, with labels, for the resolution form. */
-function tiedEntries(es: EventStandings): { id: string; label: string }[][] {
-  const groups: { id: string; label: string }[][] = [];
-  let cur: { id: string; label: string }[] = [];
+type Tied = { id: string; label: string };
+
+/** The standings tied on one rank, group by group, each named as `item` names it for the resolution form. */
+function tiedGroups<T extends { rank?: number; tied?: boolean }>(ranked: T[] | null, item: (st: T) => Tied): Tied[][] {
+  const groups: Tied[][] = [];
+  let cur: Tied[] = [];
   let rank = -1;
-  for (const st of es.ranked || []) {
-    if (st.tied && st.rank === rank) cur.push({ id: st.entry, label: st.competitor.name });
-    else { if (cur.length > 1) groups.push(cur); cur = st.tied ? [{ id: st.entry, label: st.competitor.name }] : []; rank = st.rank; }
+  for (const st of ranked || []) {
+    if (st.tied && st.rank === rank) cur.push(item(st));
+    else { if (cur.length > 1) groups.push(cur); cur = st.tied ? [item(st)] : []; rank = st.rank || -1; }
   }
   if (cur.length > 1) groups.push(cur);
   return groups;
 }
 
-function tiedCompetitors(g: AllAroundGroup): { id: string; label: string }[][] {
-  const groups: { id: string; label: string }[][] = [];
-  let cur: { id: string; label: string }[] = [];
-  let rank = -1;
-  for (const st of g.ranked || []) {
-    if (st.tied && st.rank === rank) cur.push({ id: st.competitor.id, label: st.competitor.name });
-    else { if (cur.length > 1) groups.push(cur); cur = st.tied ? [{ id: st.competitor.id, label: st.competitor.name }] : []; rank = st.rank || -1; }
-  }
-  if (cur.length > 1) groups.push(cur);
-  return groups;
+/** The entries of each tied group of an event (15.2). */
+function tiedEntries(es: EventStandings): Tied[][] {
+  return tiedGroups(es.ranked, (st) => ({ id: st.entry, label: st.competitor.name }));
+}
+
+/** The competitors of each tied group of an all-around group (24.4). */
+function tiedCompetitors(g: AllAroundGroup): Tied[][] {
+  return tiedGroups(g.ranked, (st) => ({ id: st.competitor.id, label: st.competitor.name }));
 }
 
 /** Manual tie resolution (15.2, 24.4): order the tied group, give a reason. */
@@ -106,19 +106,17 @@ function TieTools(props: { scope: string; pending: boolean; tied: { id: string; 
       ))}
       {props.pending && group.length ? <Button kind="primary" onClick={() => setOpen(!open)} testid="resolve-tie">{t('results.resolve')}</Button> : null}
       {open ? (
-        <div class="modal" onClick={() => setOpen(false)}>
-          <div class="dialog" onClick={(e) => e.stopPropagation()} data-testid="resolve-dialog">
-            <h3>{t('results.resolve.title')}</h3>
-            <ol class="resolve-order">
-              {ordered.map((id, i) => <li key={id} data-testid={'resolve-' + id}>{group.find((x) => x.id === id)!.label} <Button onClick={() => move(i, -1)} testid="resolve-up">↑</Button><Button onClick={() => move(i, 1)} testid="resolve-down">↓</Button></li>)}
-            </ol>
-            <label class="field"><span>{t('results.resolve.reason')}</span><input type="text" value={reason} onInput={(e) => setReason((e.target as HTMLInputElement).value)} data-testid="resolve-reason" /></label>
-            <div class="row-fields">
-              <Button kind="primary" disabled={!reason.trim()} onClick={() => void save()} testid="resolve-save">{t('results.resolve.save')}</Button>
-              <Button onClick={() => setOpen(false)}>{t('join.confirm.no')}</Button>
-            </div>
+        <Modal onClose={() => setOpen(false)} testid="resolve-dialog">
+          <h3>{t('results.resolve.title')}</h3>
+          <ol class="resolve-order">
+            {ordered.map((id, i) => <li key={id} data-testid={'resolve-' + id}>{group.find((x) => x.id === id)!.label} <Button onClick={() => move(i, -1)} testid="resolve-up">↑</Button><Button onClick={() => move(i, 1)} testid="resolve-down">↓</Button></li>)}
+          </ol>
+          <label class="field"><span>{t('results.resolve.reason')}</span><input type="text" value={reason} onInput={(e) => setReason((e.target as HTMLInputElement).value)} data-testid="resolve-reason" /></label>
+          <div class="row-fields">
+            <Button kind="primary" disabled={!reason.trim()} onClick={() => void save()} testid="resolve-save">{t('results.resolve.save')}</Button>
+            <Button onClick={() => setOpen(false)}>{t('join.confirm.no')}</Button>
           </div>
-        </div>
+        </Modal>
       ) : null}
     </span>
   );
@@ -131,9 +129,8 @@ function AllAroundTab(props: { data: ResultsView; settings: Record<string, unkno
   const minimum = Number(st.all_around_minimum ?? count);
   const groupBy = (st.all_around_group_by as string[] | undefined) ?? ['age-group', 'gender'];
   const counted = (st.all_around_events as string[] | undefined) ?? [];
-  const [c, setC] = useState(String(count));
-  const [mn, setMn] = useState(String(minimum));
-  useEffect(() => { setC(String(count)); setMn(String(minimum)); }, [count, minimum]);
+  const [c, setC] = useDraft(String(count));
+  const [mn, setMn] = useDraft(String(minimum));
   return (
     <div class="page">
       <section class="card" data-testid="aa-config">

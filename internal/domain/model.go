@@ -37,6 +37,7 @@ const (
 	CodeWrongState   = "wrong-state"        // the record is not in a state that allows this
 	CodeConfirmation = "needs-confirmation" // the command is valid but must be confirmed (3.6, 13.6)
 	CodeRuleset      = "ruleset"            // the ruleset is missing or rejects the content
+	CodeNotEntitled  = "not-entitled"       // the sender may not issue this command, or not for this record
 )
 
 // Rejection is why a command was refused. Details carries structured

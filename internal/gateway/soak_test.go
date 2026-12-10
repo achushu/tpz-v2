@@ -134,7 +134,7 @@ func TestCapacityDay(t *testing.T) {
 	var comps []string
 	for i := 0; i < competitors; i++ {
 		c := &domain.CompetitorCreate{Key: fmt.Sprint("s", i), Name: fmt.Sprintf("Athlete %03d", i), Bib: fmt.Sprint(1000 + i)}
-		ts.do(organizer, c)
+		ts.Do(organizer, c)
 		comps = append(comps, c.ID)
 	}
 	n := 0
@@ -142,19 +142,19 @@ func TestCapacityDay(t *testing.T) {
 		for e := 0; e < eventsPerRing; e++ {
 			key := fmt.Sprintf("r%d-e%d", ri+1, e+1)
 			ev := &domain.EventCreate{Key: key, Name: fmt.Sprintf("Ring %d event %d", ri+1, e+1), Ring: r.id, Ruleset: uswuRef}
-			ts.do(organizer, ev)
+			ts.Do(organizer, ev)
 			r.events = append(r.events, ev.ID)
 			for k := 0; k < entriesPerEvent; k++ {
 				comp := comps[n%competitors]
 				en := &domain.EntryCreate{Key: fmt.Sprintf("%s/%d", key, n), Event: ev.ID, Competitor: comp}
-				ts.do(organizer, en)
+				ts.Do(organizer, en)
 				r.entries[ev.ID] = append(r.entries[ev.ID], en.ID)
 				n++
 			}
 		}
 	}
 	entries := 0
-	ts.s.Read(ctx, func(tx *sql.Tx) error {
+	ts.Store.Read(ctx, func(tx *sql.Tx) error {
 		for _, r := range v.rings {
 			for _, ev := range r.events {
 				list, _ := domain.ListEntries(tx, ev)
@@ -199,7 +199,7 @@ func TestCapacityDay(t *testing.T) {
 	// latency measurement uses one ring's display without a drain.
 	clock := &fakeNow{t: time.Now()}
 	ts.mon.SetClock(clock.now)
-	seqBefore, _ := ts.s.LastSeq(ctx)
+	seqBefore, _ := ts.Store.LastSeq(ctx)
 	bytesBefore := v.storeBytes()
 	heapBefore := heap()
 
@@ -277,7 +277,7 @@ func TestCapacityDay(t *testing.T) {
 		}
 	}
 	elapsed := time.Since(start)
-	seqAfter, _ := ts.s.LastSeq(ctx)
+	seqAfter, _ := ts.Store.LastSeq(ctx)
 	bytesAfter := v.storeBytes()
 	heapAfter := heap()
 	rows := v.healthRows()
@@ -318,7 +318,7 @@ func TestCapacityDay(t *testing.T) {
 			t.Errorf("%s rated %s: %v", st.Label, st.Rating, st.Signals)
 		}
 	}
-	if err := ts.s.Verify(ctx); err != nil {
+	if err := ts.Store.Verify(ctx); err != nil {
 		t.Error(err)
 	}
 	_ = standby
@@ -333,7 +333,7 @@ func TestOvernightIdle(t *testing.T) {
 	v.event(v.rings[1], "beg", "Beginner", uswuRef, "", false, 3, nil)
 	token := ts.organizerToken()
 	org := &httpClient{t: t, base: ts.http.URL, token: token}
-	ts.g.Checks = health.DefaultServerChecks{Location: ts.s.Location(), Address: ts.http.URL}
+	ts.g.Checks = health.DefaultServerChecks{Location: ts.Store.Location(), Address: ts.http.URL}
 	var all []*client
 	for _, r := range v.rings {
 		v.connect(r)
@@ -346,7 +346,7 @@ func TestOvernightIdle(t *testing.T) {
 	}
 	// The evening: everything seated and good; the readiness check passes
 	// for every seat (19.11).
-	ts.do(organizer, &domain.CompetitionStatus{Status: domain.StatusRunning})
+	ts.Do(organizer, &domain.CompetitionStatus{Status: domain.StatusRunning})
 	var rep health.Report
 	org.getJSON("/api/ops/readiness", &rep)
 	for _, it := range rep.Items {
@@ -361,7 +361,7 @@ func TestOvernightIdle(t *testing.T) {
 	heapBefore := heap()
 	// Pause (19.10) and leave. Half the tablets sleep — their connections
 	// drop — and the rest stay connected but silent, as a frozen page is.
-	ts.do(organizer, &domain.CompetitionStatus{Status: domain.StatusPaused})
+	ts.Do(organizer, &domain.CompetitionStatus{Status: domain.StatusPaused})
 	for i, c := range all {
 		if i%2 == 0 {
 			c.close()
@@ -416,7 +416,7 @@ func TestOvernightIdle(t *testing.T) {
 	}
 	// Resume: the readiness check reflects the morning — every seat held,
 	// connected and good (19.11, 19.12).
-	ts.do(organizer, &domain.CompetitionStatus{Status: domain.StatusRunning})
+	ts.Do(organizer, &domain.CompetitionStatus{Status: domain.StatusRunning})
 	var awake []*client
 	for _, r := range v.rings {
 		awake = append(awake, r.hj, r.tk)

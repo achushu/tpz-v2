@@ -238,23 +238,37 @@ func (page *Page) build(q domain.DB, m *domain.Model, log []store.Entry, now tim
 			add(p.Both.Entry, p.BothRecord.Seq, p.BothRecord.DurationMS)
 		}
 	}
-	// Attributes.
+	// Attributes. A list that cannot be read fails the page: estimates from
+	// part of the competition would look like estimates of all of it.
 	ringNames := map[string]string{}
-	rings, _ := domain.ListRings(q)
+	rings, err := domain.ListRings(q)
+	if err != nil {
+		return err
+	}
 	for _, r := range rings {
 		ringNames[r.ID] = r.Name
 	}
 	events := map[string]domain.Event{}
-	for _, ev := range must(domain.ListEvents(q, "")) {
+	eventList, err := domain.ListEvents(q, "")
+	if err != nil {
+		return err
+	}
+	for _, ev := range eventList {
 		events[ev.ID] = ev
 	}
 	competitors := map[string]domain.Competitor{}
-	for _, c := range must(domain.ListCompetitors(q)) {
+	competitorList, err := domain.ListCompetitors(q)
+	if err != nil {
+		return err
+	}
+	for _, c := range competitorList {
 		competitors[c.ID] = c
 	}
 	breaks := map[string][]domain.Break{}
 	for id := range ringNames {
-		breaks[id], _ = domain.ListBreaks(q, id)
+		if breaks[id], err = domain.ListBreaks(q, id); err != nil {
+			return err
+		}
 	}
 	// Measurements: per ring, the previous first publication outside the pair.
 	byRing := map[string][]publication{}
@@ -331,8 +345,6 @@ func (page *Page) build(q domain.DB, m *domain.Model, log []store.Entry, now tim
 	}
 	return nil
 }
-
-func must[T any](v T, err error) T { return v }
 
 // ---- statistics (26.8) ----
 

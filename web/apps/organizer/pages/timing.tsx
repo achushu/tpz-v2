@@ -4,7 +4,7 @@
 // with breakdowns; exclusions; CSV export. Organizer-only (26.11).
 import { useEffect, useState } from 'preact/hooks';
 import { t } from '../../../shared/i18n';
-import { useStore } from '../../../shared/store';
+import { usePoll, useStore } from '../../../shared/store';
 import { Button } from '../../../shared/ui';
 import type { TimingPage as Page, TimingStats } from '../../../shared/orgtypes';
 import { api, command, download, state } from '../org';
@@ -24,7 +24,7 @@ export function TimingPage() {
   const load = async () => { const r = await api<Page>('GET', '/api/timing'); if (r.ok) setPage(r.data); };
   // Estimates update live: on every change the ops view reports (26.6) and every half minute.
   useEffect(() => { void load(); }, [s.ops && s.ops.rings ? JSON.stringify(s.ops.rings.map((r) => [r.published, r.current])) : '', s.manage ? (s.manage.rings || []).map((r) => (r.breaks || []).length).join() : '']);
-  useEffect(() => { const id = window.setInterval(() => void load(), 30000); return () => window.clearInterval(id); }, []);
+  usePoll(load, 30000, false);
   const rings = (s.manage && s.manage.rings || []).filter((r) => r.status === 'active');
   if (!page) return <p class="muted">…</p>;
   const groups = Array.from(new Set((page.statistics || []).map((x) => x.group)));

@@ -9,10 +9,10 @@
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { t } from '../../../shared/i18n';
-import { useStore } from '../../../shared/store';
-import { Button, Confirm } from '../../../shared/ui';
+import { useDraft, useStore } from '../../../shared/store';
+import { Button, Confirm, Modal } from '../../../shared/ui';
 import type { CompetitorRecord, ManageEntry, ManageEvent, ManageRing } from '../../../shared/orgtypes';
-import { command, newID, state } from '../org';
+import { command, newID, slug, state } from '../org';
 
 type Pending = { text: string; yes: string; run: (confirm: string) => Promise<unknown>; options?: { label: string; confirm: string }[] };
 
@@ -56,7 +56,7 @@ export function EventsPage() {
         <div class="row-fields">
           <h2>{t('org.events.rings')}</h2>
           <input type="text" placeholder={t('org.events.ring.new')} value={newRing} onInput={(e) => setNewRing((e.target as HTMLInputElement).value)} data-testid="ring-new-name" />
-          <Button kind="primary" disabled={!newRing.trim()} onClick={() => { const id = newID('r'); void command('ring.create', id, { id, key: newRing.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''), name: newRing.trim() }); setNewRing(''); }} testid="ring-create">{t('org.events.ring.create')}</Button>
+          <Button kind="primary" disabled={!newRing.trim()} onClick={() => { const id = newID('r'); void command('ring.create', id, { id, key: slug(newRing), name: newRing.trim() }); setNewRing(''); }} testid="ring-create">{t('org.events.ring.create')}</Button>
           <label><input type="checkbox" checked={showRetired} onChange={(e) => setShowRetired((e.target as HTMLInputElement).checked)} /> {t('org.roster.retired')}</label>
         </div>
         {rings.filter((r) => showRetired || r.status === 'active').map((r, i, all) => (
@@ -68,26 +68,24 @@ export function EventsPage() {
         ))}
       </section>
       {newEvent ? (
-        <div class="modal" data-testid="event-form">
-          <div class="dialog">
-            <h2>{t('org.events.event.new')}</h2>
-            <label class="field"><span>{t('org.events.event.name')}</span><input type="text" value={newEvent.name} onInput={(e) => setNewEvent({ ...newEvent, name: (e.target as HTMLInputElement).value })} data-testid="event-name" /></label>
-            <label class="field"><span>{t('org.events.event.ruleset')}</span>
-              <select value={newEvent.ruleset} onChange={(e) => setNewEvent({ ...newEvent, ruleset: (e.target as HTMLSelectElement).value })} data-testid="event-ruleset">
-                {(m.rulesets || []).map((r) => <option key={r.id + r.version} value={r.id + '/' + r.version}>{r.name} v{r.version}</option>)}
-              </select></label>
-            <label class="field"><span>{t('org.events.event.style')}</span><input type="text" value={newEvent.style} onInput={(e) => setNewEvent({ ...newEvent, style: (e.target as HTMLInputElement).value })} data-testid="event-style" /></label>
-            <div class="actions">
-              <Button onClick={() => setNewEvent(null)}>{t('head.cancel')}</Button>
-              <Button kind="primary" disabled={!newEvent.name.trim()} testid="event-create" onClick={() => {
-                const [rid, rv] = newEvent.ruleset.split('/');
-                const id = newID('e');
-                void command('event.create', id, { id, key: newEvent.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''), name: newEvent.name.trim(), ring: newEvent.ring, ruleset: { id: rid, version: Number(rv) }, style: newEvent.style.trim(), labels: {} });
-                setNewEvent(null);
-              }}>{t('org.events.event.create')}</Button>
-            </div>
+        <Modal form onClose={() => setNewEvent(null)} testid="event-form">
+          <h2>{t('org.events.event.new')}</h2>
+          <label class="field"><span>{t('org.events.event.name')}</span><input type="text" value={newEvent.name} onInput={(e) => setNewEvent({ ...newEvent, name: (e.target as HTMLInputElement).value })} data-testid="event-name" /></label>
+          <label class="field"><span>{t('org.events.event.ruleset')}</span>
+            <select value={newEvent.ruleset} onChange={(e) => setNewEvent({ ...newEvent, ruleset: (e.target as HTMLSelectElement).value })} data-testid="event-ruleset">
+              {(m.rulesets || []).map((r) => <option key={r.id + r.version} value={r.id + '/' + r.version}>{r.name} v{r.version}</option>)}
+            </select></label>
+          <label class="field"><span>{t('org.events.event.style')}</span><input type="text" value={newEvent.style} onInput={(e) => setNewEvent({ ...newEvent, style: (e.target as HTMLInputElement).value })} data-testid="event-style" /></label>
+          <div class="actions">
+            <Button onClick={() => setNewEvent(null)}>{t('head.cancel')}</Button>
+            <Button kind="primary" disabled={!newEvent.name.trim()} testid="event-create" onClick={() => {
+              const [rid, rv] = newEvent.ruleset.split('/');
+              const id = newID('e');
+              void command('event.create', id, { id, key: slug(newEvent.name), name: newEvent.name.trim(), ring: newEvent.ring, ruleset: { id: rid, version: Number(rv) }, style: newEvent.style.trim(), labels: {} });
+              setNewEvent(null);
+            }}>{t('org.events.event.create')}</Button>
           </div>
-        </div>
+        </Modal>
       ) : null}
       {pending ? (
         <Confirm text={pending.text} yes={pending.options ? pending.options[pending.options.length - 1].label : pending.yes} danger testid="guard-confirm" onNo={() => setPending(null)}
@@ -103,9 +101,7 @@ type Guarded = (kind: string, target: string, payload: Record<string, unknown>, 
 
 function RingBlock(props: { ring: ManageRing; events: ManageEvent[]; allRings: ManageRing[]; rulesets: { id: string; version: number; name: string }[]; first: boolean; last: boolean; prev: ManageRing | null; next: ManageRing | null; onNewEvent: () => void; selected: string; onSelect: (e: ManageEvent) => void; detail: (e: ManageEvent) => ComponentChildren; guarded: Guarded }) {
   const r = props.ring;
-  const [name, setName] = useState(r.name);
-  const [seen, setSeen] = useState(r.name);
-  if (seen !== r.name) { setSeen(r.name); setName(r.name); }
+  const [name, setName] = useDraft(r.name);
   const rename = () => void command('ring.update', r.id, { id: r.id, name }, { label: t('org.undo.rename', { name: r.name }), kind: 'ring.update', target: r.id, payload: { id: r.id, name: r.name } });
   const move = (place: Record<string, string>) => void command('ring.update', r.id, { id: r.id, place });
   const retire = () => void props.guarded('ring.update', r.id, { id: r.id, status: 'retired' }, { label: t('org.undo.retire', { name: r.name }), kind: 'ring.update', target: r.id, payload: { id: r.id, status: 'active' } });
@@ -157,7 +153,7 @@ function EventDetail(props: { event: ManageEvent; rings: ManageRing[]; rulesets:
     props.guarded('entry.update', x.id, { id: x.id, ...payload }, undo ? { label: label || t('org.undo.edit', { name: x.competitor_record.name }), kind: 'entry.update', target: x.id, payload: { id: x.id, ...undo } } : undefined);
   const doSplit = async () => {
     if (!split || !split.name.trim() || !split.entries.size) return;
-    const a = await command('event.create', '', { key: split.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''), name: split.name.trim(), ring: e.ring, ruleset: e.ruleset, style: e.style || '', labels: e.labels || {}, place: { after: e.id } });
+    const a = await command('event.create', '', { key: slug(split.name), name: split.name.trim(), ring: e.ring, ruleset: e.ruleset, style: e.style || '', labels: e.labels || {}, place: { after: e.id } });
     // The server assigns the identifier and answers with it as the target.
     const id = a.accepted && a.details ? (a.details as { target?: string }).target || '' : '';
     if (!id) return;
@@ -230,7 +226,7 @@ function EventDetail(props: { event: ManageEvent; rings: ManageRing[]; rulesets:
           <option value="">{t('org.events.add_entry')}</option>
           {props.competitors.filter((c) => c.status === 'active' && !entries.some((x) => x.competitor === c.id)).map((c) => <option key={c.id} value={c.id}>{c.name}{c.bib ? ' #' + c.bib : ''}</option>)}
         </select>
-        <Button kind="primary" disabled={!addCompetitor} testid="entry-add" onClick={() => { const id = newID('n'); const comp = props.competitors.find((c) => c.id === addCompetitor)!; void command('entry.create', id, { id, key: e.key + '/' + (comp.bib || comp.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')), event: e.id, competitor: addCompetitor }); setAddCompetitor(''); }}>{t('org.events.add')}</Button>
+        <Button kind="primary" disabled={!addCompetitor} testid="entry-add" onClick={() => { const id = newID('n'); const comp = props.competitors.find((c) => c.id === addCompetitor)!; void command('entry.create', id, { id, key: e.key + '/' + (comp.bib || slug(comp.name)), event: e.id, competitor: addCompetitor }); setAddCompetitor(''); }}>{t('org.events.add')}</Button>
         <span class="spacer" />
         <Button onClick={() => setSplit({ name: e.name + ' B', entries: new Set() })} testid="event-split">{t('org.events.split')}</Button>
         <select value={mergeInto} onChange={(ev) => setMergeInto((ev.target as HTMLSelectElement).value)} data-testid="event-merge-into">
@@ -241,13 +237,13 @@ function EventDetail(props: { event: ManageEvent; rings: ManageRing[]; rulesets:
         {e.status === 'active' ? <Button onClick={() => void update({ status: 'retired' })} testid="event-retire">{t('org.events.retire')}</Button> : <Button onClick={() => void update({ status: 'active' })}>{t('org.events.reinstate')}</Button>}
       </div>
       {split ? (
-        <div class="modal" data-testid="split-dialog"><div class="dialog">
+        <Modal form onClose={() => setSplit(null)} testid="split-dialog">
           <h2>{t('org.events.split.title')}</h2>
           <p class="muted">{t('org.events.split.text')}</p>
           <label class="field"><span>{t('org.events.event.name')}</span><input type="text" value={split.name} onInput={(ev) => setSplit({ ...split, name: (ev.target as HTMLInputElement).value })} data-testid="split-name" /></label>
           {active.map((x) => <label key={x.id} class="check"><input type="checkbox" checked={split.entries.has(x.id)} onChange={(ev) => { const set = new Set(split.entries); if ((ev.target as HTMLInputElement).checked) set.add(x.id); else set.delete(x.id); setSplit({ ...split, entries: set }); }} data-testid={'split-' + x.key} /> {x.competitor_record.name}</label>)}
           <div class="actions"><Button onClick={() => setSplit(null)}>{t('head.cancel')}</Button><Button kind="primary" disabled={!split.entries.size || !split.name.trim()} onClick={() => void doSplit()} testid="split-go">{t('org.events.split')}</Button></div>
-        </div></div>
+        </Modal>
       ) : null}
       {declaring ? <DeclarationDialog entry={declaring} guarded={props.guarded} onClose={() => setDeclaring(null)} /> : null}
     </section>
@@ -258,13 +254,13 @@ function DeclarationDialog(props: { entry: ManageEntry; guarded: Guarded; onClos
   const x = props.entry;
   const [texts, setTexts] = useState<string[]>(x.declared && x.declared.length ? x.declared.slice() : ['', '', '', '']);
   return (
-    <div class="modal" data-testid="declaration-dialog"><div class="dialog">
+    <Modal form onClose={props.onClose} testid="declaration-dialog">
       <h2>{t('org.events.declaration')}: {x.competitor_record.name}</h2>
       {texts.map((s, i) => <label class="field" key={i}><span>{t('head.declaration.section', { n: i + 1 })}</span><input type="text" value={s} onInput={(ev) => setTexts(texts.map((y, j) => (j === i ? (ev.target as HTMLInputElement).value : y)))} data-testid={'decl-' + i} /></label>)}
       <div class="actions">
         <Button onClick={props.onClose}>{t('head.cancel')}</Button>
         <Button kind="primary" testid="decl-save" onClick={() => { void props.guarded('entry.update', x.id, { id: x.id, declared: texts.every((s) => s === '') ? [] : texts }, { label: t('org.undo.edit', { name: x.competitor_record.name }), kind: 'entry.update', target: x.id, payload: { id: x.id, declared: x.declared || [] } }); props.onClose(); }}>{t('org.setup.save')}</Button>
       </div>
-    </div></div>
+    </Modal>
   );
 }

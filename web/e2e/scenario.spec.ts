@@ -655,6 +655,8 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     await expect(a3.getByTestId('home-brand')).toHaveText('Ten Point Zero');
     await a3.getByTestId('seat-' + a3Seat).click();
     await expect(a3.getByTestId('shell')).toContainText('赛场');
+    // The seat's own name is text like any other, and reads in the device's language.
+    await expect(a3.getByTestId('hdr-seat')).toHaveText(/^裁判 \d+$/);
     await a3.getByTestId('leave').click();
     await a3.getByTestId('leave-confirm').getByTestId('confirm-yes').click();
     await a3.getByTestId('language').selectOption('en');

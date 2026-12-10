@@ -166,7 +166,7 @@ func TestRulesetEndpoints(t *testing.T) {
 func TestOperationsEndpoints(t *testing.T) {
 	ts := newTestServer(t)
 	c := &httpClient{t: t, base: ts.http.URL, token: ts.organizerToken()}
-	ts.g.Checks = health.DefaultServerChecks{Location: ts.s.Location(), Address: ts.http.URL, LastAddress: ts.http.URL}
+	ts.g.Checks = health.DefaultServerChecks{Location: ts.Store.Location(), Address: ts.http.URL, LastAddress: ts.http.URL}
 	var rep health.Report
 	if code := c.getJSON("/api/ops/readiness", &rep); code != 200 || len(rep.Items) == 0 || rep.Worst == "" {
 		t.Errorf("readiness %d %+v", code, rep)

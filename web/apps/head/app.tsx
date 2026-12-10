@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { language, t } from '../../shared/i18n';
-import { connectionInfo, forgetSeat, state, sync } from '../../shared/device';
+import { connectionInfo, state, sync } from '../../shared/device';
 import { useStore, useTick } from '../../shared/store';
 import { between } from '../../shared/time';
-import { Join } from '../../shared/join';
+import { Join, Replaced } from '../../shared/join';
 import { LeaveButton } from '../../shared/leave';
-import { Button, Confirm, ConnectionBadge, Identify, NoticeArea, useScrollTop } from '../../shared/ui';
+import { Button, Confirm, ConnectionBadge, Identify, NoticeArea, seatLabel, useScrollTop } from '../../shared/ui';
 import type { Order, RingView, ViewSeat } from '../../shared/types';
 import { RoutineCard } from './routine';
 import { PublishDialog, type PublishRequest } from './publish';
+import { rejection } from '../../sync/sync';
 
 export function HeadApp() {
   const s = useStore(state);
@@ -23,13 +24,7 @@ export function HeadApp() {
   useScrollTop(s.ring && s.ring.current ? s.ring.current.map((r) => r.entry).join(' ') : '');
 
   if (s.connection === 'replaced' || (me && me.replaced && !seat)) {
-    return (
-      <div class="blocking" data-testid="replaced">
-        <h1>{t('shell.replaced')}</h1>
-        <p>{t('shell.replaced.text')}</p>
-        <Button kind="primary" onClick={() => { forgetSeat(); location.replace('/head'); }}>{t('shell.rejoin')}</Button>
-      </div>
-    );
+    return <Replaced home="/head" />;
   }
   if (!seat) {
     return (
@@ -109,7 +104,7 @@ function HeadBody(props: { ring: RingView }) {
       const changed = r.seats.filter((x) => { const p = prev.seats.find((y) => y.id === x.id); return p && p.position !== x.position; });
       if (changed.length) {
         s.notice({ id: 'positions-' + event, source: 'system', severity: 'info', lifetime: 'until-read',
-          text: t('head.position-changes', { seats: changed.map((x) => `${seatName(x)} → ${x.position || t('shell.standby')}`).join(', ') }) });
+          text: t('head.position-changes', { seats: changed.map((x) => `${seatLabel(x)} → ${x.position || t('shell.standby')}`).join(', ') }) });
       }
     }
     if (r.seats) lastSeats.current = { event, seats: r.seats };
@@ -123,14 +118,14 @@ function HeadBody(props: { ring: RingView }) {
     const a = await s.command(kind, r.ring.id, payload);
     if (a.accepted) return;
     if (a.code === 'needs-confirmation') { setConfirmMove({ kind, entry, message: t('head.confirm.leave') }); return; }
-    setError(a.message || a.code || 'rejected');
+    setError(rejection(a));
   };
 
   // Pairing is offered on the rows the server marks as valid partners of the current entry (23.1).
   const pairWith = async (partner: string) => {
     setError('');
     const a = await s.command('pair.form', r.ring.id, { ring: r.ring.id, partner, expect: r.cursor.entry || '' });
-    if (!a.accepted) setError(a.message || a.code || 'rejected');
+    if (!a.accepted) setError(rejection(a));
   };
 
   // Rows are numbered down the whole list, not per event: the number is the routine's place in the
@@ -228,11 +223,5 @@ function AdvanceNotice(props: { ring: RingView }) {
       {shown && left === 1 ? t(`${key}.one`) : t(key, { n: shown ? left : 0 })}
     </small>
   );
-}
-
-export function seatName(x: { kind: string; number?: number }): string {
-  if (x.kind === 'timekeeper') return 'Timekeeper';
-  if (x.kind === 'head') return 'Head judge';
-  return 'Judge ' + (x.number || '');
 }
 

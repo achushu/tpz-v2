@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 )
 
@@ -176,7 +175,7 @@ func GetLabels(q DB) (map[string][]string, error) {
 
 const ringColumns = "id, key, name, ord, status"
 
-func scanRing(r interface{ Scan(...any) error }) (Ring, error) {
+func scanRing(r scanner) (Ring, error) {
 	var x Ring
 	err := r.Scan(&x.ID, &x.Key, &x.Name, &x.Order, &x.Status)
 	return x, err
@@ -190,25 +189,12 @@ func GetRing(q DB, id string) (*Ring, error) {
 
 // ListRings returns every ring in order, retired ones included.
 func ListRings(q DB) ([]Ring, error) {
-	rows, err := q.Query("SELECT " + ringColumns + " FROM rings ORDER BY ord")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Ring
-	for rows.Next() {
-		x, err := scanRing(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, x)
-	}
-	return out, rows.Err()
+	return queryAll(q, scanRing, "SELECT "+ringColumns+" FROM rings ORDER BY ord")
 }
 
 const competitorColumns = "id, key, name, bib, team, gender, age_group, experience, contact, public_bib_only, status"
 
-func scanCompetitor(r interface{ Scan(...any) error }) (Competitor, error) {
+func scanCompetitor(r scanner) (Competitor, error) {
 	var x Competitor
 	err := r.Scan(&x.ID, &x.Key, &x.Name, &x.Bib, &x.Team, &x.Gender, &x.AgeGroup, &x.Experience, &x.Contact, &x.PublicBibOnly, &x.Status)
 	return x, err
@@ -222,25 +208,12 @@ func GetCompetitor(q DB, id string) (*Competitor, error) {
 
 // ListCompetitors returns every competitor, by name then key.
 func ListCompetitors(q DB) ([]Competitor, error) {
-	rows, err := q.Query("SELECT " + competitorColumns + " FROM competitors ORDER BY name, key")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Competitor
-	for rows.Next() {
-		x, err := scanCompetitor(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, x)
-	}
-	return out, rows.Err()
+	return queryAll(q, scanCompetitor, "SELECT "+competitorColumns+" FROM competitors ORDER BY name, key")
 }
 
 const eventColumns = "id, key, name, ring_id, ord, ruleset_id, ruleset_version, style, labels, pairing_allowed, status"
 
-func scanEvent(r interface{ Scan(...any) error }) (Event, error) {
+func scanEvent(r scanner) (Event, error) {
 	var x Event
 	var labels string
 	err := r.Scan(&x.ID, &x.Key, &x.Name, &x.RingID, &x.Order, &x.Ruleset.ID, &x.Ruleset.Version, &x.Style, &labels, &x.PairingAllowed, &x.Status)
@@ -260,31 +233,15 @@ func GetEvent(q DB, id string) (*Event, error) {
 // ListEvents returns the events of a ring in order, or of every ring when
 // ringID is "" (then by ring order, then event order).
 func ListEvents(q DB, ringID string) ([]Event, error) {
-	var rows *sql.Rows
-	var err error
 	if ringID == "" {
-		rows, err = q.Query("SELECT e." + strings.ReplaceAll(eventColumns, ", ", ", e.") + " FROM events e JOIN rings r ON r.id = e.ring_id ORDER BY r.ord, e.ord")
-	} else {
-		rows, err = q.Query("SELECT "+eventColumns+" FROM events WHERE ring_id=? ORDER BY ord", ringID)
+		return queryAll(q, scanEvent, "SELECT e."+strings.ReplaceAll(eventColumns, ", ", ", e.")+" FROM events e JOIN rings r ON r.id = e.ring_id ORDER BY r.ord, e.ord")
 	}
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Event
-	for rows.Next() {
-		x, err := scanEvent(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, x)
-	}
-	return out, rows.Err()
+	return queryAll(q, scanEvent, "SELECT "+eventColumns+" FROM events WHERE ring_id=? ORDER BY ord", ringID)
 }
 
 const entryColumns = "id, key, event_id, competitor_id, ord, status, declared"
 
-func scanEntry(r interface{ Scan(...any) error }) (Entry, error) {
+func scanEntry(r scanner) (Entry, error) {
 	var x Entry
 	var declared sql.NullString
 	err := r.Scan(&x.ID, &x.Key, &x.EventID, &x.CompetitorID, &x.Order, &x.Status, &declared)
@@ -306,20 +263,7 @@ func GetEntry(q DB, id string) (*Entry, error) {
 // ListEntries returns an event's entries in running order, withdrawn ones
 // included (they keep their place, 13.5).
 func ListEntries(q DB, eventID string) ([]Entry, error) {
-	rows, err := q.Query("SELECT "+entryColumns+" FROM entries WHERE event_id=? ORDER BY ord", eventID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Entry
-	for rows.Next() {
-		x, err := scanEntry(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, x)
-	}
-	return out, rows.Err()
+	return queryAll(q, scanEntry, "SELECT "+entryColumns+" FROM entries WHERE event_id=? ORDER BY ord", eventID)
 }
 
 // GetRoutine returns an entry's routine, or nil.
@@ -347,18 +291,33 @@ func IDByKey(q DB, table, key string) (string, error) {
 
 // ListRulesets returns the added ruleset versions, by id then version.
 func ListRulesets(q DB) ([]RulesetRef, error) {
-	rows, err := q.Query("SELECT id, version FROM rulesets ORDER BY id, version")
+	return queryAll(q, func(row scanner) (RulesetRef, error) {
+		var r RulesetRef
+		if err := row.Scan(&r.ID, &r.Version); err != nil {
+			return r, err
+		}
+		return r, nil
+	}, "SELECT id, version FROM rulesets ORDER BY id, version")
+}
+
+// scanner is a row to read a record from: a query's one row, or one of its rows.
+type scanner interface{ Scan(dest ...any) error }
+
+// queryAll runs a query and returns every row as scan reads it, in the
+// query's order. It is how the lists of records are read.
+func queryAll[T any](q DB, scan func(scanner) (T, error), query string, args ...any) ([]T, error) {
+	rows, err := q.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []RulesetRef
+	var out []T
 	for rows.Next() {
-		var r RulesetRef
-		if err := rows.Scan(&r.ID, &r.Version); err != nil {
+		x, err := scan(rows)
+		if err != nil {
 			return nil, err
 		}
-		out = append(out, r)
+		out = append(out, x)
 	}
 	return out, rows.Err()
 }
@@ -371,14 +330,4 @@ func optional[T any](x *T, err error) (*T, error) {
 		return nil, err
 	}
 	return x, nil
-}
-
-// sortedKeys returns a map's keys in order, for stable JSON and messages.
-func sortedKeys(m map[string]string) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }

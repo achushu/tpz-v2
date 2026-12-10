@@ -24,11 +24,12 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"runtime"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 )
@@ -238,7 +239,7 @@ func (p *Package) verify() error {
 	if _, ok := p.Files[p.Program()]; !ok {
 		return fmt.Errorf("the package holds no %s", p.Program())
 	}
-	for _, rel := range sortedKeys(p.Files) {
+	for _, rel := range slices.Sorted(maps.Keys(p.Files)) {
 		if err := checkPath(rel); err != nil {
 			return err
 		}
@@ -304,7 +305,7 @@ func (p *Package) Plan(install string) (*Plan, error) {
 	}
 	pl := &Plan{From: old.Version, FromBuilt: old.Built, To: p.Version, ToBuilt: p.Built, Added: []string{}, Replaced: []string{}, Removed: []string{}}
 	pl.Older = !p.Built.IsZero() && p.Built.Before(old.Built)
-	for _, rel := range sortedKeys(p.Files) {
+	for _, rel := range slices.Sorted(maps.Keys(p.Files)) {
 		sum, err := digestFile(filepath.Join(install, filepath.FromSlash(rel)))
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
@@ -321,7 +322,7 @@ func (p *Package) Plan(install string) (*Plan, error) {
 	// removed, but only as it was shipped: anything changed since, and
 	// anything listed without a checksum (the toolchain an installation
 	// made from an older full package still has), stays.
-	for _, rel := range sortedKeys(old.Files) {
+	for _, rel := range slices.Sorted(maps.Keys(old.Files)) {
 		if _, kept := p.Files[rel]; kept || old.Files[rel] == "" || checkPath(rel) != nil {
 			continue
 		}
@@ -379,7 +380,7 @@ func (p *Package) Apply(install string, o Options) (*Journal, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, rel := range concat(pl.Added, pl.Replaced, pl.Removed) {
+	for _, rel := range slices.Concat(pl.Added, pl.Replaced, pl.Removed) {
 		target := filepath.Join(install, filepath.FromSlash(rel))
 		for _, dir := range o.Protect {
 			if within(dir, target) {
@@ -402,7 +403,7 @@ func (p *Package) Apply(install string, o Options) (*Journal, error) {
 
 	// Step one: every new file, checked again as it is written.
 	defer os.RemoveAll(incoming)
-	for _, rel := range concat(pl.Added, pl.Replaced) {
+	for _, rel := range slices.Concat(pl.Added, pl.Replaced) {
 		if err := p.extract(rel, filepath.Join(incoming, filepath.FromSlash(rel))); err != nil {
 			return nil, err
 		}
@@ -572,7 +573,7 @@ func Rollback(install string) (*Journal, error) {
 		}
 		pruneEmpty(install, filepath.Dir(target))
 	}
-	for _, rel := range concat(j.Replaced, j.Removed, []string{ManifestFile}) {
+	for _, rel := range slices.Concat(j.Replaced, j.Removed, []string{ManifestFile}) {
 		if err := back(rel); err != nil {
 			return nil, err
 		}
@@ -730,21 +731,4 @@ func pruneEmpty(root, dir string) {
 func within(dir, p string) bool {
 	rel, err := filepath.Rel(dir, p)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
-}
-
-func sortedKeys(m map[string]string) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
-func concat(lists ...[]string) []string {
-	var out []string
-	for _, l := range lists {
-		out = append(out, l...)
-	}
-	return out
 }

@@ -256,7 +256,7 @@ func displayResult(q DB, rec *ResultRecord) DisplayResult {
 		Value: rec.Value, Components: rec.Components, Status: rec.Status}
 	if entry, _ := GetEntry(q, rec.EntryID); entry != nil {
 		if comp, _ := GetCompetitor(q, entry.CompetitorID); comp != nil {
-			dr.Competitor = ViewCompetitor{ID: comp.ID, Name: comp.Name, Bib: comp.Bib, Team: comp.Team}
+			dr.Competitor = viewCompetitor(comp)
 		}
 		if ev, _ := GetEvent(q, entry.EventID); ev != nil {
 			dr.Event = ev.Name

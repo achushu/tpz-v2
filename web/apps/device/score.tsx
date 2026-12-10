@@ -8,6 +8,7 @@ import { t } from '../../shared/i18n';
 import { sync } from '../../shared/device';
 import { Button, Keypad, formatScore, inRange } from '../../shared/ui';
 import type { Comparison, Panel, Range, Routine } from '../../shared/types';
+import { rejection } from '../../sync/sync';
 
 type Status = { kind: 'idle' } | { kind: 'sending'; value: string } | { kind: 'received'; value: string } | { kind: 'failed'; value: string; reason: string };
 
@@ -29,7 +30,7 @@ export function ScoreEntry(props: { routine: Routine; panel: Panel; position: st
     setStatus({ kind: 'sending', value: v });
     const a = await sync().command('score.submit', routine.entry, { entry: routine.entry, value: v });
     if (a.accepted) setStatus({ kind: 'received', value: v });
-    else setStatus({ kind: 'failed', value: v, reason: a.message || a.code || 'rejected' });
+    else setStatus({ kind: 'failed', value: v, reason: rejection(a) });
   };
 
   return (

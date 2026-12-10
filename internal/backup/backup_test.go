@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"tpz/internal/domain"
+	"tpz/internal/domain/domaintest"
 	"tpz/internal/store"
 )
 
@@ -16,16 +17,9 @@ var ctx = context.Background()
 
 func newStore(t *testing.T) *store.Store {
 	t.Helper()
-	m := domain.New(nil, &domain.Counter{})
-	s, err := store.Open(t.TempDir(), m, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { s.Close() })
-	if _, err := m.Do(ctx, s, domain.Request{ID: "c1", Actor: store.Actor{Kind: store.ActorUser, ID: "org"}}, &domain.CompetitionCreate{Name: "Lakeside Open"}); err != nil {
-		t.Fatal(err)
-	}
-	return s
+	w := domaintest.New(t, nil)
+	w.Do(domaintest.Organizer, &domain.CompetitionCreate{Name: "Lakeside Open"})
+	return w.Store
 }
 
 // TestScheduledAndOnDemandBackupsAreLogFilesAndBounded (17.5, 22.4): a tick

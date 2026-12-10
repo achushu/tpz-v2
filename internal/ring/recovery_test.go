@@ -24,26 +24,26 @@ func TestRingStateSurvivesRestart(t *testing.T) {
 	w := newWorld(t, nil)
 	c := &domain.RingNext{}
 	c.Ring = w.ring
-	w.do(w.head, c)
+	w.Do(w.head, c)
 	reg := &domain.DeviceRegister{Label: "tablet-1"}
-	w.do(organizer, reg)
-	w.do(organizer, &domain.SeatAssign{Seat: w.judges[0].ID, Device: reg.ID})
-	w.do(organizer, &domain.LayoutSet{Ring: w.ring, Ruleset: domain.RulesetRef{ID: "uswu-ten-point", Version: 1},
+	w.Do(organizer, reg)
+	w.Do(organizer, &domain.SeatAssign{Seat: w.judges[0].ID, Device: reg.ID})
+	w.Do(organizer, &domain.LayoutSet{Ring: w.ring, Ruleset: domain.RulesetRef{ID: "uswu-ten-point", Version: 1},
 		Assignments: map[int]domain.Assignment{1: {Panel: "score", Position: 1}, 2: {Panel: "score", Position: 2}, 3: {Panel: "score", Position: 3}, 4: {Panel: "score", Position: 4}, 5: {}}})
-	w.do(w.head, &domain.TimerStart{Entry: w.entries[0], At: domain.Instant{Run: "r", Mono: time.Second, Wall: time.Now()}})
-	w.do(w.judges[0], &domain.ScoreSubmit{Entry: w.entries[0], Value: "8.1"})
-	w.do(w.head, &domain.AdjustmentAdd{Entry: w.entries[0], Value: "0.1", Reason: "x"})
+	w.Do(w.head, &domain.TimerStart{Entry: w.entries[0], At: domain.Instant{Run: "r", Mono: time.Second, Wall: time.Now()}})
+	w.Do(w.judges[0], &domain.ScoreSubmit{Entry: w.entries[0], Value: "8.1"})
+	w.Do(w.head, &domain.AdjustmentAdd{Entry: w.entries[0], Value: "0.1", Reason: "x"})
 	pf := &domain.PairForm{Ring: w.ring, Partner: w.entries[1], Expect: w.entries[0]}
-	w.do(w.head, pf)
+	w.Do(w.head, pf)
 	before := w.snapshot()
 
-	w.s.Close()
-	s2, err := store.Open(w.dir, domain.New(nil, nil), nil)
+	w.Store.Close()
+	s2, err := store.Open(w.Dir, domain.New(nil, nil), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s2.Close()
-	w.s = s2
+	w.Store = s2
 	if after := w.snapshot(); after != before {
 		t.Errorf("ring state after restart differs:\n%s\n---\n%s", after, before)
 	}
@@ -55,7 +55,7 @@ func TestRingStateSurvivesRestart(t *testing.T) {
 // snapshot renders the ring's state as text.
 func (w *world) snapshot() string {
 	var sb strings.Builder
-	w.s.Read(ctx, func(tx *sql.Tx) error {
+	w.Store.Read(ctx, func(tx *sql.Tx) error {
 		cur, _ := domain.GetCursor(tx, w.ring)
 		fmt.Fprintf(&sb, "cursor %+v\n", cur)
 		if p, _ := domain.ActivePair(tx, w.ring); p != nil {

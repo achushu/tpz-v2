@@ -9,7 +9,8 @@ package importer
 
 import (
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 
 	"tpz/internal/compfile"
@@ -534,7 +535,7 @@ func (pl *planner) events() error {
 			if e.Style != "" {
 				changes = append(changes, FieldChange{Field: "style", To: e.Style})
 			}
-			for _, cat := range sortedKeys(e.Labels) {
+			for _, cat := range slices.Sorted(maps.Keys(e.Labels)) {
 				changes = append(changes, FieldChange{Field: cat, To: e.Labels[cat]})
 			}
 			if e.Pairing != nil {
@@ -913,13 +914,4 @@ func joinDeclared(sections []string) string {
 		return ""
 	}
 	return strings.Join(sections, " | ")
-}
-
-func sortedKeys(m map[string]string) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }

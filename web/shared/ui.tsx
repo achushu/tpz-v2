@@ -21,9 +21,10 @@ export function Button(props: { onClick?: () => void; kind?: 'primary' | 'danger
 /**
  * The connection indicator (16.4). With `info`, hovering it (or focusing it,
  * on a touch screen by a tap) shows the device's id and the last ping, read
- * afresh every second while shown.
+ * afresh every second while shown. An application that queues nothing gives
+ * no count of what is unsent.
  */
-export function ConnectionBadge(props: { connection: Connection; unsent: number; info?: () => { device: string; ping: Ping } }) {
+export function ConnectionBadge(props: { connection: Connection; unsent?: number; info?: () => { device: string; ping: Ping } }) {
   const [open, setOpen] = useState(false);
   useTick(1000, open);
   const info = open && props.info ? props.info() : null;
@@ -31,7 +32,7 @@ export function ConnectionBadge(props: { connection: Connection; unsent: number;
   return (
     <span class={`conn conn-${props.connection} ${props.info ? 'has-tip' : ''}`} data-testid="connection" data-state={props.connection} {...tip}>
       {t('connection.' + props.connection)}
-      {props.unsent > 0 ? <em data-testid="unsent"> · {t('connection.unsent', { n: props.unsent })}</em> : null}
+      {props.unsent ? <em data-testid="unsent"> · {t('connection.unsent', { n: props.unsent })}</em> : null}
       {info ? (
         <span class="conn-tip" role="tooltip" data-testid="connection-tip">
           <span data-testid="tip-device">{t('connection.tip.device', { id: info.device || '—' })}</span>
@@ -129,9 +130,11 @@ export function Identify(props: { label: string; notices: NoticeItem[]; dismiss:
  * (20.4): that is always the way out that changes nothing — Cancel, No or
  * Close. A press that began inside the dialog and ended outside it (text
  * selected with the mouse) does not count. With `x`, a cross at the top right
- * closes it too.
+ * closes it too. With `form`, the dialog is one the organizer types into: a
+ * click outside it leaves it open, so that a stray click does not lose what
+ * was typed, and Escape and its own Cancel are the ways out.
  */
-export function Modal(props: { onClose: () => void; testid?: string; class?: string; x?: string; children?: ComponentChildren }) {
+export function Modal(props: { onClose: () => void; testid?: string; class?: string; x?: string; form?: boolean; children?: ComponentChildren }) {
   const close = useRef(props.onClose);
   close.current = props.onClose;
   const pressed = useRef(false);
@@ -143,7 +146,7 @@ export function Modal(props: { onClose: () => void; testid?: string; class?: str
   return (
     <div class="modal" data-testid={props.testid}
       onMouseDown={(e) => { pressed.current = e.target === e.currentTarget; }}
-      onClick={(e) => { if (e.target === e.currentTarget && pressed.current) props.onClose(); pressed.current = false; }}>
+      onClick={(e) => { if (e.target === e.currentTarget && pressed.current && !props.form) props.onClose(); pressed.current = false; }}>
       <div class={`dialog ${props.class || ''} ${props.x ? 'has-x' : ''}`}>
         {props.x ? <button type="button" class="dialog-x" onClick={props.onClose} aria-label={t('head.close')} title={t('head.close')} data-testid={props.x}>×</button> : null}
         {props.children}
@@ -183,6 +186,17 @@ export function floorClass(r: Routine | { floor?: string }): string {
 
 export function floorLabel(floor?: string): string {
   return floor === 'front' ? t('shell.front') : floor === 'back' ? t('shell.back') : '';
+}
+
+/**
+ * A seat's name in the device's language (20.5): the head judge, the
+ * timekeeper, or a judge by the seat's number. The one wording on every
+ * screen that names a seat.
+ */
+export function seatLabel(seat: { kind: string; number?: number }): string {
+  if (seat.kind === 'head') return t('seat.head');
+  if (seat.kind === 'timekeeper') return t('seat.timekeeper');
+  return t('seat.judge', { n: seat.number || '' });
 }
 
 // A pair puts one keypad per routine on the screen (23.5), and a hardware
@@ -366,10 +380,4 @@ export function useScrollTop(key: string): void {
     last.current = key;
     window.scrollTo(0, 0);
   }, [key]);
-}
-
-export function useNow(ms = 100): number {
-  const [n, set] = useState(0);
-  useEffect(() => { const id = window.setInterval(() => set((x) => x + 1), ms); return () => window.clearInterval(id); }, [ms]);
-  return n;
 }

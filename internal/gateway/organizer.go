@@ -66,18 +66,26 @@ func (g *Server) organizerRoutes(mux *http.ServeMux) {
 
 type userKey struct{}
 
+// bearer is the token a request carries in its Authorization header: an
+// organizer's session, or a relay's key. "" when it carries none.
+func bearer(r *http.Request) string {
+	return strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+}
+
+// session returns the organizer's session a request is signed in with.
+func (g *Server) session(r *http.Request) (*auth.Session, error) {
+	token := bearer(r)
+	return asideValue(r.Context(), g.store, func(tx *sql.Tx) (*auth.Session, error) {
+		return auth.Authenticate(tx, token, time.Now())
+	})
+}
+
 // auth wraps a handler so that only a signed-in organizer reaches it.
 func (g *Server) auth(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		var sess *auth.Session
-		err := g.store.Aside(r.Context(), func(tx *sql.Tx) error {
-			var err error
-			sess, err = auth.Authenticate(tx, token, time.Now())
-			return err
-		})
+		sess, err := g.session(r)
 		if err != nil {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "sign in first"})
+			writeError(w, http.StatusUnauthorized, "sign in first")
 			return
 		}
 		h(w, r.WithContext(context.WithValue(r.Context(), userKey{}, sess.User)))
@@ -91,7 +99,7 @@ func (g *Server) organizerRequest(r *http.Request, id string) domain.Request {
 
 func readBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<20)).Decode(v); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "the request body is not what this endpoint expects"})
+		writeError(w, http.StatusBadRequest, "the request body is not what this endpoint expects")
 		return false
 	}
 	return true
@@ -112,14 +120,11 @@ func (g *Server) serveImportPreview(w http.ResponseWriter, r *http.Request) {
 	if !readBody(w, r, &req) {
 		return
 	}
-	var preview *importer.Preview
-	err := g.store.Read(r.Context(), func(tx *sql.Tx) error {
-		var err error
-		preview, err = importer.Plan(tx, g.model.Rulesets(), []byte(req.Source), req.Options)
-		return err
+	preview, err := readValue(r.Context(), g.store, func(tx *sql.Tx) (*importer.Preview, error) {
+		return importer.Plan(tx, g.model.Rulesets(), []byte(req.Source), req.Options)
 	})
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"preview": preview, "can_apply": preview.CanApply(req.Options)})
@@ -177,7 +182,7 @@ func (g *Server) serveExportFile(w http.ResponseWriter, r *http.Request) {
 		return err
 	})
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": userMessage(err)})
+		writeError(w, http.StatusInternalServerError, userMessage(err))
 		return
 	}
 	w.Header().Set("Content-Type", "application/yaml")
@@ -186,16 +191,9 @@ func (g *Server) serveExportFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g *Server) serveExportLog(w http.ResponseWriter, r *http.Request) {
-	name := "(no competition)"
-	g.store.Read(r.Context(), func(tx *sql.Tx) error {
-		if c, _ := domain.GetCompetition(tx); c != nil {
-			name = c.Name
-		}
-		return nil
-	})
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="competition-log-%s.zip"`, time.Now().Format("20060102-150405")))
-	if _, err := g.store.Export(r.Context(), w, store.ExportInfo{Competition: name, ServerAddress: g.Address, Program: "tpz " + g.Version}); err != nil {
+	if _, err := g.store.Export(r.Context(), w, g.exportInfo()); err != nil {
 		g.Logf("export: %v", err)
 	}
 }
@@ -205,13 +203,7 @@ func (g *Server) serveExportLog(w http.ResponseWriter, r *http.Request) {
 func (g *Server) serveRulesets(w http.ResponseWriter, r *http.Request) {
 	var out []domain.ManageRuleset
 	g.store.Read(r.Context(), func(tx *sql.Tx) error {
-		for _, ref := range g.model.Rulesets().Refs(tx) {
-			mr := domain.ManageRuleset{RulesetRef: ref, Shipped: g.model.Rulesets().Shipped(ref)}
-			if d, _ := g.model.Rulesets().Get(tx, ref); d != nil {
-				mr.Name, mr.Pairing = d.Name, d.Pairing
-			}
-			out = append(out, mr)
-		}
+		out = g.model.ManageRulesets(tx)
 		return nil
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"rulesets": out})
@@ -232,7 +224,7 @@ func (g *Server) serveRulesetAdd(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": rej.Message, "code": rej.Code})
 			return
 		}
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": userMessage(err)})
+		writeError(w, http.StatusBadRequest, userMessage(err))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ref": cmd.Ref})
@@ -245,14 +237,11 @@ func (g *Server) serveReadiness(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{})
 		return
 	}
-	var rep *health.Report
-	err := g.store.Read(r.Context(), func(tx *sql.Tx) error {
-		var err error
-		rep, err = g.monitor.Readiness(tx, g.model, g.Checks, g.IsConnected)
-		return err
+	rep, err := readValue(r.Context(), g.store, func(tx *sql.Tx) (*health.Report, error) {
+		return g.monitor.Readiness(tx, g.model, g.Checks, g.IsConnected)
 	})
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": userMessage(err)})
+		writeError(w, http.StatusInternalServerError, userMessage(err))
 		return
 	}
 	writeJSON(w, http.StatusOK, rep)
@@ -272,7 +261,7 @@ func (g *Server) serveSetThresholds(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if t.HeartbeatInterval <= 0 || t.MissedFailing <= 0 || t.Window <= 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "the heartbeat interval, the missed-heartbeat limit and the window must be positive"})
+		writeError(w, http.StatusBadRequest, "the heartbeat interval, the missed-heartbeat limit and the window must be positive")
 		return
 	}
 	if g.monitor != nil {
@@ -287,7 +276,7 @@ func (g *Server) serveSetThresholds(w http.ResponseWriter, r *http.Request) {
 func (g *Server) serveDismissAlert(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || g.monitor == nil || !g.monitor.Dismiss(id) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such alert"})
+		writeError(w, http.StatusNotFound, "no such alert")
 		return
 	}
 	g.refreshOrganizers()
@@ -305,7 +294,7 @@ func (g *Server) serveHistory(w http.ResponseWriter, r *http.Request) {
 	if g.monitor != nil {
 		var err error
 		if samples, err = g.monitor.History(r.PathValue("device"), since); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot read the history"})
+			writeError(w, http.StatusInternalServerError, "cannot read the history")
 			return
 		}
 	}
@@ -314,7 +303,7 @@ func (g *Server) serveHistory(w http.ResponseWriter, r *http.Request) {
 
 func (g *Server) serveReadyRequest(w http.ResponseWriter, r *http.Request) {
 	if err := g.ReadyRequest(r.Context(), r.PathValue("ring")); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": userMessage(err)})
+		writeError(w, http.StatusBadRequest, userMessage(err))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -413,7 +402,7 @@ func (g *Server) serveAudit(w http.ResponseWriter, r *http.Request) {
 	}
 	all, err := g.store.Entries(r.Context(), 0, 0)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot read the log"})
+		writeError(w, http.StatusInternalServerError, "cannot read the log")
 		return
 	}
 	var out []AuditEntry
@@ -456,12 +445,12 @@ func (g *Server) serveResultReplay(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if rec == nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such result"})
+		writeError(w, http.StatusNotFound, "no such result")
 		return
 	}
 	all, err := g.store.Entries(r.Context(), 0, 0)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot read the log"})
+		writeError(w, http.StatusInternalServerError, "cannot read the log")
 		return
 	}
 	f := auditFilter{entries: map[string]bool{entry: true}}
@@ -498,7 +487,7 @@ func (g *Server) timingPage(ctx context.Context) (*timing.Page, error) {
 func (g *Server) serveTiming(w http.ResponseWriter, r *http.Request) {
 	page, err := g.timingPage(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": userMessage(err)})
+		writeError(w, http.StatusInternalServerError, userMessage(err))
 		return
 	}
 	writeJSON(w, http.StatusOK, page)
@@ -507,7 +496,7 @@ func (g *Server) serveTiming(w http.ResponseWriter, r *http.Request) {
 func (g *Server) serveTimingCSV(w http.ResponseWriter, r *http.Request) {
 	page, err := g.timingPage(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": userMessage(err)})
+		writeError(w, http.StatusInternalServerError, userMessage(err))
 		return
 	}
 	summary := r.URL.Query().Get("per") == "summary"

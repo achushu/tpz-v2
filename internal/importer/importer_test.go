@@ -13,40 +13,35 @@ import (
 
 	"tpz/internal/compfile"
 	"tpz/internal/domain"
+	"tpz/internal/domain/domaintest"
 	"tpz/internal/store"
 )
 
 var ctx = context.Background()
 
 type fixture struct {
+	*domaintest.World
 	t *testing.T
-	s *store.Store
-	m *domain.Model
-	n int
 }
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	m := domain.New(nil, &domain.Counter{})
-	s, err := store.Open(t.TempDir(), m, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { s.Close() })
-	return &fixture{t: t, s: s, m: m}
+	return &fixture{World: domaintest.New(t, nil), t: t}
 }
 
+// req is a request from the organizer's laptop.
 func (f *fixture) req() domain.Request {
-	f.n++
-	return domain.Request{ID: fmt.Sprintf("import%d", f.n), Actor: store.Actor{Kind: store.ActorUser, ID: "organizer"}, Device: "laptop"}
+	r := f.Request(domaintest.Organizer)
+	r.Device = "laptop"
+	return r
 }
 
 func (f *fixture) plan(src string, opts Options) *Preview {
 	f.t.Helper()
 	var p *Preview
-	err := f.s.Read(ctx, func(tx *sql.Tx) error {
+	err := f.Store.Read(ctx, func(tx *sql.Tx) error {
 		var err error
-		p, err = Plan(tx, f.m.Rulesets(), []byte(src), opts)
+		p, err = Plan(tx, f.Model.Rulesets(), []byte(src), opts)
 		return err
 	})
 	if err != nil {
@@ -57,11 +52,11 @@ func (f *fixture) plan(src string, opts Options) *Preview {
 
 func (f *fixture) apply(src string, opts Options) (*Preview, []store.Entry) {
 	f.t.Helper()
-	p, entries, err := Apply(ctx, f.s, f.m, f.req(), []byte(src), opts)
+	p, entries, err := Apply(ctx, f.Store, f.Model, f.req(), []byte(src), opts)
 	if err != nil {
 		f.t.Fatalf("Apply: %v\n%s", err, summary(p))
 	}
-	if err := f.s.Verify(ctx); err != nil {
+	if err := f.Store.Verify(ctx); err != nil {
 		f.t.Errorf("replay after import: %v", err)
 	}
 	return p, entries
@@ -69,7 +64,7 @@ func (f *fixture) apply(src string, opts Options) (*Preview, []store.Entry) {
 
 func (f *fixture) read(fn func(tx *sql.Tx) error) {
 	f.t.Helper()
-	if err := f.s.Read(ctx, fn); err != nil {
+	if err := f.Store.Read(ctx, fn); err != nil {
 		f.t.Fatal(err)
 	}
 }
@@ -307,7 +302,7 @@ func (f *fixture) seat(ringKey string) (ring, head string) {
 		ring, err = domain.IDByKey(tx, "rings", ringKey)
 		return err
 	})
-	if _, err := f.m.Do(ctx, f.s, f.req(), &domain.RingSeats{Ring: ring, Judges: 5}); err != nil {
+	if _, err := f.Model.Do(ctx, f.Store, f.req(), &domain.RingSeats{Ring: ring, Judges: 5}); err != nil {
 		f.t.Fatal(err)
 	}
 	f.read(func(tx *sql.Tx) error {
@@ -434,7 +429,7 @@ func TestEventOnTheFloorIsNotMoved(t *testing.T) {
 	})
 	to := &domain.RingGoto{Entry: entry}
 	to.Ring = ring
-	if _, err := f.m.Do(ctx, f.s, domain.Request{ID: "goto", Actor: store.Actor{Kind: store.ActorSeat, ID: head}}, to); err != nil {
+	if _, err := f.Model.Do(ctx, f.Store, domain.Request{ID: "goto", Actor: store.Actor{Kind: store.ActorSeat, ID: head}}, to); err != nil {
 		t.Fatal(err)
 	}
 
@@ -480,7 +475,7 @@ error entry/beg-cq/host-77`
 		t.Errorf("dependent entry: %s", p.Items[1].Reason)
 	}
 	// Applying with the conflict unresolved imports nothing of it.
-	if _, _, err := Apply(ctx, f.s, f.m, f.req(), []byte(src), Options{}); err == nil {
+	if _, _, err := Apply(ctx, f.Store, f.Model, f.req(), []byte(src), Options{}); err == nil {
 		t.Fatal("applied with an error")
 	}
 
@@ -556,7 +551,7 @@ error entry/adv-nandu-cq-m/reg-3000`
 	if p.CanApply(Options{}) {
 		t.Error("CanApply with errors and no continue")
 	}
-	if _, _, err := Apply(ctx, f.s, f.m, f.req(), []byte(src), Options{}); err == nil || !strings.Contains(err.Error(), "3 record(s) have errors") {
+	if _, _, err := Apply(ctx, f.Store, f.Model, f.req(), []byte(src), Options{}); err == nil || !strings.Contains(err.Error(), "3 record(s) have errors") {
 		t.Errorf("Apply with errors: %v", err)
 	}
 	p, entries := f.apply(src, Options{ContinueWithErrors: true})
@@ -612,14 +607,14 @@ func TestSetupExportThenImportReproducesTheSetup(t *testing.T) {
 		enID, _ = domain.IDByKey(tx, "entries", "beg-cq/reg-2001")
 		return nil
 	})
-	if _, err := f.m.Submit(ctx, f.s, req, &domain.EntryUpdate{ID: enID, Status: ptr(domain.StatusWithdrawn)}, &domain.RingCreate{Key: "spare", Name: "Spare"}); err != nil {
+	if _, err := f.Model.Submit(ctx, f.Store, req, &domain.EntryUpdate{ID: enID, Status: ptr(domain.StatusWithdrawn)}, &domain.RingCreate{Key: "spare", Name: "Spare"}); err != nil {
 		t.Fatal(err)
 	}
 	f.read(func(tx *sql.Tx) error {
 		ringID, _ = domain.IDByKey(tx, "rings", "spare")
 		return nil
 	})
-	if _, err := f.m.Do(ctx, f.s, f.req(), &domain.RingUpdate{ID: ringID, Status: ptr(domain.StatusRetired)}); err != nil {
+	if _, err := f.Model.Do(ctx, f.Store, f.req(), &domain.RingUpdate{ID: ringID, Status: ptr(domain.StatusRetired)}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -661,7 +656,7 @@ func TestFileLevelProblems(t *testing.T) {
 	if len(p.Problems) != 1 || !strings.Contains(p.Problems[0], "not a competition file") {
 		t.Errorf("wrong format: %+v", p)
 	}
-	if _, _, err := Apply(ctx, f.s, f.m, f.req(), []byte("format: nope\nversion: 1\n"), Options{}); err == nil {
+	if _, _, err := Apply(ctx, f.Store, f.Model, f.req(), []byte("format: nope\nversion: 1\n"), Options{}); err == nil {
 		t.Error("applied a file with problems")
 	}
 }

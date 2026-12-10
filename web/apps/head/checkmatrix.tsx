@@ -20,7 +20,7 @@ import type { ComponentChildren } from 'preact';
 import { nameOf, t } from '../../shared/i18n';
 import { Button } from '../../shared/ui';
 import type { Element, Outcome, Panel, Routine, ViewSeat } from '../../shared/types';
-import { seatName } from './app';
+import { SeatWho } from './seat';
 
 /** What a column is headed with: a movement by its code, a connection by the "+" that joins its two halves. */
 function heading(e: Element): string {
@@ -87,15 +87,11 @@ export function ChecklistMatrix(props: { panel: Panel; seats: ViewSeat[]; routin
                 <tr key={seat.id} data-testid={'input-' + seat.position} data-submitted={cl ? 'true' : 'false'} data-live={draft ? 'true' : 'false'}>
                   <th scope="row">
                     <span class="cm-seat">
-                      <span class="cm-who">
-                        <span>
-                          <i class={`dot ${seat.connected ? 'ok' : 'bad'}`} /> <b>{seat.position}</b>{' '}
-                          {cl
-                            ? (cl.reopened ? <span data-testid="checklist-reopened">{t('head.reopened')}</span> : null)
-                            : <span class="waiting" data-testid="waiting">{t('head.waiting.short')}</span>}
-                        </span>
-                        <small>{seatName(seat)}{seat.judge_name ? ` · ${seat.judge_name}` : ''}</small>
-                      </span>
+                      <SeatWho seat={seat} class="cm-who">
+                        {cl
+                          ? (cl.reopened ? <span data-testid="checklist-reopened">{t('head.reopened')}</span> : null)
+                          : <span class="waiting" data-testid="waiting">{t('head.waiting.short')}</span>}
+                      </SeatWho>
                       {!published && cl && !cl.reopened ? <Button class="small" onClick={() => props.onReopen(pos)} testid={'reopen-' + seat.position}>{t('head.reopen')}</Button> : null}
                     </span>
                   </th>
