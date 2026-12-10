@@ -50,12 +50,12 @@ page public, so that `/results` shows standings without signing in.
 
 ## A first walk through
 
-1. The server opens `<address>/organizer` in the server machine's browser when it starts (open it
+1. The server opens `<address>/admin` in the server machine's browser when it starts (open it
    yourself if it was started with `-no-open`). Set the organizer account; there is no default
    password. The **Roster**, **Events** and **Rings** pages show what was imported.
 2. On the **Rings** page open the seat codes. Each device joins by scanning its seat's code or opening
    its link: a laptop for a ring's head judge, tablets or phones for the judges and the timekeeper.
-   Open `<address>/display` and choose the ring (or the *open display* link on the Operations page) on a screen for
+   Open `<address>` and choose the ring under *Display ring* (or the *open display* link on the Operations page) on a screen for
    the ring's display.
 3. **The quickest complete routine needs one device.** Take Ring 2's head judge seat — the ring's first
    competitor is called as you sit down (5.10) — and enter each judge's score with *Enter on behalf*

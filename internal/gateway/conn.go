@@ -561,7 +561,9 @@ func (g *Server) meView(tx *sql.Tx, device string, replaced bool) (*MeView, erro
 	return v, nil
 }
 
-// ringView adds connection state to the ring view's seats (11.10).
+// ringView adds what the store does not hold to the ring view: connection
+// state on its seats (11.10) and, for the head judge and organizer, the
+// ring's pending auto-advance (5.12).
 func (g *Server) ringView(tx *sql.Tx, ring string, viewer domain.Viewer) (*domain.RingView, error) {
 	v, err := g.model.BuildRingView(tx, ring, viewer)
 	if err != nil {
@@ -570,7 +572,33 @@ func (g *Server) ringView(tx *sql.Tx, ring string, viewer domain.Viewer) (*domai
 	for i := range v.Seats {
 		v.Seats[i].Connected = v.Seats[i].Device != "" && g.IsConnected(v.Seats[i].Device)
 	}
+	if viewer.Organizer || (viewer.Seat != nil && viewer.Seat.Kind == domain.SeatHead) {
+		v.Advance = g.pendingAdvance(v)
+	}
 	return v, nil
+}
+
+// pendingAdvance returns the ring's armed auto-advance when it will in fact
+// move the ring: the ring is still on the entry the advance was armed from,
+// every current routine is still published (a reopen leaves the timer armed
+// and makes its move a refused one), and an entry is left to call. This is
+// checked against the view's own state, so that a view built for the head
+// judge's own move, before the ring runtime has dropped the advance that
+// move pre-empts, does not show it.
+func (g *Server) pendingAdvance(v *domain.RingView) *domain.ViewAdvance {
+	if g.Advance == nil || !v.HasNext || len(v.Current) == 0 {
+		return nil
+	}
+	from, due, ok := g.Advance(v.Ring.ID)
+	if !ok || from != v.Cursor.EntryID {
+		return nil
+	}
+	for _, r := range v.Current {
+		if r.State != domain.RoutinePublished {
+			return nil
+		}
+	}
+	return &domain.ViewAdvance{At: due}
 }
 
 // opsPayload is the operations view with the monitor's health and alerts,

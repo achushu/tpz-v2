@@ -21,10 +21,12 @@ async function device(browser: Browser, name: string, viewport: { width: number;
   return { name, context, page };
 }
 
+// Digits are all a judge touches: the keypad places the decimal point itself (7.9).
 async function enterScore(scope: Page | ReturnType<Page['locator']>, value: string): Promise<void> {
-  for (const ch of value) {
-    await scope.locator(`[data-key="${ch === '.' ? '.' : ch}"]`).first().click();
+  for (const ch of value.replace('.', '')) {
+    await scope.locator(`[data-key="${ch}"]`).first().click();
   }
+  await expect(scope.getByTestId('value').first()).toHaveText(value);
   await scope.getByTestId('submit').first().click();
 }
 
@@ -32,7 +34,9 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
   test.setTimeout(600_000);
   const server = new Server(18090);
   server.setup(scenario('scenario.yaml'), [{ key: 'ring-1', judges: 10, timekeeper: true }], {
-    display_result_seconds: 4, auto_advance: false,
+    // Auto-advance is on with a delay longer than the scenario, so that the ring never moves by
+    // itself here and the head judge's count down to it can be read (5.12).
+    display_result_seconds: 4, auto_advance: true, auto_advance_seconds: 900,
     // Results are public and the all-around is on, grouped by experience (15.7, 24.1).
     public_results: true, all_around: true, all_around_count: 2, all_around_minimum: 1, all_around_group_by: ['experience'],
   });
@@ -44,10 +48,29 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     const seatOf = (label: string) => ring.seats.find((s) => s.label === label)!;
     const joinURL = (label: string, path = '/') => `${server.url}${path}?ring=${ring.id}&seat=${seatOf(label).id}`;
 
-    // The join screen names each judge seat's panel position for the ring's first event (4.7).
-    const chooser = await device(browser, 'chooser', tablet, `${server.url}/?ring=${ring.id}`);
+    // The home page (20.12): the product, the competition and the connection in the header, and a
+    // ring to judge at (with the language), a ring's display or the venue board, or the admin panel.
+    const chooser = await device(browser, 'chooser', tablet, `${server.url}/`);
+    await expect(chooser.page.getByTestId('home-brand')).toHaveText('Ten Point Zero');
+    await expect(chooser.page.getByTestId('home-competition')).toHaveText('Scenario Cup');
+    await expect(chooser.page.getByTestId('home-head').getByTestId('connection')).toHaveAttribute('data-state', 'connected', { timeout: 15_000 });
+    await expect(chooser.page.getByTestId('home-judging').getByTestId('language')).toBeVisible();
+    await expect(chooser.page.getByTestId('home-display-venue')).toHaveAttribute('href', '/display/venue');
+    await chooser.page.getByTestId('home-admin-open').click();
+    await expect(chooser.page).toHaveURL(`${server.url}/admin`);
+    await chooser.page.goBack();
+    await chooser.page.getByTestId('home-display-' + ring.id).click();
+    await expect(chooser.page).toHaveURL(`${server.url}/display/${ring.id}`);
+    await expect(chooser.page.getByTestId('display')).toBeVisible({ timeout: 15_000 });
+    await chooser.page.goBack();
+    // A ring to judge at leads to its seats, and Back to the home page again.
+    await chooser.page.getByTestId('ring-' + ring.id).click();
+    // The seats name each judge seat's panel position for the ring's first event (4.7).
     await expect(chooser.page.getByTestId('seat-position-' + seatOf('Judge 1').id)).toHaveText(/^[ABC]\d+$/);
     await expect(chooser.page.getByTestId('seat-' + seatOf('Head judge').id).locator('.seat-position')).toHaveCount(0);
+    await expect(chooser.page.getByTestId('join-seats').getByTestId('language')).toBeVisible();
+    await chooser.page.getByTestId('join-back').click();
+    await expect(chooser.page.getByTestId('home-judging')).toBeVisible();
     await chooser.context.close();
 
     // ---- every device takes its seat by its seat code's URL: one scan (4.7) ----
@@ -180,6 +203,30 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
       await j.page.getByTestId('done').click();
       await expect(j.page.getByTestId('done')).toHaveText('Done');
     }
+    // Each A judge has the time graph of their own marks alone (8.10): one line, the two marks with
+    // their codes, and nothing of the panel's agreement.
+    for (const j of byPanel.A) {
+      const own = j.page.getByTestId('mark-graph-A');
+      await expect(own.locator('[data-testid^="mark-lane-"]')).toHaveCount(1);
+      await expect(own.getByTestId('mark-point')).toHaveCount(2);
+      await expect(own.locator('.mg-mark.coded b')).toHaveText(['01', '10']);
+      await expect(own.getByTestId('mark-deduction')).toHaveCount(0);
+      await expect(own.getByTestId('mark-readout')).toHaveCount(0);
+    }
+    // The head judge reopens a position that gave Done (8.8): Done is withdrawn, the marks stay,
+    // the judge is told, and submits again. The panel has its Reopen panel too.
+    const reopenedJudge = byPanel.A[1].page;
+    const reopenedPosition = await reopenedJudge.getByTestId('hdr-position').textContent();
+    await expect(head.page.getByTestId('reopen-panel-A')).toBeVisible();
+    await head.page.getByTestId('reopen-' + reopenedPosition).click();
+    await expect(graph.getByTestId('input-' + reopenedPosition)).toHaveAttribute('data-submitted', 'false');
+    await expect(head.page.getByTestId('reopen-' + reopenedPosition)).toHaveCount(0);
+    await expect(reopenedJudge.getByTestId('done-reopened')).toBeVisible();
+    await expect(reopenedJudge.getByTestId('mark-row')).toHaveCount(2);
+    await expect(reopenedJudge.getByTestId('mark-code').nth(1)).toHaveValue('10');
+    await reopenedJudge.getByTestId('done').click();
+    await expect(reopenedJudge.getByTestId('done')).toHaveText('Done');
+    await expect(graph.getByTestId('input-' + reopenedPosition)).toHaveAttribute('data-submitted', 'true');
     // A later change makes the seat not submitted until Done is given again (8.8). The space bar
     // marks (8.1, one key), here with the focus on the button just pressed, which it does not press.
     const a0 = byPanel.A[0];
@@ -210,6 +257,8 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     await a0.page.getByTestId('mark-code').nth(2).focus();
     await a0.page.keyboard.press('Space');
     await expect(a0.page.getByTestId('mark-row')).toHaveCount(4);
+    // The unsent mark is on the judge's own graph at once, beside the three the server placed (8.10).
+    await expect(a0.page.getByTestId('mark-graph-A').getByTestId('mark-point')).toHaveCount(4);
     await expect(a0.page.getByTestId('mark-code').nth(2)).toHaveValue('02');
     await expect(a0.page.getByTestId('mark-row').nth(3)).toContainText('unsent');
     await a0.page.getByTestId('mark-code').nth(3).fill('01');
@@ -240,6 +289,26 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
 
     // B judges: a score each, with the keypad; received only when the server accepts (7.3).
     const bScores = ['2.50', '2.60', '2.70', '2.80'];
+    // The keypad takes digits only and places the decimal point (7.9); the backspace stands in the
+    // value's display, and the score entry is no wider than 500px, in the middle of its card.
+    const pad = byPanel.B[0].page.getByTestId('keypad');
+    await expect(pad.locator('[data-key="."]')).toHaveCount(0);
+    for (const [key, shown] of [['2', '2'], ['5', '2.5'], ['7', '2.57']]) {
+      await pad.locator(`[data-key="${key}"]`).click();
+      await expect(pad.getByTestId('value')).toHaveText(shown);
+    }
+    await pad.locator('[data-key="9"]').click(); // more digits than the range has places for
+    await expect(pad.getByTestId('value')).toHaveText('2.57');
+    await pad.locator('.value [data-key="back"]').click();
+    await expect(pad.getByTestId('value')).toHaveText('2.5');
+    await pad.locator('[data-key="C"]').click();
+    await expect(pad.getByTestId('value')).not.toContainText(/\d/);
+    const placed = await pad.evaluate((el) => {
+      const own = el.getBoundingClientRect(), card = el.closest('.routine')!.getBoundingClientRect();
+      return { width: own.width, off: Math.abs((own.left + own.right) / 2 - (card.left + card.right) / 2) };
+    });
+    expect(placed.width).toBeLessThanOrEqual(500);
+    expect(placed.off).toBeLessThan(2);
     for (let i = 0; i < byPanel.B.length; i++) {
       const j = byPanel.B[i];
       await enterScore(j.page, bScores[i]);
@@ -279,6 +348,14 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
       const row = matrix.getByTestId('input-' + await j.page.getByTestId('hdr-position').textContent());
       await j.page.getByTestId('element-0').getByTestId('confirm').click();
       if (i < 2) await j.page.getByTestId('element-5').getByTestId('fail').click();
+      // 323A+3: the landing is failed with the technique the judge failed (9.2, D3), and cannot be set.
+      await expect(j.page.getByTestId('element-6')).toHaveAttribute('data-forced', i < 2 ? 'true' : 'false');
+      if (i < 2) {
+        await expect(j.page.getByTestId('element-6')).toHaveAttribute('data-outcome', 'failed');
+        await expect(j.page.getByTestId('element-6').getByTestId('element-forced')).toHaveText('Failed with 323A');
+        await expect(j.page.getByTestId('element-6').getByTestId('confirm')).toBeDisabled();
+        await expect(row.getByTestId('matrix-cell-6')).toHaveText('✗');
+      }
       // The head judge sees each mark as it is made (11.15), before the judge
       // submits: the row still waits, and an element not set yet is empty.
       await expect(row.getByTestId('matrix-cell-0')).toHaveText('✓');
@@ -292,8 +369,18 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
         // the checklist in progress stays with the seat through a reload (4.9).
         await j.page.getByTestId('element-2').getByTestId('fail').click();
         await expect(row.getByTestId('matrix-cell-2')).toHaveText('✗');
+        // 312A+324B: failing 324B fails the connection before it, and nothing else — 312A stays as set.
+        await expect(j.page.getByTestId('element-1')).toHaveAttribute('data-outcome', 'failed');
+        await expect(j.page.getByTestId('element-1').getByTestId('element-forced')).toHaveText('Failed with 324B');
+        await expect(j.page.getByTestId('element-0')).toHaveAttribute('data-outcome', 'confirmed');
+        await expect(j.page.getByTestId('element-3')).toHaveAttribute('data-outcome', '');
+        await expect(row.getByTestId('matrix-cell-1')).toHaveText('✗');
         await j.page.getByTestId('element-2').getByTestId('fail').click();
         await expect(row.getByTestId('matrix-cell-2')).toHaveText('');
+        // With the technique set otherwise, the connection is the judge's to set again.
+        await expect(j.page.getByTestId('element-1')).toHaveAttribute('data-forced', 'false');
+        await expect(j.page.getByTestId('element-1')).toHaveAttribute('data-outcome', '');
+        await expect(row.getByTestId('matrix-cell-1')).toHaveText('');
         await j.page.reload();
         await expect(j.page.getByTestId('element-0')).toHaveAttribute('data-outcome', 'confirmed');
         await expect(j.page.getByTestId('element-5')).toHaveAttribute('data-outcome', 'failed');
@@ -309,6 +396,8 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
       await expect(row.getByTestId('matrix-cell-1')).toHaveText('✓');
       await expect(row.getByTestId('matrix-cell-1')).toHaveAttribute('data-outcome', 'confirmed');
       await expect(row.getByTestId('matrix-cell-5')).toHaveText(i < 2 ? '✗' : '✓');
+      // Submitted as failed with its technique.
+      await expect(row.getByTestId('matrix-cell-6')).toHaveText(i < 2 ? '✗' : '✓');
     }
     // The head judge sees every seat submitted and a result (11.1, 11.2, 10.6).
     await expect(head.page.getByTestId('waiting')).toHaveCount(0);
@@ -331,32 +420,57 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     await head.page.keyboard.press('Escape');
     await expect(head.page.getByTestId('explain-dialog')).toHaveCount(0);
 
-    // The timekeeper stops; the routine is under the limit. No deduction is offered or applied (6.7):
-    // the head judge adds one as an adjustment, by an amount and a reason.
+    // The timekeeper stops; the routine is under the limit. No deduction is applied (6.7): the head
+    // judge's timer panel has the time deduction input, with over or under and the seconds filled
+    // from the timer and the amount left to enter. The timekeeper is offered none.
     await timekeeper.page.getByTestId('stop-' + weiEntry).click();
     await expect(timekeeper.page.getByTestId('time-assessment')).toContainText('Under');
-    await expect(head.page.getByTestId('time-offer')).toHaveCount(0);
+    await expect(timekeeper.page.getByTestId('time-deduction')).toHaveCount(0);
     const before = (await head.page.getByTestId('result').textContent()) || '';
-    await head.page.getByTestId('adjust-amount').fill('0.20');
-    await head.page.getByTestId('adjust-reason').fill('under time');
-    await head.page.getByTestId('adjust-add').click();
+    await expect(head.page.getByTestId('time-which')).toHaveValue('under');
+    await expect(head.page.getByTestId('time-seconds')).toHaveValue(/^\d+(\.\d)?$/);
+    await expect(head.page.getByTestId('time-amount')).toHaveValue('');
+    await expect(head.page.getByTestId('time-add')).toBeDisabled();
+    await expect(head.page.getByTestId('result')).toHaveText(before);
+    // The form that adds any other adjustment is closed until asked for (11.3).
+    await expect(head.page.getByTestId('adjust-form')).toHaveCount(0);
+    await head.page.getByTestId('time-amount').fill('0.20');
+    await expect(head.page.getByTestId('time-typed')).toBeVisible();
+    await head.page.getByTestId('time-add').click();
     await expect(head.page.getByTestId('adjustment')).toHaveCount(1);
+    await expect(head.page.getByTestId('adjustment')).toContainText(/Time: under by [\d.]+ s/);
+    await expect(head.page.getByTestId('time-amount')).toHaveValue('');
     await expect(head.page.getByTestId('result')).not.toHaveText(before);
 
     // ---- publish: one confirmation with competitor and result (11.5) ----
+    // Its problems stay current while it is open (11.2): a mark made and left without a code is
+    // listed, and leaves the list as its judge codes it and gives Done. One judge's code is matched
+    // by no other, so the result does not change.
+    await a0.page.getByTestId('mark').click();
+    await expect(graph.getByTestId('input-A1')).toHaveAttribute('data-submitted', 'false');
     await head.page.getByTestId('publish').click();
+    await expect(head.page.getByTestId('publish-problems')).toContainText(/A1.*has not given Done; 1 mark\(s\) without a code/);
+    await a0.page.getByTestId('mark-code').nth(4).fill('02');
+    await expect(head.page.getByTestId('publish-problems')).toContainText('has not given Done; every mark has a code');
+    await a0.page.getByTestId('done').click();
     await expect(head.page.getByTestId('publish-competitor')).toHaveText('Wei Zhang');
     const published = (await head.page.getByTestId('publish-result').textContent())!;
     await expect(head.page.getByTestId('publish-problems')).toHaveCount(0);
     await head.page.getByTestId('publish-confirm').click();
     await expect(head.page.locator('.order .row.current')).toHaveAttribute('data-state', 'published');
     await expect(display.page.getByTestId('result-value')).toHaveText(published);
+    // The ring is about to advance by itself to the next competitor of the same event: the line
+    // under the event order's Previous and Next counts down to it, and names a competitor, not an event (5.12).
+    await expect(head.page.getByTestId('advance')).toHaveAttribute('data-shown', 'true');
+    await expect(head.page.getByTestId('advance')).toHaveText(/^Next competitor in \d+ seconds\.$/);
+    // The whole sentence is on its one line, not cut short.
+    expect(await head.page.getByTestId('advance').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     // Components read "A: 4.9", and the deductions that counted are listed below them (14.3).
     await expect(display.page.getByTestId('result')).toContainText('A: ');
     await expect(display.page.getByTestId('result-deductions')).toBeVisible();
     await expect(display.page.getByTestId('result-deductions')).not.toContainText('0.1');
     // The head judge's adjustments stand apart from the judges' deductions: here the time deduction added above.
-    await expect(display.page.getByTestId('result-adjustments')).toContainText('under time');
+    await expect(display.page.getByTestId('result-adjustments')).toContainText('Time: under by');
     // Judges see their own input against the panel result, then a collapsed indicator (7.8).
     await expect(byPanel.B[0].page.getByTestId('comparison')).toHaveAttribute('data-open', 'true');
     await expect(byPanel.B[0].page.getByTestId('comparison-own')).toHaveText('2.50');
@@ -372,8 +486,12 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     const order = head.page.getByTestId('order');
     await order.evaluate((box) => { box.scrollTop = box.scrollHeight; });
     expect(await order.evaluate((box) => box.scrollTop)).toBeGreaterThan(40);
+    // A new competitor on the floor starts at the top of the page (20.11).
+    await head.page.evaluate(() => window.scrollTo(0, 60));
+    expect(await head.page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
     await head.page.getByTestId('next').click();
     await expect(head.page.getByTestId('hdr-competitor')).toHaveText('Li Na');
+    await expect.poll(() => head.page.evaluate(() => window.scrollY)).toBe(0);
     await expect.poll(() => order.evaluate((box) => {
       const row = box.querySelector('.row.current');
       if (!row) return false;
@@ -437,6 +555,14 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     await expect(head.page.getByTestId('reopen-' + b2)).toHaveCount(0);
     await expect(head.page.getByTestId('input-' + b2)).toContainText('reopened');
     await head.page.getByTestId('behalf-' + b2).click();
+    // The dialog has a cross at its top right and no Cancel; a click outside it closes it too (20.4).
+    await expect(head.page.getByTestId('behalf-dialog').getByRole('button', { name: 'Cancel' })).toHaveCount(0);
+    await head.page.getByTestId('behalf-cancel').click();
+    await expect(head.page.getByTestId('behalf-dialog')).toHaveCount(0);
+    await head.page.getByTestId('behalf-' + b2).click();
+    await head.page.getByTestId('behalf-dialog').click({ position: { x: 5, y: 5 } });
+    await expect(head.page.getByTestId('behalf-dialog')).toHaveCount(0);
+    await head.page.getByTestId('behalf-' + b2).click();
     await enterScore(head.page.getByTestId('behalf-dialog'), '2.75');
     await expect(head.page.getByTestId('input-' + b2)).toContainText('From head judge');    await expect(head.page.getByTestId('behalf-' + b2)).toHaveCount(0);
     await expect(head.page.getByTestId('reopen-' + b2)).toBeVisible();
@@ -446,7 +572,10 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     await enterScore(head.page.getByTestId('behalf-dialog'), '2.70');
     await expect(head.page.getByTestId('head-row')).toContainText('2.70');
     await expect(head.page.getByTestId('own-score')).toHaveCount(0);
-    await expect(head.page.getByTestId('reopen-head')).toBeVisible();    // Adjustments: amount and reason, removable before publishing (11.3).
+    await expect(head.page.getByTestId('reopen-head')).toBeVisible();
+    // Adjustments: amount and reason, removable before publishing (11.3). The form opens on request.
+    await expect(head.page.getByTestId('adjust-form')).toHaveCount(0);
+    await head.page.getByTestId('adjust-open').click();
     await head.page.getByTestId('adjust-amount').fill('0.10');
     await expect(head.page.getByTestId('adjust-typed')).toBeVisible();
     await head.page.getByTestId('adjust-reason').fill('late start');
@@ -473,6 +602,23 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     await expect(head.page.getByTestId('adjustment')).toHaveCount(0);
     await expect(head.page.getByTestId('components')).toHaveText(componentsBefore);
     await expect(head.page.getByTestId('mark-head-judge')).toHaveCount(0);
+    // Add deduction, above the time graph, takes a code alone and adds it the same way (11.3).
+    const deduct = head.page.getByTestId('mark-graph-A').getByTestId('add-deduction');
+    // It stands under the panel's title, above the list of matched deductions (11.14).
+    await expect(head.page.locator('[data-testid="mark-graph-A"] .panel-head + [data-testid="add-deduction"] + [data-testid="mark-readout"]')).toHaveCount(1);
+    await deduct.getByTestId('deduct-code').fill('nothing');
+    await expect(deduct.getByTestId('deduct-hint')).toHaveAttribute('data-found', 'false');
+    await expect(deduct.getByTestId('deduct-add')).toBeDisabled();
+    await deduct.getByTestId('deduct-code').fill('70a');
+    await expect(deduct.getByTestId('deduct-hint')).toContainText('70A');
+    await expect(deduct.getByTestId('deduct-typed')).toBeVisible();
+    await deduct.getByTestId('deduct-code').press('Enter');
+    await expect(head.page.getByTestId('adjustment')).toContainText('70A Torso sways');
+    await expect(deduct.getByTestId('deduct-code')).toHaveValue('');
+    await expect(head.page.getByTestId('components')).not.toHaveText(componentsBefore);
+    await expect(head.page.getByTestId('mark-head-judge')).toHaveText("Head judge's deductions: 70A");
+    await head.page.getByTestId('adjustment-remove').click();
+    await expect(head.page.getByTestId('components')).toHaveText(componentsBefore);
     // A judge leaves the seat from the top bar and the join screen follows, on
     // the ring just left. The language is chosen there, per device, and the
     // header follows it once seated (20.5).
@@ -483,6 +629,8 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     await expect(a3.getByTestId('join')).toBeVisible();
     await expect(a3.getByTestId('released')).toHaveCount(0);
     await a3.getByTestId('language').selectOption('zh');
+    // The product's name is the same in every language (20.5).
+    await expect(a3.getByTestId('home-brand')).toHaveText('Ten Point Zero');
     await a3.getByTestId('seat-' + a3Seat).click();
     await expect(a3.getByTestId('shell')).toContainText('赛场');
     await a3.getByTestId('leave').click();
@@ -505,10 +653,43 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     await expect(head.page.locator('.explain-side button')).toHaveText(['Reopen', 'Explain score']);
 
     // ---- the event boundary: a USWU layout; positions change with no action on the device (4.4, 5.7) ----
-    await expect(head.page.getByTestId('next-event')).toContainText('Beginner Changquan');
+    // The next event is not named apart: Next calls its first entry, and the order below lists it.
+    await expect(head.page.getByTestId('next-event')).toHaveCount(0);
+    await expect(head.page.locator('aside .nav + .order-advance + .order-hide').getByTestId('hide-completed')).toBeVisible();
+    // The ring is about to advance into the next event by itself: the event order says so under
+    // Previous and Next, counting down (5.12). Once the head judge has moved the line is hidden, and keeps
+    // its place so that nothing below it shifts.
+    const advance = head.page.locator('aside .nav + [data-testid="advance"]');
+    await expect(advance).toHaveAttribute('data-shown', 'true');
+    await expect(advance).toBeVisible();
+    await expect(advance).toHaveText(/^Next event in \d+ seconds\.$/);
+    const counted = Number((await advance.textContent())!.replace(/\D/g, ''));
+    expect(counted).toBeGreaterThan(800);
+    expect(counted).toBeLessThanOrEqual(900);
+    await expect.poll(async () => Number((await advance.textContent())!.replace(/\D/g, ''))).toBeLessThan(counted);
+    const advanceBox = (await advance.boundingBox())!;
+    // The whole sentence is on its one line, not cut short.
+    expect(await advance.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    const nextBox = (await head.page.getByTestId('hide-completed').boundingBox())!;
     await head.page.getByTestId('next').click();
     await expect(head.page.getByTestId('hdr-competitor')).toHaveText('Kim Lee');
+    await expect(advance).toHaveAttribute('data-shown', 'false');
+    await expect(advance).toBeHidden();
+    expect((await advance.boundingBox())!.height).toBe(advanceBox.height);
+    expect((await head.page.getByTestId('hide-completed').boundingBox())!.y).toBe(nextBox.y);
     await expect(head.page.getByTestId('notices')).toContainText('Panel positions changed');
+    // Hide completed events (5.11): the IWUF event, both its routines published, leaves the event
+    // order with its competitors; the rows that stay keep their places in the ring's order.
+    const orderEvents = head.page.getByTestId('order-event');
+    const eventsShown = await orderEvents.count();
+    const kimNumber = await head.page.locator('.order .row.current').getByTestId('order-n').textContent();
+    await head.page.getByTestId('hide-completed').check();
+    await expect(orderEvents).toHaveCount(eventsShown - 1);
+    await expect(head.page.getByTestId('order').locator('.row', { hasText: 'Wei Zhang' })).toHaveCount(0);
+    await expect(head.page.getByTestId('order-hidden')).toHaveText('1 completed events hidden');
+    await expect(head.page.locator('.order .row.current').getByTestId('order-n')).toHaveText(kimNumber!);
+    await head.page.getByTestId('hide-completed').uncheck();
+    await expect(orderEvents).toHaveCount(eventsShown);
     const scoreJudges: Device[] = [];
     for (const j of judges) {
       if (j === b1) continue;
@@ -526,6 +707,8 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     if ((await standby.page.getByTestId('hdr-position').textContent())!.startsWith('score')) scoreJudges.push(standby);
     expect(scoreJudges).toHaveLength(5);
     await expect(scoreJudges[0].page.getByTestId('notice-position-change')).toBeVisible();
+    // A notice that only tells of a change goes by itself after ten seconds (20.8).
+    await expect(scoreJudges[0].page.getByTestId('notice-position-change')).toHaveCount(0, { timeout: 15_000 });
 
     // ---- a pair (23): formed by the head judge, scored separately, published together ----
     // Pair is on the run-of-show rows that are valid partners of Kim Lee: the two other
@@ -606,14 +789,14 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
 
     // ---- the organizer's standings list the deduction codes that counted (15.8) ----
     // This location has no account yet, so the organizer's first visit sets it (21.3).
-    const org = await device(browser, 'organizer', laptop, `${server.url}/organizer`);
+    const org = await device(browser, 'organizer', laptop, `${server.url}/admin`);
     devices.push(org);
     await expect(org.page.getByTestId('first-start')).toBeVisible();
     await org.page.getByTestId('signin-name').fill('organizer');
     await org.page.getByTestId('signin-password').fill('correct horse battery');
     await org.page.getByTestId('signin-submit').click();
     await expect(org.page.getByTestId('organizer')).toBeVisible();
-    await org.page.goto(`${server.url}/organizer#results`);
+    await org.page.goto(`${server.url}/admin#results`);
     // Wei Zhang's A panel agreed on code 10; the ten-point event has no codes and so no column.
     const weiCodes = org.page.getByTestId('standing-' + weiEntry).getByTestId('deduction-codes');
     await expect(weiCodes.locator('.code').filter({ hasText: /^10$/ })).not.toHaveCount(0);

@@ -6,12 +6,12 @@ by `embed.go`.
 
 | Path | Bundle | What it is |
 |---|---|---|
-| `apps/device` | `device.js` | Join screen, judge app (score entry, timed marks, difficulty confirmation by the seat's panel position) and timekeeper app, chosen by the seat the device holds now |
+| `apps/device` | `device.js` | Home page at `/` (a ring to judge at, a ring's display or the venue board, the admin panel), a ring's seats, judge app (score entry, timed marks, difficulty confirmation by the seat's panel position) and timekeeper app, chosen by the seat the device holds now |
 | `apps/head` | `head.js` | Head judge application |
 | `apps/display` | `display.js` | Ring display at `/display/<ring id>`; the venue board at `/display/venue` |
-| `apps/organizer` | `organizer.js` | Organizer application: setup, import with the CSV mapping, roster, events and rings, seats and layouts, rulesets, operations, results (tie resolution, all-around configuration, public results, feed and relay keys), audit, timing |
+| `apps/organizer` | `organizer.js` | Organizer application at `/admin`: setup, import with the CSV mapping, roster, events and rings, seats and layouts, rulesets, operations, results (tie resolution, all-around configuration, public results, feed and relay keys), audit, timing |
 | `apps/results` | `results.js` | Results application at `/results`: standings, all-around, CSV exports, print; the organizer's live copy with a session, the public copy when results are public; in relay mode the same page polls the relay's copy and shows when it was last updated |
-| `shared/` | — | Device controller, header and notice area, keypad, timer, join screen, text catalogs, ruleset access, the results tables shared by the results application and the organizer's results page |
+| `shared/` | — | Device controller, header and notice area, dialog, keypad, timer, the time graph of timed marks (the head judge's and a judge's own), home page and join screen, the competition's theme, text catalogs, ruleset access, the results tables shared by the results application and the organizer's results page |
 | `sync/` | — | The shared sync module (design §6) |
 | `text/` | — | Text catalogs, English and Chinese (20.5) |
 | `e2e/` | — | Playwright scenarios through the installed Chrome |

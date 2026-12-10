@@ -149,9 +149,11 @@ type JoinRing struct {
 
 // JoinInfo is what a device needs to take a seat in the fewest steps (4.7):
 // the rings, their seats with their panel positions, and whether a join code
-// is required.
+// is required. It carries the competition's theme (20.6) for the screens
+// shown before any seat is taken.
 type JoinInfo struct {
 	Competition      string     `json:"competition"`
+	Theme            string     `json:"theme,omitempty"`
 	JoinCodeRequired bool       `json:"join_code_required"`
 	Rings            []JoinRing `json:"rings"`
 }
@@ -164,7 +166,7 @@ func GetJoinInfo(q DB, rulesets *Rulesets) (*JoinInfo, error) {
 		return nil, err
 	}
 	if comp != nil {
-		info.Competition = comp.Name
+		info.Competition, info.Theme = comp.Name, comp.Theme
 		code, _ := comp.Settings[SettingJoinCode].(string)
 		info.JoinCodeRequired = code != ""
 	}

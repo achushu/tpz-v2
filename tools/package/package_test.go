@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/zip"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -32,7 +33,7 @@ func TestPackageRunsWithNothingElse(t *testing.T) {
 		t.Skip("not a checkout: no docs beside go.mod")
 	}
 	out := filepath.Join(t.TempDir(), "pkg")
-	m, err := build(options{root: root, out: out, version: "v2.0.1-test", zip: true, log: t.Logf})
+	m, err := build(options{root: root, out: out, version: "v2.0.2-test", zip: true, log: t.Logf})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +71,7 @@ func TestPackageRunsWithNothingElse(t *testing.T) {
 	var got manifest
 	b, _ := os.ReadFile(filepath.Join(out, "manifest.json"))
 	json.Unmarshal(b, &got)
-	if got.Version != "v2.0.1-test" || got.Files[exe] == "" || len(got.Files) != len(m.Files) {
+	if got.Version != "v2.0.2-test" || got.Files[exe] == "" || len(got.Files) != len(m.Files) {
 		t.Errorf("manifest %+v", got)
 	}
 	for f, sum := range got.Files {
@@ -86,13 +87,25 @@ func TestPackageRunsWithNothingElse(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the package's zip is not an update package: %v", err)
 	}
-	if p.Version != "v2.0.1-test" || p.StoreFormat != store.FormatVersion || len(p.Files) != len(m.Files) {
+	if p.Version != "v2.0.2-test" || p.StoreFormat != store.FormatVersion || len(p.Files) != len(m.Files) {
 		t.Errorf("the zip's manifest: version %s, store format %d, %d files", p.Version, p.StoreFormat, len(p.Files))
 	}
 	if pl, err := p.Plan(out); err != nil || pl.Changes() || pl.Same != len(m.Files) {
 		t.Errorf("the zip against its own folder: %+v %v", pl, err)
 	}
 	p.Close()
+	// Everything in the zip is inside one folder, named without the version.
+	zr, err := zip.OpenReader(out + ".zip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range zr.File {
+		if !strings.HasPrefix(f.Name, "tpz-v2/") {
+			t.Errorf("the zip holds %s outside the folder tpz-v2", f.Name)
+			break
+		}
+	}
+	zr.Close()
 	bat, _ := os.ReadFile(filepath.Join(out, "update.bat"))
 	if !strings.Contains(string(bat), `tpz.exe" update "%TARGET%"`) || strings.Count(string(bat), "\n") != strings.Count(string(bat), "\r\n") {
 		t.Error("update.bat does not run tpz update, or has bare line feeds")
@@ -155,8 +168,8 @@ func TestPackageRunsWithNothingElse(t *testing.T) {
 	if !strings.Contains(string(buf[:n]), "clients open: http://127.0.0.1:18777") || !strings.Contains(string(buf[:n]), "Sample Wushu Open") {
 		t.Errorf("start-up line: %s", buf[:n])
 	}
-	resp, err := httpGet("http://127.0.0.1:18777/organizer")
-	if err != nil || !strings.Contains(resp, "<title>") || !strings.Contains(resp, "v2.0.1-test") {
+	resp, err := httpGet("http://127.0.0.1:18777/admin")
+	if err != nil || !strings.Contains(resp, "<title>") || !strings.Contains(resp, "v2.0.2-test") {
 		t.Errorf("organizer page from the package: %v %.200s", err, resp)
 	}
 	// Results are public in the sample: every event is listed, none judged yet.

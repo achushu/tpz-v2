@@ -11,6 +11,15 @@
 // head judge sees it at once (11.15) and the checklist in progress stays
 // with the seat through a reload or a change of device (4.9); like a timed
 // mark it is queued through a network gap. Nothing counts until Submit (9.3).
+//
+// A connection beside a technique the judge has failed is failed with it
+// (9.2, D3: the IWUF rules confirm no connection before or after a technique
+// that was not successfully executed). The server names the techniques each
+// element fails with; here the connection shows as failed, says with which
+// technique, and cannot be set while that technique stays failed. What the
+// judge had set on it is kept underneath and comes back if the technique is
+// set otherwise. Nothing else follows from a failure: a failed connection
+// leaves the technique after it to be judged on its own.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { nameOf, t } from '../../shared/i18n';
 import { sync } from '../../shared/device';
@@ -60,7 +69,13 @@ export function ChecklistView(props: { routine: Routine; panel: Panel; position:
   }
   const locked = !!own && !own.reopened;
   const editable = routine.state !== 'published' && !locked;
-  const outcomeOf = (i: number): Outcome => (locked ? own!.outcomes[i] || '' : outcomes[i] || '');
+  const setOf = (i: number): Outcome => (locked ? own!.outcomes[i] || '' : outcomes[i] || '');
+  // The failed technique an element is failed with, if any.
+  const failedWith = (e: Element): Element | undefined => {
+    const j = (e.fails_with || []).find((k) => setOf(k) === 'failed');
+    return j === undefined ? undefined : elements.find((x) => x.index === j);
+  };
+  const outcomeOf = (e: Element): Outcome => (failedWith(e) ? 'failed' : setOf(e.index));
   const set = (i: number, o: Outcome) => {
     if (!editable) return;
     // A second touch of the same button takes the outcome off again.
@@ -92,7 +107,7 @@ export function ChecklistView(props: { routine: Routine; panel: Panel; position:
   }
   const summary = (os: Outcome[]) => {
     let confirmed = 0, failed = 0, untouched = 0;
-    elements.forEach((_, i) => { const o = os[i] || ''; if (o === 'confirmed') confirmed++; else if (o === '') untouched++; else failed++; });
+    elements.forEach((e) => { const o = os[e.index] || ''; if (o === 'confirmed') confirmed++; else if (o === '') untouched++; else failed++; });
     return t('checklist.summary', { confirmed, failed, untouched });
   };
 
@@ -105,20 +120,22 @@ export function ChecklistView(props: { routine: Routine; panel: Panel; position:
             <div class="combination" key={ci}>
               <h4 data-testid="combination-code">{comboCode(combo)}</h4>
               {combo.map((e, i) => {
-                const o = outcomeOf(e.index);
+                const o = outcomeOf(e);
+                const cause = failedWith(e);
                 const connection = e.class === 'connection';
                 const joins = connection && i + 1 < combo.length && combo[i + 1].class !== 'connection';
                 const short = nameOf(e.short);
                 const name = (connection && short) || nameOf(e.names, connection ? t('checklist.connection') : t('checklist.technique'));
                 return (
-                  <div class={`element ${e.class}`} key={e.index} data-testid={'element-' + e.index} data-outcome={o}>
+                  <div class={`element ${e.class} ${cause ? 'forced' : ''}`} key={e.index} data-testid={'element-' + e.index} data-outcome={o} data-forced={cause ? 'true' : 'false'}>
                     <div class="code" data-testid="element-title">{joins ? t('checklist.connection') : e.code}</div>
                     {joins ? null : <div class="val" data-testid="element-name">{name}</div>}
                     {joins && short ? <small class="val" data-testid="element-steps">{short}</small> : null}
                     <div class="outcomes">
-                      <button type="button" class={`confirmed ${o === 'confirmed' ? 'on' : ''}`} disabled={!editable} onClick={() => set(e.index, 'confirmed')} data-testid="confirm">{t('checklist.confirmed')}</button>
-                      <button type="button" class={`failed ${o === 'failed' || o === 'mismatch' ? 'on' : ''}`} disabled={!editable} onClick={() => set(e.index, 'failed')} data-testid="fail">{t('checklist.failed')}</button>
+                      <button type="button" class={`confirmed ${o === 'confirmed' ? 'on' : ''}`} disabled={!editable || !!cause} onClick={() => set(e.index, 'confirmed')} data-testid="confirm">{t('checklist.confirmed')}</button>
+                      <button type="button" class={`failed ${o === 'failed' || o === 'mismatch' ? 'on' : ''}`} disabled={!editable || !!cause} onClick={() => set(e.index, 'failed')} data-testid="fail">{t('checklist.failed')}</button>
                     </div>
+                    {cause ? <small class="forced-note" data-testid="element-forced">{t('checklist.forced', { code: cause.code })}</small> : null}
                     {locked && o === '' ? <small>{t('checklist.untouched')}</small> : null}
                   </div>
                 );

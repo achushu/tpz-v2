@@ -12,7 +12,7 @@ import (
 )
 
 // iwufDef is a small IWUF-shaped definition: techniques 312A 0.2, 312B 0.3,
-// 323C 0.4; connections in the IWUF notation; caps 1.4 and 0.6.
+// 323B 0.3, 323C 0.4; connections in the IWUF notation; caps 1.4 and 0.6.
 func iwufDef() *ruleset.Definition {
 	quarter := d("0.25")
 	return &ruleset.Definition{
@@ -21,6 +21,7 @@ func iwufDef() *ruleset.Definition {
 			"difficulty": {Kind: ruleset.TableDifficulty, Grades: []string{"A", "B", "C"}, Codes: []ruleset.CodeEntry{
 				{Code: "312A", Value: d("0.2"), Grade: "A"},
 				{Code: "312B", Value: d("0.3"), Grade: "B"},
+				{Code: "323B", Value: d("0.3"), Grade: "B"},
 				{Code: "323C", Value: d("0.4"), Grade: "C"},
 			}},
 			"connections": {Kind: ruleset.TableConnection, Grades: []string{"A", "B", "C", "D"}, Codes: []ruleset.CodeEntry{
@@ -30,6 +31,8 @@ func iwufDef() *ruleset.Definition {
 				{Code: "312A+6", Value: d("0.2"), Grade: "C"},
 				{Code: "312A+312B", Value: d("0.15"), Grade: "B"},
 				{Code: "312B+323C", Value: d("0.2"), Grade: "C"},
+				{Code: "312A+323B", Value: d("0.15"), Grade: "B"},
+				{Code: "323B+1", Value: d("0.15"), Grade: "B"},
 				{Code: "323C+312A", Value: d("0.1"), Grade: "A"},
 				{Code: "445A+9", Value: d("0.1"), Grade: "A"}, // throw + dive roll + catch: no technique
 			}},
@@ -83,6 +86,24 @@ func list(pos int, s string) Checklist {
 		}
 	}
 	return cl
+}
+
+// compact writes outcomes as list reads them.
+func compact(outcomes []Outcome) string {
+	var sb strings.Builder
+	for _, o := range outcomes {
+		switch o {
+		case Confirmed:
+			sb.WriteByte('c')
+		case Failed:
+			sb.WriteByte('f')
+		case Mismatch:
+			sb.WriteByte('m')
+		default:
+			sb.WriteByte('.')
+		}
+	}
+	return sb.String()
 }
 
 func mustAgree(t *testing.T, decl *Declaration, lists ...string) *AgreementResult {
@@ -312,6 +333,106 @@ func TestFailedTechniqueVoidsAdjacentConnections(t *testing.T) {
 	c2 := score(t, decl2, "ccf", "ccf", "ccf")
 	if statuses(c2) != "confirmed confirmed failed" || c2.Value.StringFixed(2) != "0.30" {
 		t.Errorf("%s %s", statuses(c2), c2.Value)
+	}
+}
+
+// 9.2, D3: the techniques whose failure fails an element are, for a
+// connection, the techniques immediately before and after it in its
+// combination; for a technique, none.
+func TestFailsWith(t *testing.T) {
+	failsWith := func(decl *Declaration) string {
+		var parts []string
+		for i := range decl.Elements {
+			var codes []string
+			for _, j := range decl.FailsWith(i) {
+				codes = append(codes, string(decl.Elements[j].Code))
+			}
+			parts = append(parts, "["+strings.Join(codes, ",")+"]")
+		}
+		return strings.Join(parts, " ")
+	}
+	for sheet, want := range map[string]string{
+		// 312A, 312A+323B, 323B, 323B+1
+		"312A+323B+1": "[] [312A,323B] [] [323B]",
+		// 312A, 312A+312B, 312B, 312B+323C, 323C, 323C+1
+		"312A+312B+323C+1": "[] [312A,312B] [] [312B,323C] [] [323C]",
+		// Another combination's technique is not beside the connection.
+		"312A+1 312B": "[] [312A] []",
+		// A connection standing alone has no technique.
+		"445A+9 312A": "[] []",
+	} {
+		if got := failsWith(declare(t, sheet, "")); got != want {
+			t.Errorf("%s: %s, want %s", sheet, got, want)
+		}
+	}
+	decl := declare(t, "312A+1", "")
+	if decl.FailsWith(-1) != nil || decl.FailsWith(2) != nil {
+		t.Error("an index off the sheet depends on something")
+	}
+}
+
+// 9.2, D3: in one judge's checklist a failed technique fails the connection
+// into it and the connection out of it, whatever the judge set on them, and
+// nothing else: no technique is changed, and a failed connection fails nothing.
+func TestForceFailed(t *testing.T) {
+	for _, c := range []struct{ sheet, given, want, why string }{
+		// 312A, 312A+323B, 323B, 323B+1
+		{"312A+323B+1", "..f.", ".fff", "323B failed: both connections beside it, and 312A as it was"},
+		{"312A+323B+1", "ccfc", "cfff", "confirmed connections beside a failed technique"},
+		{"312A+323B+1", "cmfm", "cfff", "mismatched connections beside a failed technique"},
+		{"312A+323B+1", "f...", "ff..", "the first technique: its connection, not the second technique or what follows it"},
+		{"312A+323B+1", "fcc.", "ffc.", "the second technique confirmed stays confirmed"},
+		{"312A+323B+1", ".f..", ".f..", "a failed connection changes nothing else"},
+		{"312A+323B+1", "c.cf", "c.cf", "a failed landing does not fail its technique"},
+		{"312A+323B+1", "cmc.", "cmc.", "a mismatch without a failed technique stays"},
+		{"312A+323B+1", "....", "....", "nothing failed"},
+		// 312A, 312A+312B, 312B, 312B+323C, 323C, 323C+1
+		{"312A+312B+323C+1", "..f...", ".fff..", "no cascade: 323C and its landing are not beside 312B"},
+		{"312A+312B+323C+1", "f...f.", "ff.fff", "two failed techniques"},
+		// 312A, 312A+1, 312B
+		{"312A+1 312B", "ccf", "ccf", "a failed technique of another combination"},
+		// 445A+9, 312A
+		{"445A+9 312A", "cf", "cf", "a connection standing alone has no technique to fail it"},
+		{"445A+9 312A", ".f", ".f", "nor when it is untouched"},
+	} {
+		decl := declare(t, c.sheet, "")
+		given := list(1, c.given).Outcomes
+		got := ForceFailed(decl, given)
+		if compact(got) != c.want {
+			t.Errorf("%s %s: %s, want %s (%s)", c.sheet, c.given, compact(got), c.want, c.why)
+		}
+		if compact(given) != c.given {
+			t.Errorf("%s %s: the judge's outcomes were changed to %s", c.sheet, c.given, compact(given))
+		}
+		if again := ForceFailed(decl, got); compact(again) != c.want {
+			t.Errorf("%s %s: forced twice gives %s", c.sheet, c.given, compact(again))
+		}
+	}
+	// Outcomes that do not fit the sheet come back as they are, to be refused.
+	decl := declare(t, "312A+323B+1", "")
+	if got := ForceFailed(decl, list(1, "f.").Outcomes); compact(got) != "f." {
+		t.Errorf("short checklist: %s", compact(got))
+	}
+	if err := ValidateChecklist(decl, Checklist{Position: Pos(1), Outcomes: ForceFailed(decl, list(1, "cmfm").Outcomes)}); err != nil {
+		t.Errorf("forced checklist refused: %v", err)
+	}
+}
+
+// The per-judge dependency changes what a split panel agrees on: a judge who
+// failed the technique no longer confirms its landing by leaving it untouched.
+func TestForceFailedBeforeAgreement(t *testing.T) {
+	decl := declare(t, "323B+1", "") // 323B, 323B+1
+	given := []string{"f.", "cf", "cc"}
+	// As given: 323B is confirmed by two, and so is the landing, one of them by default (D6).
+	if c := score(t, decl, given...); statuses(c) != "confirmed confirmed" || c.Value.StringFixed(2) != "0.45" {
+		t.Errorf("as given: %s %s", statuses(c), c.Value)
+	}
+	forced := make([]string, len(given))
+	for i, g := range given {
+		forced[i] = compact(ForceFailed(decl, list(i+1, g).Outcomes))
+	}
+	if c := score(t, decl, forced...); strings.Join(forced, " ") != "ff cf cc" || statuses(c) != "confirmed failed" || c.Value.StringFixed(2) != "0.30" || c.Elements[1].Confirmations != 1 {
+		t.Errorf("forced %v: %s %s", forced, statuses(c), c.Value)
 	}
 }
 

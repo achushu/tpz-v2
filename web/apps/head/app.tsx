@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { language, t } from '../../shared/i18n';
 import { connectionInfo, forgetSeat, state, sync } from '../../shared/device';
-import { useStore } from '../../shared/store';
+import { useStore, useTick } from '../../shared/store';
+import { between } from '../../shared/time';
 import { Join } from '../../shared/join';
 import { LeaveButton } from '../../shared/leave';
-import { Button, Confirm, ConnectionBadge, Identify, NoticeArea } from '../../shared/ui';
+import { Button, Confirm, ConnectionBadge, Identify, NoticeArea, useScrollTop } from '../../shared/ui';
 import type { Order, RingView, ViewSeat } from '../../shared/types';
 import { RoutineCard } from './routine';
 import { PublishDialog, type PublishRequest } from './publish';
@@ -18,6 +19,8 @@ export function HeadApp() {
     if (seat && seat.kind !== 'head') location.replace('/');
   }, [seat && seat.kind]);
   const dismiss = (id: string) => sync().dismiss(id);
+  // A new competitor on the floor starts at the top of the page.
+  useScrollTop(s.ring && s.ring.current ? s.ring.current.map((r) => r.entry).join(' ') : '');
 
   if (s.connection === 'replaced' || (me && me.replaced && !seat)) {
     return (
@@ -31,7 +34,7 @@ export function HeadApp() {
   if (!seat) {
     return (
       <div class="shell">
-        <Join info={s.join} ring={s.leftRing} />
+        <Join info={s.join} connection={s.connection} unsent={s.unsent} ring={s.leftRing} />
         <NoticeArea notices={s.notices} dismiss={dismiss} />
       </div>
     );
@@ -62,6 +65,16 @@ export function HeadApp() {
   );
 }
 
+// Whether the event order leaves out the events already completed: the head
+// judge's choice, kept on the device across reloads.
+const hideKey = 'tpz-hide-completed';
+function readHide(): boolean {
+  try { return localStorage.getItem(hideKey) === '1'; } catch { return false; }
+}
+function writeHide(on: boolean): void {
+  try { if (on) localStorage.setItem(hideKey, '1'); else localStorage.removeItem(hideKey); } catch { /* none */ }
+}
+
 function HeadBody(props: { ring: RingView }) {
   const r = props.ring;
   const s = sync();
@@ -69,6 +82,7 @@ function HeadBody(props: { ring: RingView }) {
   const [confirmMove, setConfirmMove] = useState<{ kind: string; entry?: string; message: string } | null>(null);
   const [publish, setPublish] = useState<PublishRequest | null>(null);
   const [error, setError] = useState('');
+  const [hideDone, setHideDone] = useState(readHide);
 
   // The run of show follows the cursor: when the current competitor changes and its row is scrolled
   // out of the list's view, the list jumps to it. A row already in view is left where it is.
@@ -84,7 +98,7 @@ function HeadBody(props: { ring: RingView }) {
     const at = row.getBoundingClientRect();
     if (at.top >= view.top && at.bottom <= view.bottom) return;
     box.scrollTop += (at.top + at.bottom) / 2 - (view.top + view.bottom) / 2;
-  }, [currentRows, r.cursor.entry]);
+  }, [currentRows, r.cursor.entry, hideDone]);
 
   // Panel position changes at an event boundary are a notice, never a block (5.7).
   const lastSeats = useRef<{ event: string; seats: ViewSeat[] } | null>(null);
@@ -131,6 +145,13 @@ function HeadBody(props: { ring: RingView }) {
     place += 1;
     g.rows.push({ n: place, o });
   }
+  // Hide completed events: an event whose every routine is published leaves the list with its
+  // competitors, unless the ring's current routine is one of them. The rows that stay keep their
+  // numbers, which are places in the whole order.
+  const open: Record<string, boolean> = {};
+  for (const o of r.running_order || []) if (o.state !== 'published' || o.current) open[o.event] = true;
+  const shown = hideDone ? byEvent.filter((g) => open[g.event]) : byEvent;
+  const hidden = new Set(byEvent.filter((g) => !open[g.event]).map((g) => g.event)).size;
 
   return (
     <div class="head-layout">
@@ -140,9 +161,17 @@ function HeadBody(props: { ring: RingView }) {
           <Button onClick={() => void move('ring.previous')} testid="previous">{t('head.previous')}</Button>
           <Button kind="primary" disabled={!r.has_next} onClick={() => void move('ring.next')} testid="next">{t('head.next')}</Button>
         </div>
-        {r.next_event ? <small data-testid="next-event">{t('head.next-event', { event: r.next_event.name })}</small> : !r.has_next ? <small data-testid="no-next">{t('head.no-next')}</small> : null}
+        <AdvanceNotice ring={r} />
+        {/* Under Previous and Next: Hide completed events (5.11). The next event is not named here:
+            Next calls its first entry and the list below shows it (5.7). */}
+        <label class="order-hide">
+          <input type="checkbox" checked={hideDone} onChange={(e) => { const on = (e.target as HTMLInputElement).checked; setHideDone(on); writeHide(on); }} data-testid="hide-completed" />
+          <span>{t('head.order.hide-completed')}</span>
+        </label>
+        {!r.has_next ? <small data-testid="no-next">{t('head.no-next')}</small> : null}
         <div class="order" data-testid="order" ref={orderBox}>
-          {byEvent.map((g) => (
+          {hideDone && hidden ? <small class="muted" data-testid="order-hidden">{t('head.order.hidden', { n: hidden })}</small> : null}
+          {shown.map((g) => (
             <div key={g.event}>
               <div class="event-head" data-testid="order-event">{g.name}</div>
               {g.rows.map(({ n, o }) => (
@@ -172,8 +201,32 @@ function HeadBody(props: { ring: RingView }) {
       {confirmMove ? (
         <Confirm text={confirmMove.message} yes={t('head.confirm.move')} onYes={() => { const c = confirmMove; setConfirmMove(null); void move(c.kind, c.entry, true); }} onNo={() => setConfirmMove(null)} testid="move-confirm" />
       ) : null}
-      {publish ? <PublishDialog request={publish} onClose={() => setPublish(null)} /> : null}
+      {publish ? <PublishDialog request={publish} routines={current} onClose={() => setPublish(null)} /> : null}
     </div>
+  );
+}
+
+/**
+ * Under the event order's Previous and Next, above Hide completed events (5.12): while the ring is about to move on
+ * by itself (5.8), "Next competitor in N seconds.", or "Next
+ * event in N seconds." when the move crosses into its next event (5.7), counted
+ * down in server time to the instant the server gave. It is shown only then
+ * — not once the head judge has moved or the count has run out — and keeps
+ * its line when it is not, so that nothing under it shifts as it comes and
+ * goes.
+ */
+function AdvanceNotice(props: { ring: RingView }) {
+  const r = props.ring;
+  const at = r.advance ? r.advance.at : null;
+  const key = r.next_event ? 'head.order.advancing' : 'head.order.advancing.entry';
+  useTick(250, !!at);
+  const now = at ? sync().instant() : null;
+  const left = at && now ? Math.ceil(between(now, at) / 1000) : 0;
+  const shown = left > 0;
+  return (
+    <small class={`order-advance ${shown ? '' : 'idle'}`} data-testid="advance" data-shown={shown ? 'true' : 'false'} data-to={r.next_event ? 'event' : 'entry'} aria-hidden={shown ? undefined : 'true'}>
+      {shown && left === 1 ? t(`${key}.one`) : t(key, { n: shown ? left : 0 })}
+    </small>
   );
 }
 

@@ -41,17 +41,35 @@ func Enabled(s domain.Settings) bool {
 // check, which refuses a move the head judge has pre-empted. An event
 // boundary is crossed like any other move (5.7); the move records the
 // seats whose panel position changed, for the head judge's notice.
+//
+// A pending advance is runtime state, not the competition's: it is not in
+// the log, and the views built from the store know nothing of it. Due tells
+// the gateway when a ring's advance is to fire, so that the head judge can
+// be shown the count down to it (5.12), and OnArmed tells it that one was
+// just armed, since the gateway has by then already pushed the views of the
+// publish that armed it.
 type Advancer struct {
 	s     *store.Store
 	m     *domain.Model
 	clock func() domain.Instant
 	Logf  func(format string, args ...any)
+	// OnArmed, when set, is called with the ring's id after an advance has
+	// been armed for it, outside any read of the store.
+	OnArmed func(ringID string)
 
 	mu      sync.Mutex
-	pending map[string]*time.Timer // by ring id
+	pending map[string]*armed // by ring id
 	stopped bool
 	// AfterFunc lets tests replace the scheduling.
 	afterFunc func(d time.Duration, f func()) *time.Timer
+}
+
+// armed is a pending advance: its timer, the entry the ring is to advance
+// from, and the instant it is due.
+type armed struct {
+	timer *time.Timer
+	from  string
+	due   domain.Instant
 }
 
 // New makes an advancer over a store and model and subscribes it to the
@@ -65,7 +83,7 @@ func New(s *store.Store, m *domain.Model, clock func() domain.Instant) *Advancer
 			return domain.Instant{Run: st.Run, Mono: st.Mono, Wall: st.Wall}
 		}
 	}
-	a := &Advancer{s: s, m: m, clock: clock, Logf: log.Printf, pending: map[string]*time.Timer{}, afterFunc: time.AfterFunc}
+	a := &Advancer{s: s, m: m, clock: clock, Logf: log.Printf, pending: map[string]*armed{}, afterFunc: time.AfterFunc}
 	s.Subscribe(a.onCommit)
 	return a
 }
@@ -73,6 +91,8 @@ func New(s *store.Store, m *domain.Model, clock func() domain.Instant) *Advancer
 // Start schedules advances for rings whose current routine is already
 // published, which is how a pending advance survives a restart (17.2).
 func (a *Advancer) Start(ctx context.Context) error {
+	var armedRings []string
+	defer func() { a.tellArmed(armedRings) }()
 	return a.s.Read(ctx, func(tx *sql.Tx) error {
 		rings, err := domain.ListRings(tx)
 		if err != nil {
@@ -93,8 +113,8 @@ func (a *Advancer) Start(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			if published {
-				a.schedule(tx, r.ID, cur.EntryID)
+			if published && a.schedule(tx, r.ID, cur.EntryID) {
+				armedRings = append(armedRings, r.ID)
 			}
 		}
 		return nil
@@ -128,16 +148,20 @@ func (a *Advancer) onCommit(entries []store.Entry) {
 				continue
 			}
 			ctx := context.Background()
+			var scheduled bool
 			a.s.Read(ctx, func(tx *sql.Tx) error {
 				cur, err := domain.GetCursor(tx, p.RingID)
 				if err != nil {
 					return err
 				}
 				if ok, _ := allPublished(tx, p.RingID); ok {
-					a.schedule(tx, p.RingID, cur.EntryID)
+					scheduled = a.schedule(tx, p.RingID, cur.EntryID)
 				}
 				return nil
 			})
+			if scheduled {
+				a.tellArmed([]string{p.RingID})
+			}
 		case "ring.next", "ring.previous", "ring.goto":
 			a.cancel(e.Target)
 		case domain.KindCompetitionReset:
@@ -189,15 +213,25 @@ func (a *Advancer) callFirst(seatID string) {
 	}
 }
 
-// schedule arms the ring's advance from the current cursor, replacing a
-// pending one.
-func (a *Advancer) schedule(q domain.DB, ringID, fromEntry string) {
-	comp, err := domain.GetCompetition(q)
-	if err != nil || comp == nil {
+// tellArmed reports the rings an advance was just armed for (OnArmed).
+func (a *Advancer) tellArmed(rings []string) {
+	if a.OnArmed == nil {
 		return
 	}
+	for _, id := range rings {
+		a.OnArmed(id)
+	}
+}
+
+// schedule arms the ring's advance from the current cursor, replacing a
+// pending one, and reports whether it armed one.
+func (a *Advancer) schedule(q domain.DB, ringID, fromEntry string) bool {
+	comp, err := domain.GetCompetition(q)
+	if err != nil || comp == nil {
+		return false
+	}
 	if !Enabled(comp.Settings) {
-		return
+		return false
 	}
 	delay := DefaultAdvanceDelay
 	if secs, ok := comp.Settings[SettingAutoAdvanceSeconds].(float64); ok && secs >= 0 {
@@ -206,12 +240,16 @@ func (a *Advancer) schedule(q domain.DB, ringID, fromEntry string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.stopped {
-		return
+		return false
 	}
-	if t := a.pending[ringID]; t != nil {
-		t.Stop()
+	if p := a.pending[ringID]; p != nil {
+		p.timer.Stop()
 	}
-	a.pending[ringID] = a.afterFunc(delay, func() { a.fire(ringID, fromEntry) })
+	due := a.clock()
+	due.Mono += delay
+	due.Wall = due.Wall.Add(delay)
+	a.pending[ringID] = &armed{timer: a.afterFunc(delay, func() { a.fire(ringID, fromEntry) }), from: fromEntry, due: due}
+	return true
 }
 
 // Stop cancels every pending advance and arms no more, for a program that
@@ -227,8 +265,8 @@ func (a *Advancer) Stop() {
 func (a *Advancer) cancel(ringID string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if t := a.pending[ringID]; t != nil {
-		t.Stop()
+	if p := a.pending[ringID]; p != nil {
+		p.timer.Stop()
 		delete(a.pending, ringID)
 	}
 }
@@ -236,8 +274,8 @@ func (a *Advancer) cancel(ringID string) {
 func (a *Advancer) cancelAll() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	for ringID, t := range a.pending {
-		t.Stop()
+	for ringID, p := range a.pending {
+		p.timer.Stop()
 		delete(a.pending, ringID)
 	}
 }
@@ -257,6 +295,21 @@ func (a *Advancer) fire(ringID, fromEntry string) {
 		}
 		a.Logf("auto-advance of ring %s: %v", ringID, err)
 	}
+}
+
+// Due reports the advance armed for the ring: the entry the ring is to
+// advance from and the instant it is due, in server time (5.12). The advance
+// does nothing if the ring has meanwhile left that entry, if the routine was
+// reopened or if no entry is left to call, so whoever shows it checks those
+// against the ring's state.
+func (a *Advancer) Due(ringID string) (from string, due domain.Instant, ok bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	p := a.pending[ringID]
+	if p == nil {
+		return "", domain.Instant{}, false
+	}
+	return p.from, p.due, true
 }
 
 // Pending reports whether an advance is armed for the ring.

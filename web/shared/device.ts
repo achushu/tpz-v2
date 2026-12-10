@@ -6,6 +6,7 @@
 import { Sync } from '../sync/sync';
 import type { Answer, Connection, NoticeItem, Ping } from '../sync/sync';
 import { Store } from './store';
+import { applyTheme } from './theme';
 import type { JoinInfo, MeView, RingView } from './types';
 
 export const appVersion = pageVersion();
@@ -58,8 +59,8 @@ export function start(label?: string): Sync {
     url: wsURL, appVersion, role: 'device', label, views: ['me', 'join'], storageKey,
     onView: (view, data) => {
       if (view === 'me') onMe(data as MeView);
-      else if (view === 'ring') state.update((s) => ({ ...s, ring: data as RingView }));
-      else if (view === 'join') state.update((s) => ({ ...s, join: data as JoinInfo }));
+      else if (view === 'ring') { applyTheme((data as RingView).theme); state.update((s) => ({ ...s, ring: data as RingView })); }
+      else if (view === 'join') { applyTheme((data as JoinInfo).theme); state.update((s) => ({ ...s, join: data as JoinInfo })); }
     },
     onConnection: (c) => state.update((s) => ({ ...s, connection: c, unsent: sync.unsent() })),
     onNotices: (items) => state.update((s) => ({ ...s, notices: items })),

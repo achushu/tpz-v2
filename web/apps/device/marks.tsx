@@ -8,14 +8,20 @@
 // the mark takes its instant from the held clock estimate and is queued
 // until the connection returns. The space bar marks from anywhere on the
 // screen (8.1, one key); a valid code moves on to the next mark without one.
+// Above the list stands the time graph of the judge's own marks (8.10): the
+// head judge's graph with this position's one line, placed by the server; a
+// mark still on its way is placed beside them from its instant. When the head
+// judge reopens the position (8.8) its Done is withdrawn and the judge is
+// told to check the marks and submit again.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { nameOf, t } from '../../shared/i18n';
 import { sync } from '../../shared/device';
 import { codeHasLonger, codeHint, definition, findCode, rulesetsLoaded, styleGroupOf } from '../../shared/ruleset';
 import { useStore } from '../../shared/store';
-import { wallTime } from '../../shared/time';
+import { between, wallTime } from '../../shared/time';
+import { MarkGraph } from '../../shared/markgraph';
 import { Button, useNow } from '../../shared/ui';
-import type { Mark, Panel, Routine } from '../../shared/types';
+import type { Mark, MarkTimeline, Panel, Routine } from '../../shared/types';
 
 const debounceMs = 300;
 
@@ -34,11 +40,17 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
   const [doneStatus, setDoneStatus] = useState<string>('');
   // Done given earlier for this routine and undone by a later change (8.8).
   const [wasDone, setWasDone] = useState(false);
-  useEffect(() => { if (done) setWasDone(true); }, [done]);
+  // Done withdrawn with no change made here: the head judge reopened the position (8.8).
+  const [reopened, setReopened] = useState(false);
+  const changedSinceDone = useRef(false);
+  useEffect(() => {
+    if (done) { setWasDone(true); setReopened(false); changedSinceDone.current = false; }
+    else if (wasDone && !changedSinceDone.current) setReopened(true);
+  }, [done]);
   const lastTap = useRef(0);
   const [failed, setFailed] = useState<Record<string, string>>({});
 
-  useEffect(() => { setLocal({}); setCodes({}); setDoneStatus(''); setFailed({}); setWasDone(false); }, [routine.entry]);
+  useEffect(() => { setLocal({}); setCodes({}); setDoneStatus(''); setFailed({}); setWasDone(false); setReopened(false); changedSinceDone.current = false; }, [routine.entry]);
   // Acknowledged marks leave the local list.
   useEffect(() => {
     const ids = new Set(serverMarks.map((m) => m.id));
@@ -65,6 +77,7 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
     const rowID = `${routine.entry}/${props.position.replace(/^[A-Za-z]+/, '')}/${id}`;
     const m: Mark = { id: rowID, entry: routine.entry, panel: panel.id, position: props.position, at };
     setLocal((l) => ({ ...l, [rowID]: { mark: m, status: 'sending' } }));
+    changedSinceDone.current = true;
     const a = await s.command('mark.add', routine.entry, { entry: routine.entry, mark: id, at });
     if (!a.accepted) setLocal((l) => ({ ...l, [rowID]: { mark: m, status: 'failed', reason: a.message || a.code } }));
   };
@@ -77,6 +90,7 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
     // A complete code moves on; one a longer code starts with waits for Enter.
     if (def && !codeHasLonger(def, panel.codes || '', code)) focusNext(m.id);
     const markID = m.id.split('/').pop()!;
+    changedSinceDone.current = true;
     const a = await s.command('mark.code', routine.entry, { entry: routine.entry, mark: markID, code: String(found.code) });
     if (!a.accepted) setFailed((f) => ({ ...f, [m.id]: a.message || a.code || 'rejected' }));
     else setFailed((f) => { const o = { ...f }; delete o[m.id]; return o; });
@@ -85,6 +99,7 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
   const remove = async (m: Mark) => {
     const markID = m.id.split('/').pop()!;
     setLocal((l) => { const o = { ...l }; delete o[m.id]; return o; });
+    changedSinceDone.current = true;
     const a = await s.command('mark.remove', routine.entry, { entry: routine.entry, mark: markID });
     if (!a.accepted) setFailed((f) => ({ ...f, [m.id]: a.message || a.code || 'rejected' }));
   };
@@ -147,6 +162,25 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
   };
   const canDone = editable && uncoded === 0 && !done;
 
+  // The judge's own time graph (8.10): the server's line of this position's marks, and beside
+  // them the marks made here that it has not acknowledged yet, each placed from its instant
+  // against the timer's start or, without one, against a mark the server has placed.
+  const position = props.position.slice(panel.id.length);
+  const served = (routine.mark_timelines || []).find((x) => x.panel === panel.id);
+  let timeline: MarkTimeline | null = null;
+  if (served) {
+    const placed = served.marks || [];
+    const waiting = all.filter((x) => x.local).map((x) => x.mark);
+    const start = served.timed && routine.timer && routine.timer.start ? routine.timer.start : null;
+    const anchor = placed.length ? serverMarks.find((m) => m.id === placed[0].id) : undefined;
+    const offsetOf = (m: Mark): number => {
+      if (start) return between(start, m.at) * 1e6;
+      if (anchor) return placed[0].offset + between(anchor.at, m.at) * 1e6;
+      return between(waiting[0].at, m.at) * 1e6;
+    };
+    timeline = { ...served, marks: placed.concat(waiting.map((m) => ({ id: m.id, position, offset: offsetOf(m) }))) };
+  }
+
   return (
     <div class="marks-view" data-testid="marks" ref={root}>
       {editable ? (
@@ -154,6 +188,7 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
       ) : null}
       {!ready && editable ? <p class="warn" data-testid="marks-not-ready">{t('marks.not-ready')}</p> : null}
       <div class="muted" data-testid="marks-count">{all.length ? t('marks.count', { n: all.length }) : t('marks.none')}{uncoded ? ' · ' + t('marks.uncoded', { n: uncoded }) : ''}</div>
+      {timeline ? <MarkGraph timeline={timeline} own={position} /> : null}
       <div class="mark-list">
         {all.map((x, i) => {
           const m = x.mark;
@@ -183,7 +218,9 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
           <Button kind={done ? 'plain' : 'primary'} class="done" disabled={!canDone} onClick={() => void giveDone()} testid="done">
             {done ? t('marks.done.given') : uncoded ? t('marks.done.pending', { n: uncoded }) : t('marks.done')}
           </Button>
-          {!done && wasDone ? <p class="warn" data-testid="done-again">{t('marks.done.again')}</p> : null}
+          {!done && wasDone ? (reopened
+            ? <p class="warn" data-testid="done-reopened">{t('marks.done.reopened')}</p>
+            : <p class="warn" data-testid="done-again">{t('marks.done.again')}</p>) : null}
           {doneStatus && doneStatus !== 'sending' ? <p class="bad">{t('marks.failed', { reason: doneStatus })}</p> : null}
         </div>
       ) : null}

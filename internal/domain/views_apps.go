@@ -27,6 +27,14 @@ type ViewElement struct {
 	// Short is a connection's short name: its landing, or the step limit
 	// between the techniques it joins (9.1).
 	Short map[string]string `json:"short,omitempty"`
+	// FailsWith lists, by Index, the techniques whose failure fails this
+	// element in a judge's checklist (9.2, D3): for a connection, the
+	// techniques immediately before and after it in its combination. It is
+	// empty for a technique, for a connection with no technique beside it,
+	// and throughout where the ruleset does not make connections depend on
+	// techniques. A submitted checklist already carries these failures; the
+	// applications show them from this on a checklist in progress.
+	FailsWith []int `json:"fails_with,omitempty"`
 }
 
 // ViewRange is a score panel's range (7.1).
@@ -93,17 +101,45 @@ func viewPanels(def *ruleset.Definition) []ViewPanel {
 	return out
 }
 
-// viewElements lays the parsed declaration out for the checklist view.
-func viewElements(d *engine.Declaration) []ViewElement {
+// viewElements lays the parsed declaration out for the checklist view of the
+// panel that takes the checklists, naming for each connection the techniques
+// whose failure fails it where the panel has that rule (9.2, D3).
+func viewElements(d *engine.Declaration, panel *ruleset.Panel) []ViewElement {
 	if d == nil {
 		return nil
 	}
+	dependent := connectionsFailWithTechniques(panel)
 	out := make([]ViewElement, 0, len(d.Elements))
 	for _, e := range d.Elements {
-		out = append(out, ViewElement{Index: e.Index, Section: e.Section, Combination: e.Combination, Code: string(e.Code),
-			Class: e.Class, Value: e.Value.String(), Grade: e.Grade, Names: e.Names, Short: e.Short})
+		ve := ViewElement{Index: e.Index, Section: e.Section, Combination: e.Combination, Code: string(e.Code),
+			Class: e.Class, Value: e.Value.String(), Grade: e.Grade, Names: e.Names, Short: e.Short}
+		if dependent {
+			ve.FailsWith = d.FailsWith(e.Index)
+		}
+		out = append(out, ve)
 	}
 	return out
+}
+
+// checklistPanel returns the definition's panel that takes checklists, nil
+// when it has none. The declared content is one sheet, so a definition has
+// one such panel; were there more, the first that makes connections depend
+// on techniques is the one whose rule the sheet is shown with.
+func checklistPanel(def *ruleset.Definition) *ruleset.Panel {
+	var first *ruleset.Panel
+	for i := range def.Panels {
+		p := &def.Panels[i]
+		if p.Input != ruleset.InputChecklist {
+			continue
+		}
+		if connectionsFailWithTechniques(p) {
+			return p
+		}
+		if first == nil {
+			first = p
+		}
+	}
+	return first
 }
 
 // hintFor finds the scoring hint for a panel and the event's labels (7.7).

@@ -28,7 +28,7 @@ var Routes = map[string]string{
 	"/timekeeper": "index.html",
 	"/head":       "head.html",
 	"/display":    "display.html",
-	"/organizer":  "organizer.html",
+	"/admin":      "organizer.html",
 	"/results":    "results.html",
 }
 

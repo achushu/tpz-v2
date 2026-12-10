@@ -260,3 +260,69 @@ func TestHeadJudgeCannotChangeEntries(t *testing.T) {
 }
 
 var _ = store.ActorSeat
+
+// The head judge's ring view carries the ring's pending auto-advance, and
+// only while that advance will move the ring (5.12): not for a judge, not
+// while the routine is unpublished, and not in the view of the head judge's
+// own move away, which is built before the ring runtime drops the advance.
+func TestRingViewCarriesThePendingAdvance(t *testing.T) {
+	ts := newTestServer(t)
+	hj := dial(t, ts)
+	hj.hello("Head laptop")
+	hj.command("seat.claim", "", domain.SeatClaim{Seat: ts.seats["Head judge"].ID})
+	j1 := dial(t, ts)
+	j1.hello("Tablet 1")
+	j1.command("seat.claim", "", domain.SeatClaim{Seat: ts.seats["Judge 1"].ID})
+	next := domain.RingNext{}
+	next.Ring = ts.ring
+	hj.command("ring.next", ts.ring, next)
+	hj.subscribe(ViewRing)
+	j1.subscribe(ViewRing)
+
+	// The ring runtime, as the gateway sees it: an advance armed from the first entry.
+	due := domain.Instant{Run: "run", Mono: 48 * time.Second, Wall: time.Date(2026, 12, 9, 10, 0, 8, 0, time.UTC)}
+	ts.g.Advance = func(ring string) (string, domain.Instant, bool) {
+		return ts.entries[0], due, ring == ts.ring
+	}
+	has := func(d json.RawMessage) bool { return strings.Contains(string(d), `"advance":{`) }
+
+	// Unpublished, the armed advance would be refused: the view does not show it.
+	j1.command("score.submit", ts.entries[0], domain.ScoreSubmit{Entry: ts.entries[0], Value: "8.5"})
+	hj.waitView(ViewRing, func(d json.RawMessage) bool { return strings.Contains(string(d), `"value":"8.5"`) })
+	var hv domain.RingView
+	hj.view(ViewRing, &hv)
+	if hv.Advance != nil {
+		t.Errorf("an advance is shown for an unpublished routine: %+v", hv.Advance)
+	}
+
+	ans := hj.command("publish", ts.entries[0], domain.Publish{Entry: ts.entries[0]})
+	conf := ans.Details.(map[string]any)
+	if ans := hj.command("publish", ts.entries[0], domain.Publish{Entry: ts.entries[0], Result: conf["result"].(string), Confirm: domain.Confirmed}); !ans.Accepted {
+		t.Fatalf("publish %+v", ans)
+	}
+	hj.waitView(ViewRing, has)
+	hj.view(ViewRing, &hv)
+	if hv.Advance == nil || hv.Advance.At.Run != "run" || hv.Advance.At.Mono != due.Mono || !hv.Advance.At.Wall.Equal(due.Wall) {
+		t.Errorf("advance %+v", hv.Advance)
+	}
+	// A refresh of the ring, as the runtime asks for when it arms an advance,
+	// reaches the judge's view too; that one stays without it.
+	ts.g.RefreshRing(ts.ring)
+	j1.waitView(ViewRing, func(d json.RawMessage) bool { return strings.Contains(string(d), `"last_published"`) })
+	var jv domain.RingView
+	j1.view(ViewRing, &jv)
+	if jv.Advance != nil {
+		t.Errorf("a judge is shown the advance: %+v", jv.Advance)
+	}
+
+	// The head judge moves on first: the view of that move has no advance,
+	// though the runtime still reports the one armed from the entry just left.
+	move := domain.RingNext{}
+	move.Ring, move.Expect = ts.ring, ts.entries[0]
+	if ans := hj.command("ring.next", ts.ring, move); !ans.Accepted {
+		t.Fatalf("next %+v", ans)
+	}
+	hj.waitView(ViewRing, func(d json.RawMessage) bool {
+		return !has(d) && strings.Contains(string(d), `"entry":"`+ts.entries[1]+`"`)
+	})
+}

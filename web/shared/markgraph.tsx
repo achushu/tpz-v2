@@ -1,18 +1,26 @@
-// The time graph of a timed-marks panel on the head judge's screen (11.14):
-// one line a position, a circle a mark — empty until it has a code, filled
-// and labelled with the code once it has — and a vertical bar at the first
-// and at the last matched mark of each deduction that stands. Labels of
-// marks close together on one line are staggered upwards, and the line grows
-// to hold them. Each line is headed by its position's seat, which is how the
-// graph stands in for the panel's rows among the inputs. Above the graph, under
-// the panel's title, the
-// codes of the matched deductions are read out in order. The server places
-// the marks and names the matches; nothing is computed here but where to draw
-// them.
+// The time graph of a timed-marks panel (11.14): one line a position, a
+// circle a mark — empty until it has a code, filled and labelled with the
+// code once it has — and a thin vertical bar at the first and at the last
+// matched mark of each deduction that stands, kept faint so that the marks
+// are what is read. Labels of marks close together on one line are staggered
+// upwards, and the line grows to hold them.
+//
+// On the head judge's screen each line is headed by its position's seat,
+// which is how the graph stands in for the panel's rows among the inputs.
+// Under the panel's title stands whatever the head judge's screen puts there
+// (Add deduction, 11.3), and between that and the graph the codes of the
+// matched deductions are read out in order.
+//
+// A timed-marks judge's own screen carries the same graph with the one line
+// of the judge's own marks (8.10): `own` names the position, and nothing of
+// the panel's agreement is shown, since judging is independent.
+//
+// The server places the marks and names the matches; nothing is computed
+// here but where to draw them.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
-import { t } from '../../shared/i18n';
-import type { MarkTimeline } from '../../shared/types';
+import { t } from './i18n';
+import type { MarkTimeline } from './types';
 
 const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
 // A lane's height, the height of one more row of labels, and the room a label needs.
@@ -45,11 +53,22 @@ function clock(sec: number): string {
   return `${sec < 0 ? '−' : ''}${m}:${s < 10 ? '0' : ''}${s}`;
 }
 
-export function MarkGraph(props: { timeline: MarkTimeline; lane?: (position: string) => ComponentChildren }) {
+export function MarkGraph(props: {
+  timeline: MarkTimeline;
+  /** What heads a position's line; the position's name without it. */
+  lane?: (position: string) => ComponentChildren;
+  /** The one position whose line is drawn: a judge's own graph (8.10). */
+  own?: string;
+  /** Beside the title: the panel's Reopen panel on the head judge's screen. */
+  action?: ComponentChildren;
+  /** Under the title, above the readout of the matched deductions. */
+  children?: ComponentChildren;
+}) {
   const tl = props.timeline;
-  const marks = tl.marks || [];
-  const deductions = tl.deductions || [];
-  const headJudge = tl.head_judge || [];
+  const own = props.own;
+  const marks = (tl.marks || []).filter((m) => !own || m.position === own);
+  const deductions = own ? [] : tl.deductions || [];
+  const headJudge = own ? [] : tl.head_judge || [];
   // Offsets arrive as Go durations (nanoseconds).
   const sec = (ns: number) => ns / 1e9;
   let lo = 0;
@@ -71,8 +90,8 @@ export function MarkGraph(props: { timeline: MarkTimeline; lane?: (position: str
   const step = STEPS.find((s) => (hi - lo) / s <= 8) || Math.ceil((hi - lo) / 8 / 60) * 60;
   const ticks: number[] = [];
   for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) ticks.push(v);
-  const lanes: string[] = [];
-  for (let n = 1; n <= tl.positions; n++) lanes.push(String(n));
+  const lanes: string[] = own ? [own] : [];
+  if (!own) for (let n = 1; n <= tl.positions; n++) lanes.push(String(n));
   // A mark from a position the layout no longer has still gets a line.
   marks.forEach((m) => { if (lanes.indexOf(m.position) < 0) lanes.push(m.position); });
   const rows = lanes.map((p) => {
@@ -85,11 +104,14 @@ export function MarkGraph(props: { timeline: MarkTimeline; lane?: (position: str
   });
 
   return (
-    <div class="mark-graph" data-testid={'mark-graph-' + tl.panel} data-timed={tl.timed ? 'true' : 'false'}>
-      <h3>{t('head.marks.graph', { panel: tl.panel })}</h3>
-      <p class="mg-readout" data-testid="mark-readout" data-codes={deductions.map((d) => d.code).join(' ')}>
-        {deductions.length ? t('head.marks.matched', { codes: deductions.map((d) => d.code).join(', ') }) : t('head.marks.matched.none')}
-      </p>
+    <div class={`mark-graph ${own ? 'own' : ''}`} data-testid={'mark-graph-' + tl.panel} data-timed={tl.timed ? 'true' : 'false'}>
+      {own ? null : <div class="panel-head"><h3>{t('head.marks.graph', { panel: tl.panel })}</h3>{props.action}</div>}
+      {props.children}
+      {own ? null : (
+        <p class="mg-readout" data-testid="mark-readout" data-codes={deductions.map((d) => d.code).join(' ')}>
+          {deductions.length ? t('head.marks.matched', { codes: deductions.map((d) => d.code).join(', ') }) : t('head.marks.matched.none')}
+        </p>
+      )}
       {/* Deductions of this panel the head judge made by code (11.3): they count on its score without agreement. */}
       {headJudge.length ? (
         <p class="mg-readout" data-testid="mark-head-judge" data-codes={headJudge.map((d) => d.code).join(' ')}>
@@ -123,7 +145,7 @@ export function MarkGraph(props: { timeline: MarkTimeline; lane?: (position: str
         {tl.timed ? <span data-testid="mark-origin">{t('head.marks.graph.timed')}</span> : null}
         <span><i class="mg-key uncoded" /> {t('head.marks.graph.uncoded')}</span>
         <span><i class="mg-key coded" /> {t('head.marks.graph.coded')}</span>
-        <span><i class="mg-key bar" /> {t('head.marks.graph.matched')}</span>
+        {own ? null : <span><i class="mg-key bar" /> {t('head.marks.graph.matched')}</span>}
       </p>
     </div>
   );

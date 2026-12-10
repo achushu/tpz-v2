@@ -51,5 +51,11 @@ func importFile(args []string) int {
 		return fail(err)
 	}
 	fmt.Printf("imported %s: %d created, %d changed, %d unchanged\n", fs.Arg(0), preview.Counts[importer.Create], preview.Counts[importer.Change], preview.Counts[importer.Skip])
+	// What the import left for the organizer to decide (2.6, 2.8, 13.4).
+	for _, it := range preview.Items {
+		if it.Action == importer.Conflict {
+			fmt.Printf("not imported, %s %s: %s\n", it.Kind, it.Key, it.Reason)
+		}
+	}
 	return 0
 }

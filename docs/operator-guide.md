@@ -5,7 +5,7 @@ Setup beforehand is in [competition-setup.md](competition-setup.md). This guide 
 system as built; it is revised after each rehearsal ([rehearsal.md](rehearsal.md)) with what the day
 showed.
 
-The organizer application runs on the laptop at `<address>/organizer`; the server opens it in the
+The organizer application runs on the laptop at `<address>/admin`; the server opens it in the
 laptop's browser when it starts. Its pages are in the header;
 the connection badge shows whether the server is reachable. Unlike the judging applications, it
 disables its controls while offline and says so: an organizer change is never queued (16.4).
@@ -69,6 +69,12 @@ given against the old one, after a warning, and tells the head judge (9.5).
 Import the corrected file on the **Import** page. The preview shows what changes; routines with
 inputs are shown as conflicts and skipped; nothing changes until you confirm. Resemblances (same
 normalised name, different key) are yours to resolve; they are never merged automatically (2.8).
+
+The file's order is followed: an event the file has at another place in its ring, or an entry at
+another place in its event, is moved there and shown as an *order* change. The event a ring is on is
+not moved by an import; it is shown as a conflict, to move on the **Events** board or by importing
+again once the ring has moved on (13.4). Events and entries that are missing from the file are left as
+they are: retire or withdraw them on the **Events** board.
 
 ### Changing a ring's judges or ruleset (D23)
 

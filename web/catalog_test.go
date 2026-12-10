@@ -58,6 +58,11 @@ func TestCatalogsAreCompleteAndAgree(t *testing.T) {
 			t.Errorf("en lacks %s", k)
 		}
 	}
+	// The product's name is not translated (20.5): it reads the same in
+	// every language.
+	if en["app.title"] != "Ten Point Zero" || zh["app.title"] != en["app.title"] {
+		t.Errorf("app.title is the product's name in every language: en %q, zh %q", en["app.title"], zh["app.title"])
+	}
 }
 
 // literalKey matches a complete key passed to t(); keys built from a prefix

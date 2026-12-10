@@ -216,7 +216,7 @@ func TestRelayHasNoForwardingPath(t *testing.T) {
 	before := f.hits()
 	// Every path a viewer could craft is answered locally: the application's
 	// files, the relay's own endpoints, or 404. Nothing reaches the feed.
-	for _, p := range []string{"/feed", "/api/time", "/api/results", "/ws", "/organizer", "/relay/state?revision=1&url=" + f.server.URL,
+	for _, p := range []string{"/feed", "/api/time", "/api/results", "/ws", "/admin", "/relay/state?revision=1&url=" + f.server.URL,
 		"//" + strings.TrimPrefix(f.server.URL, "http://") + "/feed", "/..%2f..%2ffeed", "/relay/../feed", "/proxy?u=" + f.server.URL} {
 		resp, err := http.Get(web.URL + p)
 		if err != nil {

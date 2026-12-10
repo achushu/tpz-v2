@@ -74,10 +74,16 @@ unresolved references when checked on its own.
 | `labels` | `gender`, `age-group`, `experience`: lists of text | The label values the competition uses (2.9). A category listed here must list every value the file uses for it; a category left out is collected from the records. Values the competition already defines are always accepted. |
 | `rings` | `key`, `name` | |
 | `competitors` | `key`, `name`; optional `bib`, `team`, `gender`, `age-group`, `experience`, `contact`, `public-bib-only` | Category fields hold label values. `public-bib-only` shows the competitor by bib only in the public feed (25.4). |
-| `events` | `key`, `name`, `ring`, `ruleset` `{id, version}`; optional `style`, `labels`, `pairing` | The ruleset version must be loaded (shipped or added to the competition); each event references exactly one (3.5). `style` must be one the ruleset's style groups know, when the ruleset has style groups (IWUF: changquan, daoshu, jianshu, gunshu, qiangshu, nanquan, nandao, nangun, taijiquan, taijijian, taijishan). `pairing` is the per-event switch (23.14): left out, pairing is on where the ruleset allows it; `true` is refused where it does not (23.13). |
+| `events` | `key`, `name`, `ring`, `ruleset` `{id, version}`; optional `style`, `labels`, `pairing` | The ruleset version must be loaded (shipped or added to the competition); each event references exactly one (3.5). `style` must be one the ruleset's style groups know, when the ruleset has style groups (IWUF: changquan, daoshu, jianshu, gunshu, qiangshu, nanquan, nandao, nangun, taijiquan, taijijian, taijishan). `pairing` is the per-event switch (23.14): left out, pairing is on where the ruleset allows it; `true` is refused where it does not (23.13). Events are in **the order they run within each ring**, carried by position like the entries' order. |
 | `entries` | `key`, `event`, `competitor`; optional `declared` `{sections}` | At most one entry per competitor per event. Entries are in **running order within each event**: order is carried by position, never by numbers. `declared` gives one text per section in the ruleset's notation, checked for form and for each code existing in the ruleset's tables, whatever the event's style (2.10); whether a code suits the event is the athlete's registration responsibility. A ruleset without declared content refuses the field. |
 
 Unknown fields are refused, so a misspelt field name is reported rather than ignored.
+
+Order is followed when a file is imported into a competition that already has its records (2.6): an
+event that is out of place among the file's events of its ring, or an entry among the file's entries
+of its event, is moved to where the file has it, and the preview shows the move as an *order* change.
+Events and entries that are not in the file keep their places; an import never removes or retires a
+record. The event a ring is on is not moved: the preview shows it as a conflict (13.4).
 
 ## Declared content notation
 

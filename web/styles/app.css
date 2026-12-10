@@ -1,7 +1,8 @@
 /* Ten Point Zero v2 client applications. Hand-written CSS: flexbox, grid and
-   custom properties (stack.md S5). Two themes by competition colour; large
-   touch targets everywhere (20.1); legible from across a gym on the display
-   (14.8). */
+   custom properties (stack.md S5). The competition's theme (20.6) changes
+   the accent colour or, for dark, the palette; shared/theme.ts names it on
+   the root element. Large touch targets everywhere (20.1); legible from
+   across a gym on the display (14.8). */
 :root {
   --bg: #f6f6f4; --fg: #1b1b1b; --muted: #666; --line: #d8d8d4; --panel: #fff;
   --accent: #b3261e; --accent-fg: #fff; --ok: #1f7a3a; --warn: #b26b00; --bad: #b3261e;
@@ -12,7 +13,8 @@
 }
 [data-theme="blue"] { --accent: #1f5fbf; }
 [data-theme="green"] { --accent: #1f7a3a; }
-[data-theme="dark"], body.display { --bg: #0d0f12; --fg: #f4f4f2; --muted: #a8a8a8; --line: #2c3038; --panel: #171a1f; }
+/* color-scheme gives links and the browser's own controls their dark colours. */
+[data-theme="dark"], body.display { --bg: #0d0f12; --fg: #f4f4f2; --muted: #a8a8a8; --line: #2c3038; --panel: #171a1f; color-scheme: dark; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: var(--bg); color: var(--fg); min-height: 100%; }
 body { touch-action: manipulation; }
@@ -79,6 +81,10 @@ select.lang { font: inherit; padding: 6px 10px; border-radius: var(--radius); bo
 /* modal confirmation (head judge) */
 .modal { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; z-index: 30; padding: 16px; }
 .dialog { background: var(--panel); color: var(--fg); border-radius: 14px; padding: 24px; max-width: 640px; width: 100%; max-height: 90vh; overflow: auto; }
+.dialog.has-x { position: relative; padding-top: 28px; }
+.dialog.has-x > h2 { padding-right: 48px; }
+.dialog-x { position: absolute; top: 8px; right: 8px; width: 48px; height: 48px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); font: inherit; font-size: 2rem; line-height: 1; cursor: pointer; }
+.dialog-x:hover, .dialog-x:focus { background: var(--bg); color: var(--fg); outline: none; }
 .dialog .actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 16px; }
 .dialog.publish .big-result { font-size: 3rem; font-weight: 700; text-align: center; margin: 12px 0; }
 .dialog.publish .big-name { font-size: 1.6rem; text-align: center; }
@@ -99,15 +105,28 @@ select.lang { font: inherit; padding: 6px 10px; border-radius: var(--radius); bo
 .routine .state.published { color: var(--ok); font-weight: 600; }
 .routine .state.review { color: var(--warn); font-weight: 600; }
 
-/* score entry (7.9) */
-.keypad { display: grid; grid-template-columns: 1fr; gap: 10px; }
-.keypad .value { font-size: 4rem; font-weight: 700; text-align: center; min-height: 1.2em; line-height: 1.2; background: var(--bg); border-radius: var(--radius); padding: 6px; letter-spacing: .04em; }
+/* score entry (7.9): no wider than 500px, in the middle of its card */
+.score { width: 100%; max-width: 500px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+.keypad { display: grid; grid-template-columns: 1fr; gap: 10px; width: 100%; max-width: 500px; margin: 0 auto; }
+/* the value, with the backspace at its right as part of the display */
+.keypad .value { display: flex; align-items: stretch; background: var(--bg); border-radius: var(--radius); border: 2px solid transparent; overflow: hidden; transition: border-color .15s, background-color .15s; }
+.keypad .value .digits { flex: 1; min-width: 0; font-size: 4rem; font-weight: 700; text-align: center; min-height: 1.2em; line-height: 1.2; padding: 6px 6px 6px 78px; letter-spacing: .04em; white-space: pre; }
+.keypad .value .key.back { flex: none; width: 72px; min-height: 0; border: 0; border-left: 2px solid var(--line); border-radius: 0; background: transparent; font-size: 1.8rem; }
+.keypad .value .key.back:disabled { opacity: .3; }
+/* a key taken shows on the value's edge; a key refused shows there in red (7.9) */
+.keypad .value.typed { border-color: var(--accent); transition: none; }
+.keypad .value.refused { border-color: var(--bad); background: #f8d7d5; transition: none; }
 .keypad.keyboard .value { box-shadow: inset 0 0 0 3px var(--fg); }
 .keypad .keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.keypad .key { min-height: 64px; font-size: 1.6rem; border-radius: var(--radius); border: 2px solid var(--line); background: var(--panel); color: var(--fg); }
-.keypad .key.clear, .keypad .key.back { font-size: 1.1rem; }
-.keypad .key.back { grid-column: span 3; min-height: 48px; }
+.keypad .key { min-height: 64px; font-family: inherit; font-size: 1.6rem; border-radius: var(--radius); border: 2px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; transition: background-color .15s, border-color .15s, color .15s, transform .15s; }
+.keypad .key:disabled { cursor: default; }
+/* a key under the finger, or just typed on a keyboard, takes the accent colour and sinks a little */
+.keypad .key:active:not(:disabled), .keypad .key.pressed { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); transform: scale(.96); transition: none; }
+.keypad .value .key.back:active:not(:disabled), .keypad .value .key.back.pressed { background: var(--line); color: var(--fg); transform: none; }
+.keypad .key.clear { font-size: 1.1rem; }
+.keypad .key.zero { grid-column: span 2; }
 .keypad .submit { min-height: 72px; font-size: 1.4rem; margin-top: 6px; }
+.keypad .submit:active:not(:disabled) { transform: scale(.98); }
 .hint { color: var(--muted); text-align: center; }
 .status { text-align: center; font-weight: 600; }
 .status.sending { color: var(--warn); } .status.received { color: var(--ok); } .status.failed { color: var(--bad); }
@@ -130,6 +149,9 @@ select.lang { font: inherit; padding: 6px 10px; border-radius: var(--radius); bo
 .mark .desc { grid-column: 1 / -1; color: var(--muted); font-size: .9rem; }
 .mark .desc.unknown { color: var(--bad); }
 .done { min-height: 72px; font-size: 1.3rem; }
+/* the judge's own time graph (8.10): one line, between the Mark button and the list */
+.marks-view .mark-graph.own { margin: 0; }
+.marks-view .mark-graph.own .mg-body { background: var(--panel); }
 
 /* checklist (9) */
 .checklist { display: flex; flex-direction: column; gap: 10px; }
@@ -143,6 +165,10 @@ select.lang { font: inherit; padding: 6px 10px; border-radius: var(--radius); bo
 .element .outcomes button { flex: 1; min-height: 48px; border-radius: 8px; border: 2px solid var(--line); background: var(--panel); color: var(--fg); font: inherit; }
 .element .outcomes button.on.confirmed { background: var(--ok); color: #fff; border-color: var(--ok); }
 .element .outcomes button.on.failed { background: var(--bad); color: #fff; border-color: var(--bad); }
+/* a connection failed with the technique beside it (9.2): shown failed, not to be set */
+.element.forced { border-color: var(--bad); }
+.element.forced .outcomes button.failed { background: var(--bad); color: #fff; border-color: var(--bad); opacity: .7; }
+.element .forced-note { color: var(--bad); font-size: .8rem; }
 
 /* timer (6) */
 .timer { display: flex; flex-direction: column; align-items: center; gap: 10px; }
@@ -177,6 +203,14 @@ body.head { font-size: 16px; }
 .order .row.published { color: var(--muted); }
 .order .row.current.published { color: var(--accent-fg); }
 .order .event-head { font-size: .8rem; color: var(--muted); text-transform: uppercase; margin-top: 8px; }
+/* the count down to an advance into the next event, under the event order's Previous and Next (5.12): its line
+   is kept while it has nothing to say, so that the controls below do not move */
+/* always one line, whatever the count and the language, or its height would change with them */
+.order-advance { display: block; font-size: .8rem; line-height: 1.35; color: var(--warn); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.order-advance.idle { visibility: hidden; }
+/* Hide completed events, under the event order's Previous and Next */
+.order-hide { display: flex; align-items: center; gap: 6px; font-size: .85rem; color: var(--muted); cursor: pointer; }
+.order-hide input { flex: none; width: 18px; height: 18px; margin: 0; }
 .nav { display: flex; gap: 8px; }
 .nav .btn { flex: 1; }
 .seats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
@@ -222,8 +256,23 @@ body.head { font-size: 16px; }
 .mark-graph .mg-body { display: flex; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); padding: 6px 10px 0; }
 .mark-graph .mg-labels { flex: none; padding-right: 14px; }
 .mark-graph .mg-label { display: flex; flex-direction: column; justify-content: flex-end; height: 46px; padding-bottom: 3px; line-height: 21px; white-space: nowrap; }
-.mark-graph .mg-seat { display: flex; flex-direction: column; }
-.mark-graph .mg-seat small { line-height: 16px; font-size: .75rem; }
+.mark-graph .mg-seat { display: flex; align-items: flex-end; gap: 10px; }
+.mark-graph .mg-who { display: flex; flex-direction: column; }
+.mark-graph .mg-seat .btn.small { min-height: 30px; padding: 0 10px; margin-bottom: 2px; }
+.mark-graph .panel-head { margin-bottom: 0; }
+/* Add deduction (11.3): a code and its button on one line above the graph */
+.add-deduction { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 4px 0 8px; font-size: .9rem; }
+.add-deduction label { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); }
+.add-deduction input { font: inherit; width: 110px; min-height: calc(var(--tap) * 2 / 3); padding: 4px 10px; border: 2px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--fg); }
+.add-deduction .btn.small, .time-deduction .btn.small, .adjustments .panel-head .btn.small { font-size: .85rem; }
+/* Time deduction (6.7), under the timer in its panel */
+.time-deduction { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-size: .85rem; }
+.time-deduction h4 { margin: 0; font-size: .8rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.time-deduction .td-fields { display: grid; grid-template-columns: 1fr 1.3fr 1fr; gap: 6px; }
+.time-deduction label { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.time-deduction label span { font-size: .7rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.time-deduction input, .time-deduction select { font: inherit; width: 100%; min-width: 0; min-height: 36px; padding: 2px 6px; border: 2px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--fg); }
+.mark-graph .mg-who small { line-height: 16px; font-size: .75rem; }
 .mark-graph .mg-seat .ok { color: var(--ok); }
 .mark-graph .mg-plot { position: relative; flex: 1; min-width: 0; }
 .mark-graph .mg-lane { position: relative; height: 46px; }
@@ -232,8 +281,9 @@ body.head { font-size: 16px; }
 .mark-graph .mg-mark i { position: absolute; left: -8px; bottom: 7px; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--fg); background: var(--bg); }
 .mark-graph .mg-mark.coded i { background: var(--fg); }
 .mark-graph .mg-mark b { position: absolute; bottom: 26px; left: 0; transform: translateX(-50%); font-size: .8rem; line-height: 18px; white-space: nowrap; }
-.mark-graph .mg-bar { position: absolute; top: 0; bottom: 26px; width: 0; border-left: 2px solid var(--accent); }
-.mark-graph .mg-span { position: absolute; top: 0; bottom: 26px; background: var(--accent); opacity: .1; }
+/* a deduction's range: hairline bars and a faint wash, so that the marks are what is read */
+.mark-graph .mg-bar { position: absolute; top: 0; bottom: 26px; width: 0; border-left: 1px solid var(--accent); opacity: .45; }
+.mark-graph .mg-span { position: absolute; top: 0; bottom: 26px; background: var(--accent); opacity: .05; }
 .mark-graph .mg-axis { position: relative; height: 26px; border-top: 1px solid var(--line); font-size: .8rem; color: var(--muted); }
 .mark-graph .mg-axis span { position: absolute; top: 4px; transform: translateX(-50%); white-space: nowrap; }
 .mark-graph .mg-axis span::before { content: ""; position: absolute; left: 50%; top: -4px; height: 4px; border-left: 1px solid var(--muted); }
@@ -241,7 +291,7 @@ body.head { font-size: 16px; }
 .mark-graph .mg-readout { margin: 0 0 6px; font-weight: 600; }
 .mark-graph .mg-key { display: inline-block; vertical-align: -2px; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--fg); }
 .mark-graph .mg-key.coded { background: var(--fg); }
-.mark-graph .mg-key.bar { width: 0; border-radius: 0; border: 0; border-left: 2px solid var(--accent); margin: 0 6px; }
+.mark-graph .mg-key.bar { width: 0; border-radius: 0; border: 0; border-left: 1px solid var(--accent); opacity: .45; margin: 0 6px; }
 /* matrix of a checklist panel's confirmed and failed elements (11.15) */
 .check-matrix { margin: 14px 0; }
 .check-matrix .cm-declared { margin: 0 0 6px; overflow-wrap: anywhere; }
@@ -251,13 +301,18 @@ body.head { font-size: 16px; }
 .inputs .check-matrix thead th { font-size: .9rem; }
 .inputs .check-matrix thead th.connection { font-weight: 400; color: var(--muted); }
 .inputs .check-matrix tbody tr:last-child th, .inputs .check-matrix tbody tr:last-child td { border-bottom: 0; }
+/* the matrix has no button column at its end: its last cell is an element like the others */
+.inputs .check-matrix td:last-child { width: auto; }
 .inputs .check-matrix tbody th { text-align: left; font-weight: 400; width: 1%; }
-.inputs .check-matrix tbody th > span, .inputs .check-matrix tbody th > small { display: block; }
+/* a row's head: the seat, and its Reopen at the seat's right as on a line of the time graph */
+.check-matrix .cm-seat { display: flex; align-items: center; gap: 10px; }
+.check-matrix .cm-who { flex: 1; }
+.check-matrix .cm-who > span, .check-matrix .cm-who > small { display: block; }
+.check-matrix .cm-seat .btn.small { flex: none; min-height: 30px; padding: 0 10px; }
 .inputs .check-matrix tbody th small { font-size: .75rem; color: var(--muted); }
 .inputs .check-matrix tbody td { font-size: 1.4rem; font-weight: 700; line-height: 1; }
 .inputs .check-matrix .section-start { border-left: 2px solid var(--line); }
 .inputs .check-matrix .combo-start { border-left: 1px solid var(--line); }
-.inputs .check-matrix td.cm-action { text-align: right; font-size: 1rem; font-weight: 400; width: 1%; }
 .check-matrix .confirmed { color: var(--ok); }
 .check-matrix .failed { color: var(--bad); }
 .check-matrix .live { opacity: .45; } /* marked, not yet submitted */
@@ -319,9 +374,23 @@ body.display { font-size: 2.2vw; overflow: hidden; }
 .disp .ring-links a.venue-link { font-size: 2.4vw; font-weight: 400; color: var(--muted); }
 
 /* join */
-.join { max-width: 900px; margin: 0 auto; padding: 16px; }
-.join-head { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
-.join-head h1 { flex: 1; }
+/* home page and join (4.7, 20.12): the product at the left of the header, the
+   competition in its middle whatever the widths of the other two, the
+   connection at the right; then a card for each thing to choose */
+.shell > header.home-head { display: grid; grid-template-columns: 1fr minmax(0, auto) 1fr; gap: 6px 14px; }
+.home-head .brand { font-weight: 700; white-space: nowrap; }
+.home-head .competition { text-align: center; font-size: 1.2rem; font-weight: 600; overflow-wrap: anywhere; }
+.home-head .conn { justify-self: end; }
+.shell > main.join { flex: 1 0 auto; width: 100%; max-width: 900px; margin: 0 auto; padding: 16px; }
+.home-section { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+.home-section-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.home-section-head h2 { flex: 1; margin: 0; }
+.home-section .choices { margin-bottom: 0; }
+.home-section .btn { background: var(--bg); }
+.home-section a.btn { display: flex; align-items: center; justify-content: center; padding: 8px 20px; text-align: center; text-decoration: none; }
+.home-section .btn:hover:not(:disabled), .home-section .btn:focus { border-color: var(--accent); outline: none; }
+.home-section a.btn.venue-link { color: var(--muted); }
+.join-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
 .standby-note { padding: 10px; background: var(--panel); border-left: 6px solid var(--ok); }
 
 /* organizer (laptop) */
@@ -408,7 +477,9 @@ body.results { font-size: 16px; }
 .standings-table tr.not-qualified { opacity: .7; }
 .standings-table .name { font-weight: 500; }
 .standings-table td.codes .code { display: inline-block; margin: 1px 4px 1px 0; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; font-variant-numeric: tabular-nums; }
-.mark { font-size: .8rem; margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: var(--line); }
+/* the marks beside a name or a value in the results tables: spans, so that this does not restyle
+   a timed mark's row on a judge's screen, which is a div of the same class */
+span.mark { font-size: .8rem; margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: var(--line); }
 .mark.review { background: #fff0cc; color: var(--warn); }
 .mark.tied { background: #e6eefb; color: var(--front); }
 .mark.manual { background: #d8f0dd; color: var(--ok); }

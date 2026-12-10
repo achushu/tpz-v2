@@ -53,12 +53,16 @@ type ViewRoutine struct {
 	Explanation []string          `json:"explanation,omitempty"`
 	Problems    []Problem         `json:"problems,omitempty"`
 	// MarkTimelines is the time graph of each timed-marks panel, for the
-	// head judge and organizer (11.14).
+	// head judge and organizer (11.14). A judge of a timed-marks panel gets
+	// one, the judge's own time graph (8.10): that panel's line with the
+	// judge's own marks and nothing of the other positions', so no
+	// deductions. Any other judge gets none.
 	MarkTimelines []MarkTimeline `json:"mark_timelines,omitempty"`
 	// NoDeclaration is set when the routine has no valid declaration (9.4).
 	NoDeclaration string `json:"no_declaration,omitempty"`
 	// Declaration is the declared content laid out for the checklist view
-	// (9.1), for a checklist judge, the head judge and the organizer.
+	// (9.1), for a checklist judge, the head judge and the organizer. Each
+	// connection names the techniques whose failure fails it (9.2, D3).
 	Declaration []ViewElement `json:"declaration,omitempty"`
 	// Hint is the scoring hint for the judge's panel and the event's labels
 	// (7.7).
@@ -110,17 +114,31 @@ type RingView struct {
 	// routine (7.8).
 	LastPublished *Comparison `json:"last_published,omitempty"`
 	// Status is the competition's status (paused, running).
-	Status       string      `json:"status,omitempty"`
-	Seats        []ViewSeat  `json:"seats,omitempty"`
-	NextEvent    *ViewEvent  `json:"next_event,omitempty"`
-	HasNext      bool        `json:"has_next"`
-	RunningOrder []ViewOrder `json:"running_order,omitempty"`
+	Status string `json:"status,omitempty"`
+	// Theme is the competition's theme, which every application keeps to
+	// (2.1, 20.6).
+	Theme string `json:"theme,omitempty"`
+	// Advance is the ring's pending auto-advance (5.8, 5.12), for the head
+	// judge and organizer: set while the ring is about to move on by itself
+	// from its published current routine. Like a seat's Connected it is not
+	// the store's to know: the gateway fills it from the ring runtime.
+	Advance      *ViewAdvance `json:"advance,omitempty"`
+	Seats        []ViewSeat   `json:"seats,omitempty"`
+	NextEvent    *ViewEvent   `json:"next_event,omitempty"`
+	HasNext      bool         `json:"has_next"`
+	RunningOrder []ViewOrder  `json:"running_order,omitempty"`
 	// OrderEvents names the events of the running order, in the order they
 	// run, so that it can be shown under event headings. Names are sent
 	// once per event rather than on every row: every device is sent the
 	// order, and a long day's order is hundreds of rows.
 	OrderEvents []ViewOrderEvent `json:"order_events,omitempty"`
 	TimeLimits  []string         `json:"time_limits,omitempty"`
+}
+
+// ViewAdvance is a pending auto-advance: the instant, in server time, at
+// which the ring calls its next entry unless the head judge moves first.
+type ViewAdvance struct {
+	At Instant `json:"at"`
 }
 
 // ViewOrderEvent is an event of the running order.
@@ -161,7 +179,7 @@ func (m *Model) BuildRingView(q DB, ringID string, v Viewer) (*RingView, error) 
 		view.Seat = &s
 	}
 	if comp, _ := GetCompetition(q); comp != nil {
-		view.Status = comp.Status
+		view.Status, view.Theme = comp.Status, comp.Theme
 	}
 	current, err := CurrentEntries(q, ringID)
 	if err != nil {
@@ -362,14 +380,15 @@ func (m *Model) viewRoutine(q DB, entryID string, v Viewer, pair *Pair) (*ViewRo
 		vr.Explanation = calc.Result.Explain(calc.Def)
 		vr.Problems, _ = PublishProblems(q, calc)
 		vr.MarkTimelines = markTimelines(calc)
-		vr.Declaration = viewElements(calc.Result.Declaration)
+		vr.Declaration = viewElements(calc.Result.Declaration, checklistPanel(calc.Def))
 	case v.Seat != nil && v.Seat.Kind == SeatJudge:
 		a := calc.Layout.Assignments[v.Seat.Number]
 		if !a.Standby() {
 			vr.Inputs = ownInputs(calc.Inputs, a)
+			vr.MarkTimelines = ownMarkTimelines(calc, a)
 			vr.Hint = hintFor(calc.Def, a.Panel, calc.Event.Labels)
 			if p := calc.Def.Panel(a.Panel); p != nil && p.Input == "checklist" {
-				vr.Declaration = viewElements(calc.Result.Declaration)
+				vr.Declaration = viewElements(calc.Result.Declaration, p)
 			}
 		}
 	}
@@ -414,8 +433,10 @@ func itoa(n int) string { return strconv.Itoa(n) }
 // entries and the result queue, from which the display derives what to show
 // at any instant with Showing.
 type DisplayView struct {
-	// Competition is the competition's name, the display's heading.
+	// Competition is the competition's name, the display's heading; Theme
+	// its theme, which the display keeps to (14.8).
 	Competition string          `json:"competition,omitempty"`
+	Theme       string          `json:"theme,omitempty"`
 	Ring        Ring            `json:"ring"`
 	Event       *ViewEvent      `json:"event,omitempty"`
 	Current     []DisplayEntry  `json:"current"`
@@ -595,7 +616,7 @@ func (m *Model) BuildDisplayView(q DB, ringID string) (*DisplayView, error) {
 	view := &DisplayView{Ring: *ring, Mode: DisplayLive, ResultTime: DefaultDisplayResultTime, Language: "en"}
 	showTimer := false
 	if comp, _ := GetCompetition(q); comp != nil {
-		view.Competition = comp.Name
+		view.Competition, view.Theme = comp.Name, comp.Theme
 		showTimer, _ = comp.Settings[SettingDisplayShowTimer].(bool)
 		if secs, ok := comp.Settings[SettingDisplayResultSeconds].(float64); ok && secs > 0 {
 			view.ResultTime = time.Duration(secs * float64(time.Second))

@@ -52,6 +52,33 @@ func ValidateChecklist(decl *Declaration, cl Checklist) error {
 	return nil
 }
 
+// ForceFailed returns a copy of one judge's outcomes in which every
+// connection beside a technique the judge failed is itself failed, whatever
+// the judge set on it: untouched, confirmed or mismatch (9.2, D3). The
+// dependency is FailsWith's and nothing more: a technique is never changed,
+// and a connection failed here fails nothing in its turn. Outcomes that are
+// not one per declared element are returned as they are, for ValidateChecklist
+// to refuse.
+//
+// This is the dependency within one judge's checklist; CappedSum applies the
+// same one to the outcomes the panel agreed on.
+func ForceFailed(decl *Declaration, outcomes []Outcome) []Outcome {
+	out := make([]Outcome, len(outcomes))
+	copy(out, outcomes)
+	if decl == nil || len(outcomes) != len(decl.Elements) {
+		return out
+	}
+	for i := range out {
+		for _, t := range decl.FailsWith(i) {
+			if outcomes[t] == Failed {
+				out[i] = Failed
+				break
+			}
+		}
+	}
+	return out
+}
+
 // PositionOutcome is what one position found on an element and how it was
 // counted after the untouched rule.
 type PositionOutcome struct {

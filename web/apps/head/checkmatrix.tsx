@@ -5,9 +5,12 @@
 // element the judge did not touch counts as confirmed (D6) and is shown as
 // one. A position that has not submitted shows what its judge has marked so
 // far, as it is marked and fainter than a submission, with the elements not
-// set yet left empty: they are counted only when the judge submits (9.3).
+// set yet left empty: they are counted only when the judge submits (9.3). A
+// connection beside a technique the judge has failed shows as failed with it
+// (9.2), as it will be counted at the submission.
 // The same holds while a reopened position is revising. Each row is
-// headed by its position's seat and ends with its Reopen button, which is how
+// headed by its position's seat with its Reopen button at the seat's right,
+// as a line of the time graph is, which is how
 // the matrix stands in for the panel's rows among the inputs; the panel's
 // Reopen panel button stands beside its heading. Above the matrix the
 // declared difficulty reads as it was declared, its connections not taken
@@ -72,7 +75,6 @@ export function ChecklistMatrix(props: { panel: Panel; seats: ViewSeat[]; routin
                   </th>
                 );
               })}
-              <th />
             </tr>
           </thead>
           <tbody>
@@ -84,17 +86,23 @@ export function ChecklistMatrix(props: { panel: Panel; seats: ViewSeat[]; routin
               return (
                 <tr key={seat.id} data-testid={'input-' + seat.position} data-submitted={cl ? 'true' : 'false'} data-live={draft ? 'true' : 'false'}>
                   <th scope="row">
-                    <span>
-                      <i class={`dot ${seat.connected ? 'ok' : 'bad'}`} /> <b>{seat.position}</b>{' '}
-                      {cl
-                        ? (cl.reopened ? <span data-testid="checklist-reopened">{t('head.reopened')}</span> : null)
-                        : <span class="waiting" data-testid="waiting">{t('head.waiting.short')}</span>}
+                    <span class="cm-seat">
+                      <span class="cm-who">
+                        <span>
+                          <i class={`dot ${seat.connected ? 'ok' : 'bad'}`} /> <b>{seat.position}</b>{' '}
+                          {cl
+                            ? (cl.reopened ? <span data-testid="checklist-reopened">{t('head.reopened')}</span> : null)
+                            : <span class="waiting" data-testid="waiting">{t('head.waiting.short')}</span>}
+                        </span>
+                        <small>{seatName(seat)}{seat.judge_name ? ` · ${seat.judge_name}` : ''}</small>
+                      </span>
+                      {!published && cl && !cl.reopened ? <Button class="small" onClick={() => props.onReopen(pos)} testid={'reopen-' + seat.position}>{t('head.reopen')}</Button> : null}
                     </span>
-                    <small>{seatName(seat)}{seat.judge_name ? ` · ${seat.judge_name}` : ''}</small>
                   </th>
                   {elements.map((e, i) => {
                     // An element not set in a checklist in progress is not counted yet, and stays empty.
-                    const o: Outcome | undefined = draft ? draft.outcomes[e.index] || undefined : cl ? cl.outcomes[e.index] || '' : undefined;
+                    const forced = !!draft && (e.fails_with || []).some((k) => draft.outcomes[k] === 'failed');
+                    const o: Outcome | undefined = forced ? 'failed' : draft ? draft.outcomes[e.index] || undefined : cl ? cl.outcomes[e.index] || '' : undefined;
                     const bad = o === 'failed' || o === 'mismatch';
                     const shown = o === undefined ? '' : bad ? 'failed' : 'confirmed';
                     const label = shown ? t('checklist.' + shown) + (draft ? ' · ' + t('head.matrix.live') : '') : '';
@@ -105,9 +113,6 @@ export function ChecklistMatrix(props: { panel: Panel; seats: ViewSeat[]; routin
                       </td>
                     );
                   })}
-                  <td class="cm-action">
-                    {!published && cl && !cl.reopened ? <Button class="small" onClick={() => props.onReopen(pos)} testid={'reopen-' + seat.position}>{t('head.reopen')}</Button> : null}
-                  </td>
                 </tr>
               );
             })}

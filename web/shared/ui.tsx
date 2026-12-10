@@ -51,13 +51,47 @@ function pingText(p: Ping): string {
   return t('connection.tip.ping', { ms, time: new Date(p.at).toLocaleTimeString() });
 }
 
-/** The notice area: never modal, never focused, never a sound (20.8). */
+/** How long a notice that dismisses itself stays (20.8). */
+export const noticeSeconds = 10;
+
+/**
+ * Whether a notice goes by itself after a while (20.8): what the system says
+ * of a change that has already happened to the device — a new panel position,
+ * a new ring, the positions that changed at an event boundary. A message the
+ * organizer wrote, the Ready question, a warning and an error stay until read.
+ */
+export function dismissesItself(n: NoticeItem): boolean {
+  return n.lifetime === 'until-read' && n.severity === 'info' && n.kind !== 'ready' && n.kind !== 'message' && n.kind !== 'identify';
+}
+
+/**
+ * The notice area: never modal, never focused, never a sound (20.8). A notice
+ * that only tells of a change goes by itself after ten seconds, counted from
+ * when it was first shown; one raised again under the same id starts afresh.
+ */
 export function NoticeArea(props: { notices: NoticeItem[]; dismiss: (id: string) => void; answerReady?: () => void; readyAnswered?: boolean }) {
+  const timers = useRef<Record<string, { item: NoticeItem; timer: number }>>({}).current;
+  const dismiss = useRef(props.dismiss);
+  dismiss.current = props.dismiss;
+  useEffect(() => {
+    const shown: Record<string, NoticeItem> = {};
+    props.notices.forEach((n) => { if (dismissesItself(n)) shown[n.id] = n; });
+    for (const id of Object.keys(timers)) {
+      if (shown[id] === timers[id].item) continue;
+      window.clearTimeout(timers[id].timer);
+      delete timers[id];
+    }
+    for (const id of Object.keys(shown)) {
+      if (timers[id]) continue;
+      timers[id] = { item: shown[id], timer: window.setTimeout(() => { delete timers[id]; dismiss.current(id); }, noticeSeconds * 1000) };
+    }
+  }, [props.notices]);
+  useEffect(() => () => { for (const id of Object.keys(timers)) window.clearTimeout(timers[id].timer); }, []);
   if (!props.notices.length) return null;
   return (
     <div class="notices" data-testid="notices" aria-live="polite">
       {props.notices.map((n) => (
-        <div class={`notice ${n.severity} ${n.kind || ''}`} key={n.id} data-testid={'notice-' + (n.kind || n.id)}>
+        <div class={`notice ${n.severity} ${n.kind || ''}`} key={n.id} data-testid={'notice-' + (n.kind || n.id)} data-timed={dismissesItself(n) ? 'true' : 'false'}>
           <span class="text">{noticeText(n)}</span>
           {n.kind === 'ready' && props.answerReady ? (
             <Button kind="primary" onClick={() => { props.answerReady!(); props.dismiss(n.id); }} testid="ready-answer">{t('notice.ready.answer')}</Button>
@@ -90,20 +124,46 @@ export function Identify(props: { label: string; notices: NoticeItem[]; dismiss:
   return <div class="identify" data-testid="identify">{props.label || t('notice.identify')}</div>;
 }
 
-/** One-step confirmation (20.4): states the effect, one tap. */
-export function Confirm(props: { title?: string; text: string; yes: string; no?: string; danger?: boolean; onYes: () => void; onNo: () => void; children?: ComponentChildren; testid?: string }) {
+/**
+ * A dialog over the page. A tap or click outside it, or Escape, closes it
+ * (20.4): that is always the way out that changes nothing — Cancel, No or
+ * Close. A press that began inside the dialog and ended outside it (text
+ * selected with the mouse) does not count. With `x`, a cross at the top right
+ * closes it too.
+ */
+export function Modal(props: { onClose: () => void; testid?: string; class?: string; x?: string; children?: ComponentChildren }) {
+  const close = useRef(props.onClose);
+  close.current = props.onClose;
+  const pressed = useRef(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close.current(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
   return (
-    <div class="modal" data-testid={props.testid || 'confirm'}>
-      <div class="dialog">
-        {props.title ? <h2>{props.title}</h2> : null}
-        <p>{props.text}</p>
+    <div class="modal" data-testid={props.testid}
+      onMouseDown={(e) => { pressed.current = e.target === e.currentTarget; }}
+      onClick={(e) => { if (e.target === e.currentTarget && pressed.current) props.onClose(); pressed.current = false; }}>
+      <div class={`dialog ${props.class || ''} ${props.x ? 'has-x' : ''}`}>
+        {props.x ? <button type="button" class="dialog-x" onClick={props.onClose} aria-label={t('head.close')} title={t('head.close')} data-testid={props.x}>×</button> : null}
         {props.children}
-        <div class="actions">
-          <Button onClick={props.onNo} testid="confirm-no">{props.no || t('head.cancel')}</Button>
-          <Button kind={props.danger ? 'danger' : 'primary'} onClick={props.onYes} testid="confirm-yes">{props.yes}</Button>
-        </div>
       </div>
     </div>
+  );
+}
+
+/** One-step confirmation (20.4): states the effect, one tap. Outside the dialog is No. */
+export function Confirm(props: { title?: string; text: string; yes: string; no?: string; danger?: boolean; onYes: () => void; onNo: () => void; children?: ComponentChildren; testid?: string }) {
+  return (
+    <Modal onClose={props.onNo} testid={props.testid || 'confirm'}>
+      {props.title ? <h2>{props.title}</h2> : null}
+      <p>{props.text}</p>
+      {props.children}
+      <div class="actions">
+        <Button onClick={props.onNo} testid="confirm-no">{props.no || t('head.cancel')}</Button>
+        <Button kind={props.danger ? 'danger' : 'primary'} onClick={props.onYes} testid="confirm-yes">{props.yes}</Button>
+      </div>
+    </Modal>
   );
 }
 
@@ -148,10 +208,37 @@ function keyboardPad(): Pad | null {
 }
 
 /**
+ * The value a run of typed digits stands for (7.9): the decimal point is put
+ * in for the judge, after as many leading digits as the range's highest
+ * score allows — 9 is 9, then 9.5, then 9.57; where scores go up to 10, 1 and
+ * 0 are 10 and a third digit makes 10.0. Null when the digits are more than
+ * the range has places for. A value over the range is still shown, and the
+ * range check refuses it.
+ */
+export function scoreFromDigits(digits: string, range: Range): string | null {
+  if (digits === '') return '';
+  const places = decimals(range.increment);
+  const max = Number(range.max);
+  const whole = String(Math.floor(max)).length;
+  // A leading zero is the whole of the integer part: 0 then 5 is 0.5.
+  const longest = digits[0] === '0' ? 1 : Math.min(digits.length, whole);
+  const at = (n: number) => digits.slice(0, n) + (digits.length > n ? '.' + digits.slice(n) : '');
+  for (let n = longest; n >= 1; n--) {
+    if (digits.length - n > places) break;
+    if (Number(at(n)) <= max + 1e-9) return at(n);
+  }
+  return digits.length - 1 <= places ? at(1) : null;
+}
+
+/**
  * Score keypad (7.9): touch keys and a hardware keyboard both edit the value,
- * which is shown large; the submit control is separate and distinct. With more
- * than one keypad on the screen the keyboard edits one of them, which is
- * marked (23.5).
+ * which is shown large with the backspace at its right; the submit control is
+ * separate and distinct. Digits are all a judge types: the decimal point
+ * comes and goes by itself (scoreFromDigits). A point typed on a hardware
+ * keyboard is taken as typed, and the digits after it are then decimals.
+ * Every key taken, touched or typed, shows on its key for a moment, and a key
+ * refused shows on the value. With more than one keypad on the screen the
+ * keyboard edits one of them, which is marked (23.5).
  */
 export function Keypad(props: { value: string; onChange: (v: string) => void; range: Range; onSubmit: () => void; submitLabel: string; disabled?: boolean; valid: boolean; testid?: string }) {
   const places = decimals(props.range.increment);
@@ -176,14 +263,40 @@ export function Keypad(props: { value: string; onChange: (v: string) => void; ra
     changed();
   };
   const keyboard = keyboardPad() === pad;
+  // The key last taken or refused, shown for a moment (7.9); `n` makes a
+  // repeat of the same key show again.
+  const [flash, setFlash] = useState<{ key: string; ok: boolean; n: number } | null>(null);
+  const flashTimer = useRef(0);
+  const show = (key: string, ok: boolean) => {
+    setFlash((f) => ({ key, ok, n: f ? f.n + 1 : 1 }));
+    window.clearTimeout(flashTimer.current);
+    flashTimer.current = window.setTimeout(() => setFlash(null), 180);
+  };
+  useEffect(() => () => window.clearTimeout(flashTimer.current), []);
+  // Set by a point typed on a keyboard: the value is then edited as typed.
+  const typedPoint = useRef(false);
+  if (!props.value.includes('.')) typedPoint.current = false;
+  const edit = (k: string): string | null => {
+    const v = props.value;
+    if (k === 'C') return '';
+    if (k === '.') {
+      if (v === '' || v.includes('.') || places === 0) return null;
+      typedPoint.current = true;
+      return v + '.';
+    }
+    if (typedPoint.current) {
+      if (k === 'back') return v.slice(0, -1);
+      return v.split('.')[1].length >= places ? null : v + k;
+    }
+    const digits = v.replace('.', '');
+    if (k === 'back') return digits === '' ? null : scoreFromDigits(digits.slice(0, -1), props.range);
+    return scoreFromDigits(digits + k, props.range);
+  };
   const press = (k: string) => {
     if (props.disabled) return;
-    if (k === 'C') return props.onChange('');
-    if (k === '⌫') return props.onChange(props.value.slice(0, -1));
-    if (k === '.' && (props.value.includes('.') || props.value === '')) return;
-    if (k !== '.' && props.value.includes('.') && props.value.split('.')[1].length >= places) return;
-    if (props.value.replace('.', '').length >= 5) return;
-    props.onChange(props.value + k);
+    const next = edit(k);
+    show(k, next !== null);
+    if (next !== null) props.onChange(next);
   };
   // The key handler reads this render's value and state through a reference:
   // a handler attached again after each render is a frame behind, and a
@@ -196,21 +309,25 @@ export function Keypad(props: { value: string; onChange: (v: string) => void; ra
       if (keyboardPad() !== pad) return;
       const now = live.current;
       if (/^[0-9.]$/.test(e.key)) { now.press(e.key); e.preventDefault(); }
-      else if (e.key === 'Backspace') { now.press('⌫'); e.preventDefault(); }
+      else if (e.key === 'Backspace') { now.press('back'); e.preventDefault(); }
       else if (e.key === 'Escape') now.press('C');
       else if (e.key === 'Enter' && now.props.valid && !now.props.disabled) { now.props.onSubmit(); e.preventDefault(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-  const keys = ['7', '8', '9', '4', '5', '6', '1', '2', '3', 'C', '0', '.'];
+  const keys = ['7', '8', '9', '4', '5', '6', '1', '2', '3', 'C', '0'];
+  const lit = (k: string) => (flash && flash.key === k && flash.ok ? 'pressed' : '');
   return (
     <div class={`keypad ${keyboard && pads.length > 1 ? 'keyboard' : ''}`} data-testid={props.testid || 'keypad'} data-keyboard={keyboard ? 'true' : 'false'}
       ref={(el) => { pad.el = el; }} onPointerDown={choose} onFocusCapture={choose}>
-      <div class="value" data-testid="value">{props.value || ' '}</div>
+      <div class={`value ${flash ? (flash.ok ? 'typed' : 'refused') : ''}`} data-flash={flash ? (flash.ok ? 'typed' : 'refused') : ''}>
+        <span class="digits" data-testid="value">{props.value || ' '}</span>
+        <button type="button" class={`key back ${lit('back')}`} disabled={props.disabled || props.value === ''} onClick={() => press('back')} data-key="back"
+          aria-label={t('score.backspace.label')} title={t('score.backspace.label')}>{t('score.backspace')}</button>
+      </div>
       <div class="keys">
-        {keys.map((k) => <button type="button" key={k} class={`key ${k === 'C' ? 'clear' : ''}`} disabled={props.disabled} onClick={() => press(k)} data-key={k}>{k === 'C' ? t('score.clear') : k}</button>)}
-        <button type="button" class="key back" disabled={props.disabled} onClick={() => press('⌫')} data-key="back">{t('score.backspace')}</button>
+        {keys.map((k) => <button type="button" key={k} class={`key ${k === 'C' ? 'clear' : ''} ${k === '0' ? 'zero' : ''} ${lit(k)}`} disabled={props.disabled} onClick={() => press(k)} data-key={k}>{k === 'C' ? t('score.clear') : k}</button>)}
       </div>
       <Button kind="primary" class="submit" disabled={props.disabled || !props.valid} onClick={props.onSubmit} testid="submit">{props.submitLabel}</Button>
     </div>
@@ -235,6 +352,20 @@ export function inRange(value: string, r: Range): boolean {
   if (v < min - 1e-9 || v > max + 1e-9) return false;
   const steps = (v - min) / inc;
   return Math.abs(steps - Math.round(steps)) < 1e-6;
+}
+
+/**
+ * Puts the page back at its top when `key` changes: a judge who scrolled
+ * down one competitor's inputs starts the next competitor at the top (20.3).
+ * Nothing moves when the screen first opens.
+ */
+export function useScrollTop(key: string): void {
+  const last = useRef(key);
+  useEffect(() => {
+    if (last.current === key) return;
+    last.current = key;
+    window.scrollTo(0, 0);
+  }, [key]);
 }
 
 export function useNow(ms = 100): number {

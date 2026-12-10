@@ -154,6 +154,20 @@ func TestCompetitionAndRings(t *testing.T) {
 		if c.Theme != "blue" || fmt.Sprint(c.Settings) != "map[result_seconds:20]" {
 			t.Errorf("after update %+v", c)
 		}
+		// Every application is told the theme it keeps to (20.6, 14.8): the
+		// join screen, a ring's seats, its display and the venue board.
+		if info, err := GetJoinInfo(tx, f.m.Rulesets()); err != nil || info.Theme != "blue" {
+			t.Errorf("join information: theme %q, %v", info.Theme, err)
+		}
+		if v, err := f.m.BuildRingView(tx, "id001", Viewer{Organizer: true}); err != nil || v.Theme != "blue" {
+			t.Errorf("ring view: %+v, %v", v, err)
+		}
+		if v, err := f.m.BuildDisplayView(tx, "id001"); err != nil || v.Theme != "blue" {
+			t.Errorf("display view: %+v, %v", v, err)
+		}
+		if v, err := f.m.BuildVenueView(tx); err != nil || v.Theme != "blue" {
+			t.Errorf("venue view: %+v, %v", v, err)
+		}
 		return nil
 	})
 

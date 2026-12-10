@@ -7,9 +7,11 @@
 // (11.1), a timed-marks panel's
 // positions as the lines of its time graph (11.14), score entry on a position's
 // behalf, the own score, adjustments (an amount and a reason, or a deduction
-// code typed as the reason), reopening a
-// seat or a panel, swapping a pair's floor positions and unpairing, and the
-// publish buttons. A position's one button is Enter on behalf until it has a
+// code typed as the reason) with their form closed until asked for, a
+// deduction by its code above a timed-marks panel's time graph (11.3), a time
+// deduction beside the timer (6.7), reopening a
+// seat or a panel — a timed-marks position's Done included (8.8) — swapping a
+// pair's floor positions and unpairing, and the publish buttons. A position's one button is Enter on behalf until it has a
 // score, then Reopen, then Enter on behalf again (11.9). The competitor's
 // name is in the header with the routine's state beside it; the card names
 // its competitor only in a pair (20.3, 11.13). A pair is formed from the run of show, not here.
@@ -24,11 +26,11 @@ import { codeFor, codeHint, definition, findDeduction, rulesetsLoaded, styleGrou
 import { useStore } from '../../shared/store';
 import { formatDuration } from '../../shared/time';
 import { TimerPanel } from '../../shared/timer';
-import { Button, Confirm, Keypad, floorClass, floorLabel, formatScore, inRange } from '../../shared/ui';
+import { Button, Confirm, Keypad, Modal, floorClass, floorLabel, formatScore, inRange } from '../../shared/ui';
 import type { Adjustment, Panel, RingView, Routine, Score, ViewSeat } from '../../shared/types';
 import { seatName } from './app';
 import { ChecklistMatrix } from './checkmatrix';
-import { MarkGraph } from './markgraph';
+import { MarkGraph } from '../../shared/markgraph';
 import type { PublishRequest } from './publish';
 
 /**
@@ -37,22 +39,15 @@ import type { PublishRequest } from './publish';
  * changes it. Close, Escape or a tap outside the dialog closes it.
  */
 function ExplainDialog(props: { routine: Routine; lines: string[]; onClose: () => void }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') props.onClose(); };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, []);
   return (
-    <div class="modal" data-testid="explain-dialog" onClick={(e) => { if (e.target === e.currentTarget) props.onClose(); }}>
-      <div class="dialog">
-        <h2>{t('head.explain')}</h2>
-        <p class="muted">{props.routine.competitor.name} · {props.routine.event.name}</p>
-        <pre class="explain" data-testid="explanation">{props.lines.join('\n')}</pre>
-        <div class="actions">
-          <Button kind="primary" onClick={props.onClose} testid="explain-close">{t('head.close')}</Button>
-        </div>
+    <Modal onClose={props.onClose} testid="explain-dialog">
+      <h2>{t('head.explain')}</h2>
+      <p class="muted">{props.routine.competitor.name} · {props.routine.event.name}</p>
+      <pre class="explain" data-testid="explanation">{props.lines.join('\n')}</pre>
+      <div class="actions">
+        <Button kind="primary" onClick={props.onClose} testid="explain-close">{t('head.close')}</Button>
       </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -73,7 +68,8 @@ export function RoutineCard(props: { ring: RingView; routine: Routine; onPublish
   const partner = ring.pair && ring.current ? ring.current.find((c) => c.entry !== routine.entry) : undefined;
 
   // A timed-marks panel's positions are the lines of its time graph (11.14), not rows of the table:
-  // each line is headed by what the row said — the seat, its connection (11.10) and Done (11.2).
+  // each line is headed by what the row said — the seat, its connection (11.10) and Done (11.2) —
+  // and, once the position has given Done, by its Reopen (8.8).
   const timelines = routine.mark_timelines || [];
   // A checklist panel with a declaration to confirm is a matrix (11.15), its positions the rows.
   const declared = !!(routine.declaration && routine.declaration.length);
@@ -85,11 +81,15 @@ export function RoutineCard(props: { ring: RingView; routine: Routine; onPublish
     const done = (inputs && inputs.Dones || []).some((x) => x.panel === panel && x.position === position);
     return (
       <span class="mg-seat" data-testid={'input-' + seat.position} data-submitted={done ? 'true' : 'false'}>
-        <span>
-          <i class={`dot ${seat.connected ? 'ok' : 'bad'}`} /> <b>{seat.position}</b>{' '}
-          {done ? <span class="ok" data-testid="marks-done">{t('marks.done.given')}</span> : <span class="waiting" data-testid="waiting">{t('head.waiting.short')}</span>}
+        <span class="mg-who">
+          <span>
+            <i class={`dot ${seat.connected ? 'ok' : 'bad'}`} /> <b>{seat.position}</b>{' '}
+            {done ? <span class="ok" data-testid="marks-done">{t('marks.done.given')}</span> : <span class="waiting" data-testid="waiting">{t('head.waiting.short')}</span>}
+          </span>
+          <small>{seatName(seat)}{seat.judge_name ? ` · ${seat.judge_name}` : ''}</small>
         </span>
-        <small>{seatName(seat)}{seat.judge_name ? ` · ${seat.judge_name}` : ''}</small>
+        {!published && done
+          ? <Button class="small" onClick={() => void run('panel.reopen', { entry: routine.entry, panel, position })} testid={'reopen-' + seat.position}>{t('head.reopen')}</Button> : null}
       </span>
     );
   };
@@ -101,8 +101,9 @@ export function RoutineCard(props: { ring: RingView; routine: Routine; onPublish
     return a;
   };
 
-  // Reopen panel stands beside the panel's heading; a timed-marks panel has none (8.3).
-  const reopenPanel = (p: Panel) => published || p.input === 'timed-marks' ? null
+  // Reopen panel stands beside the panel's heading. For a timed-marks panel it withdraws every
+  // position's Done (8.8); the marks stay as they are (8.3).
+  const reopenPanel = (p: Panel) => published ? null
     : <Button key={'r' + p.id} class="small" onClick={() => void run('panel.reopen', { entry: routine.entry, panel: p.id })} testid={'reopen-panel-' + p.id}>{t('head.reopen.panel', { panel: p.id })}</Button>;
   const tabled = panels.filter((p) => p.input !== 'score' && !timelines.some((tl) => tl.panel === p.id) && matrices.indexOf(p) < 0);
 
@@ -129,6 +130,7 @@ export function RoutineCard(props: { ring: RingView; routine: Routine; onPublish
         <div class="score-panel">
           <h3 data-testid="timer-title">{t('timer.title')}</h3>
           <TimerPanel routines={[routine]} sync={s} limits={ring.time_limits} compact pair={!!ring.pair} />
+          {!published ? <TimeDeduction routine={routine} /> : null}
         </div>
         <div class="score-panel score-side">
           <h3 data-testid="result-title">{t('head.result')}</h3>
@@ -155,7 +157,11 @@ export function RoutineCard(props: { ring: RingView; routine: Routine; onPublish
         {/* The panels in the ring's order, each drawn as its input calls for. */}
         {panels.map((p) => {
           const tl = timelines.find((x) => x.panel === p.id);
-          if (tl) return <MarkGraph key={p.id} timeline={tl} lane={(position) => markLane(p.id, position)} />;
+          if (tl) return (
+            <MarkGraph key={p.id} timeline={tl} lane={(position) => markLane(p.id, position)} action={reopenPanel(p)}>
+              {!published ? <AddDeduction routine={routine} /> : null}
+            </MarkGraph>
+          );
           if (matrices.indexOf(p) >= 0) return <ChecklistMatrix key={p.id} panel={p} seats={seatsOf(p)} routine={routine} reopenPanel={reopenPanel(p)}
             onReopen={(position) => void run('panel.reopen', { entry: routine.entry, panel: p.id, position })} />;
           if (p.input !== 'score') return null;
@@ -201,7 +207,7 @@ export function RoutineCard(props: { ring: RingView; routine: Routine; onPublish
             </tbody>
           </table>
         ) : null}
-        {!published && tabled.some((p) => p.input !== 'timed-marks') ? <div class="hj-actions">{tabled.map(reopenPanel)}</div> : null}
+        {!published && tabled.length ? <div class="hj-actions">{tabled.map(reopenPanel)}</div> : null}
       </div>
 
       {!published ? <Adjustments ring={ring} routine={routine} /> : null}
@@ -298,14 +304,14 @@ function InputRow(props: { panel: Panel; seat: ViewSeat; routine: Routine; def: 
       cell = <span data-testid="checklist-summary">{t('head.checklist', { confirmed, failed: cl.outcomes.length - confirmed })}{cl.reopened ? ' · ' + t('head.reopened') : ''}</span>;
     }
   }
-  // One button a position: Reopen while it holds a submitted input. Timed marks need none (8.3).
+  // One button a position: Reopen while it holds a submitted input (for timed marks, Done: 8.8).
   const locked = submitted && !reopened;
   return (
     <tr data-testid={'input-' + seat.position} data-submitted={submitted ? 'true' : 'false'}>
       <td><i class={`dot ${seat.connected ? 'ok' : 'bad'}`} /> {seat.position} <small>{seatName(seat)}{seat.judge_name ? ` · ${seat.judge_name}` : ''}</small></td>
       <td>{submitted ? cell : <span class="waiting" data-testid="waiting">{t('head.waiting.short')}</span>}</td>
       <td>
-        {!published && panel.input !== 'timed-marks' && locked
+        {!published && locked
           ? <Button class="small" onClick={props.onReopen} testid={'reopen-' + seat.position}>{t('head.reopen')}</Button> : null}
       </td>
     </tr>
@@ -332,14 +338,120 @@ function BehalfDialog(props: { panel: Panel; position: string; routine: Routine;
     const a = await sync().command('score.submit', props.routine.entry, payload);
     if (a.accepted) props.onClose(); else setError(a.message || a.code || 'rejected');
   };
+  // The cross at the top right is the way out, as a tap outside the dialog and Escape are.
   return (
-    <div class="modal" data-testid="behalf-dialog">
-      <div class="dialog">
-        <h2>{own ? t('head.own') : t('head.on-behalf.title', { position: props.panel.id + props.position })}</h2>
-        <Keypad value={value} onChange={setValue} range={range} onSubmit={() => void submit()} submitLabel={t('score.submit')} valid={inRange(value, range)} testid="behalf-keypad" />
-        {error ? <p class="error">{error}</p> : null}
-        <div class="actions"><Button onClick={props.onClose} testid="behalf-cancel">{t('head.cancel')}</Button></div>
+    <Modal onClose={props.onClose} testid="behalf-dialog" x="behalf-cancel">
+      <h2>{own ? t('head.own') : t('head.on-behalf.title', { position: props.panel.id + props.position })}</h2>
+      <Keypad value={value} onChange={setValue} range={range} onSubmit={() => void submit()} submitLabel={t('score.submit')} valid={inRange(value, range)} testid="behalf-keypad" />
+      {error ? <p class="error">{error}</p> : null}
+    </Modal>
+  );
+}
+
+/**
+ * Add deduction (11.3), above a timed-marks panel's time graph: a deduction
+ * code and nothing else. Any code of the ruleset's deduction tables is taken,
+ * in either case of its letters (8.2); its value for the event's style and
+ * its name are shown before it is added, and it is added under the code, on
+ * the head judge's authority alone. It is the adjustment a code typed as an
+ * adjustment's reason makes, and is removed among the adjustments.
+ */
+function AddDeduction(props: { routine: Routine }) {
+  const { routine } = props;
+  const [code, setCode] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const def = definition(routine.event.ruleset);
+  const styleGroup = def ? styleGroupOf(def, routine.event.style) : '';
+  const typed = code.trim();
+  const found = def && typed ? findDeduction(def, typed) : null;
+  const add = async () => {
+    if (!found || busy) return;
+    setError('');
+    setBusy(true);
+    const a = await sync().command('adjustment.add', routine.entry, { entry: routine.entry, code: String(found.code) });
+    setBusy(false);
+    if (a.accepted) setCode(''); else setError(a.message || a.code || 'rejected');
+  };
+  return (
+    <div class="add-deduction" data-testid="add-deduction">
+      <label>
+        <span>{t('head.deduct')}</span>
+        <input type="text" value={code} placeholder={t('marks.code')} data-testid="deduct-code"
+          onInput={(e) => { setCode((e.target as HTMLInputElement).value); setError(''); }}
+          onKeyDown={(e) => { if (e.key === 'Enter') void add(); }} />
+      </label>
+      <Button kind="primary" class="small" disabled={!found || busy} onClick={() => void add()} testid="deduct-add">{t('head.deduct.add')}</Button>
+      {typed ? (
+        <span class={found ? 'ok' : 'bad'} data-testid="deduct-hint" data-found={found ? 'true' : 'false'}>
+          {found ? t('head.adjust.code', { code: String(found.code), value: codeFor(found, styleGroup).value, name: nameOf(codeHint(found, styleGroup)) }) : t('marks.code.unknown')}
+        </span>
+      ) : null}
+      {typed ? <small class="warn" data-testid="deduct-typed">{t('head.deduct.typed')}</small> : null}
+      {error ? <span class="error" data-testid="deduct-error">{error}</span> : null}
+    </div>
+  );
+}
+
+/** Seconds of a Go duration to a tenth, rounded up: any time over a limit is over it. */
+function secondsOf(ns: number): string {
+  return String(Math.ceil(ns / 1e8 - 1e-6) / 10);
+}
+
+/**
+ * Time deduction (6.7), in the timer's panel: the amount, whether the routine
+ * was over or under its time, and by how many seconds. Over or under and the
+ * seconds are filled from the timer where it shows the routine outside the
+ * ruleset's limits, until the head judge changes them; the amount is always
+ * the head judge's to enter. Nothing is deducted until it is added, and it is
+ * added as an adjustment of the result, its reason saying over or under and
+ * by how long (11.3).
+ */
+function TimeDeduction(props: { routine: Routine }) {
+  const { routine } = props;
+  const [amount, setAmount] = useState('');
+  const [which, setWhich] = useState<'over' | 'under'>('over');
+  const [seconds, setSeconds] = useState('');
+  // Over or under, or the seconds, changed by hand: the timer no longer fills them.
+  const [byHand, setByHand] = useState(false);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const over = routine.time ? routine.time.Over : 0;
+  const under = routine.time ? routine.time.Under : 0;
+  useEffect(() => {
+    if (byHand) return;
+    if (over > 0) { setWhich('over'); setSeconds(secondsOf(over)); }
+    else if (under > 0) { setWhich('under'); setSeconds(secondsOf(under)); }
+    else setSeconds('');
+  }, [over, under, byHand]);
+  const positive = (v: string) => /^\d+(\.\d+)?$/.test(v.trim()) && Number(v) > 0;
+  const ready = positive(amount) && positive(seconds);
+  const add = async () => {
+    if (!ready || busy) return;
+    setError('');
+    setBusy(true);
+    const a = await sync().command('adjustment.add', routine.entry, { entry: routine.entry, value: amount.trim(), reason: t('head.time.reason.' + which, { s: seconds.trim() }) });
+    setBusy(false);
+    if (a.accepted) { setAmount(''); setByHand(false); } else setError(a.message || a.code || 'rejected');
+  };
+  const onEnter = (e: KeyboardEvent) => { if (e.key === 'Enter') void add(); };
+  return (
+    <div class="time-deduction" data-testid="time-deduction">
+      <h4>{t('head.time')}</h4>
+      <div class="td-fields">
+        <label><span>{t('head.adjust.amount')}</span>
+          <input type="text" inputMode="decimal" value={amount} onInput={(e) => { setAmount((e.target as HTMLInputElement).value); setError(''); }} onKeyDown={onEnter} data-testid="time-amount" /></label>
+        <label><span>{t('head.time.which')}</span>
+          <select value={which} onChange={(e) => { setWhich((e.target as HTMLSelectElement).value as 'over' | 'under'); setByHand(true); }} data-testid="time-which">
+            <option value="over">{t('head.time.over')}</option>
+            <option value="under">{t('head.time.under')}</option>
+          </select></label>
+        <label><span>{t('head.time.seconds')}</span>
+          <input type="text" inputMode="decimal" value={seconds} onInput={(e) => { setSeconds((e.target as HTMLInputElement).value); setByHand(true); }} onKeyDown={onEnter} data-testid="time-seconds" /></label>
       </div>
+      <Button kind="primary" class="small" disabled={!ready || busy} onClick={() => void add()} testid="time-add">{t('head.time.add')}</Button>
+      {amount.trim() ? <small class="warn" data-testid="time-typed">{t('head.time.typed')}</small> : null}
+      {error ? <small class="error" data-testid="time-error">{error}</small> : null}
     </div>
   );
 }
@@ -348,8 +460,10 @@ function BehalfDialog(props: { panel: Panel; position: string; routine: Routine;
  * Adjustments (11.3, 11.4): an amount and a reason. A deduction code typed
  * as the reason, in either case of its letters, fills the amount with the
  * code's value for the event's style and is added by code, so the record
- * carries the code and its name. A time deduction is not offered: the head
- * judge adds one as any other adjustment (6.7).
+ * carries the code and its name. The adjustments made are always listed; the
+ * form to add one is closed when the screen opens and opened on request, the
+ * head judge's usual deductions having inputs of their own (a deduction code
+ * above the time graph, a time deduction beside the timer).
  */
 function Adjustments(props: { ring: RingView; routine: Routine }) {
   const { ring, routine } = props;
@@ -358,6 +472,7 @@ function Adjustments(props: { ring: RingView; routine: Routine }) {
   // The amount last filled from a code, so that it goes when the code does.
   const [filled, setFilled] = useState('');
   const [error, setError] = useState('');
+  const [open, setOpen] = useState(false);
   const def = definition(routine.event.ruleset);
   const styleGroup = def ? styleGroupOf(def, routine.event.style) : '';
   const list = ((routine.inputs && routine.inputs.Adjustments) || []).filter((a: Adjustment) => !a.removed);
@@ -384,7 +499,10 @@ function Adjustments(props: { ring: RingView; routine: Routine }) {
   const typed = amount.trim() !== '' || reason.trim() !== '';
   return (
     <div class="adjustments" data-testid="adjustments">
-      <h3>{t('head.adjust')}</h3>
+      <div class="panel-head">
+        <h3>{t('head.adjust')}</h3>
+        <Button class="small" onClick={() => setOpen(!open)} testid="adjust-open">{t(open ? 'head.adjust.hide' : 'head.adjust.open')}</Button>
+      </div>
       {list.map((a) => (
         <div class="row" key={a.id} data-testid="adjustment">
           <span>{a.value}</span><span>{a.reason}{a.code ? ` (${a.code}, ${t('head.adjust.head-judge')})` : ''}</span>
@@ -392,17 +510,20 @@ function Adjustments(props: { ring: RingView; routine: Routine }) {
           <Button class="small" onClick={() => void sync().command('adjustment.remove', routine.entry, { entry: routine.entry, adjustment: a.id })} testid="adjustment-remove">{t('head.adjust.remove')}</Button>
         </div>
       ))}
-      <div class="adjust-form">
-        <label class="field"><span>{t('head.adjust.amount')} ({ring.adjustment_increment})</span><input type="text" inputMode="decimal" value={amount} onInput={(e) => setAmount((e.target as HTMLInputElement).value)} data-testid="adjust-amount" /></label>
-        <label class="field"><span>{t('head.adjust.reason')}</span><input type="text" value={reason} onInput={(e) => onReason((e.target as HTMLInputElement).value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && amount.trim() && reason.trim()) submit(); }} data-testid="adjust-reason" /></label>
-        <Button kind="primary" disabled={!amount.trim() || !reason.trim()} onClick={submit} testid="adjust-add">{t('head.adjust.add')}</Button>
-      </div>
-      {coded && codedValue ? (
+      {open ? (
+        <div class="adjust-form" data-testid="adjust-form">
+          <label class="field"><span>{t('head.adjust.amount')} ({ring.adjustment_increment})</span><input type="text" inputMode="decimal" value={amount} onInput={(e) => setAmount((e.target as HTMLInputElement).value)} data-testid="adjust-amount" /></label>
+          <label class="field"><span>{t('head.adjust.reason')}</span><input type="text" value={reason} onInput={(e) => onReason((e.target as HTMLInputElement).value)}
+            onKeyDown={(e) => { if (e.key === 'Enter' && amount.trim() && reason.trim()) submit(); }} data-testid="adjust-reason" /></label>
+          <Button kind="primary" disabled={!amount.trim() || !reason.trim()} onClick={submit} testid="adjust-add">{t('head.adjust.add')}</Button>
+        </div>
+      ) : null}
+      {open && coded && codedValue ? (
         <small class={byCode ? 'ok' : 'muted'} data-testid="adjust-code" data-by-code={byCode ? 'true' : 'false'}>
           {t(byCode ? 'head.adjust.code' : 'head.adjust.code.changed', { code: String(coded.code), value: codedValue.value, name: nameOf(codeHint(coded, styleGroup)) })}
         </small>
       ) : null}
+      {/* Said whether or not the form is open: what is typed stays typed when it is closed. */}
       {typed ? <small class="warn" data-testid="adjust-typed">{t('head.adjust.typed')}</small> : null}
       {error ? <p class="error" data-testid="adjust-error">{error}</p> : null}
     </div>

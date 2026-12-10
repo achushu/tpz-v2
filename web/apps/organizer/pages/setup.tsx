@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { t } from '../../../shared/i18n';
 import { useStore } from '../../../shared/store';
+import { themes } from '../../../shared/theme';
 import { Button, Confirm } from '../../../shared/ui';
 import { api, command, download, state, token } from '../org';
 
@@ -15,7 +16,6 @@ interface BackupStatus {
   last_error?: string; next_due?: string; kept: number; running: boolean;
 }
 
-const themes = ['red', 'blue', 'green', 'dark'];
 const categories = ['gender', 'age_group', 'experience'];
 
 export function SetupPage() {

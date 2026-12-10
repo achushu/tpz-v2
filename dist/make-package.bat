@@ -10,10 +10,11 @@ rem It builds the client applications first, so that the program never embeds
 rem stale ones, then runs the packager (tools/package) with -zip.
 rem
 rem The result is dist\tpz-<version>-windows-<arch> and the same name with
-rem .zip. The packager empties that folder first, so a second run with the
+rem .zip. Inside the zip everything is in one folder called tpz-v2, whatever
+rem the version. The packager empties its output folder first, so a second run with the
 rem same version replaces the first.
 rem
-rem version defaults to v2.0.1-<today>, the packager's own default (release in tools\package\main.go).
+rem version defaults to v2.0.2-<today>, the packager's own default (release in tools\package\main.go).
 setlocal EnableExtensions
 
 set "RC=1"
@@ -32,7 +33,7 @@ if errorlevel 1 (
 )
 
 set "VERSION=%~1"
-if not defined VERSION for /f %%d in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd"') do set "VERSION=v2.0.1-%%d"
+if not defined VERSION for /f %%d in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd"') do set "VERSION=v2.0.2-%%d"
 if not defined VERSION (
   echo make-package: could not work out today's date; pass the version as the first argument
   goto :done

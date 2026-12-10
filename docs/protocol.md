@@ -79,8 +79,23 @@ publish, the comparison of its own input with the published panel result (7.8). 
 sends `checklist.mark` (`element`, the index on the declared sheet, and `outcome`: `confirmed`,
 `failed` or `""` for not set) as each element is marked, and `checklist.submit` when the judge is done
 (9.2, 9.3); its inputs carry the checklist in progress as `ChecklistDrafts`, apart from the submitted
-`Checklists`. The head judge's carries
-every panel and every position's checklist in progress (11.15), the adjustment increment and whether pairing is open. The display's carries the result
+`Checklists`. Where the ruleset makes connections depend on techniques, each element of `declaration`
+that is a connection lists as `fails_with` the indexes of the techniques immediately before and after
+it in its combination: a judge who fails one of them thereby fails the connection (9.2, D3). The
+checklist in progress holds what the judge set, so the application shows such a connection as failed
+from `fails_with`; `checklist.submit` records it as failed, whatever was set on it, and the submitted
+`Checklists` carry it so. A timed-marks position's routine carries `mark_timelines` with one time line,
+the judge's own time graph (8.10): its panel, the panel's `positions`, `timed` and `stop` as the head
+judge has them, and its own `marks` alone, each with its `offset` in nanoseconds from the timer's
+start, or from the judge's own earliest mark while the routine is not timed; `deductions` is empty,
+since which deductions stand depends on the other positions' marks. The head judge's carries
+every panel and every position's checklist in progress (11.15), each timed-marks panel's time line
+with every position's marks and the deductions that stand (11.14), the adjustment increment and
+whether pairing is open; the head judge's `panel.reopen` of a timed-marks position, or of the whole
+panel, withdraws its *Done* and leaves its marks (8.8, 11.8). While the ring is about to advance by
+itself, the head judge's and the organizer's ring view also carry `advance`, `{"at": <instant>}`:
+the server-time instant at which the ring calls its next entry (5.12). It is the ring runtime's,
+not the log's, and the view is sent again when an advance is armed. The display's carries the result
 queue with each result's publish time, the last result, the standings and the organizer's mode (14.3-14.5).
 
 Revisions are per connection and per view, consecutive. A client that receives a revision other than the
@@ -147,12 +162,12 @@ affects no other connection (16.11). A connection that cannot keep up with its o
 | `POST /api/login`, `POST /api/logout` | Organizer sessions (21.4) |
 | `GET /api/time` | The server's current stamp |
 | `GET /api/ruleset/{id}/{version}` | A ruleset definition without its examples: code tables with names per language, panels, declared content, presentation (8.2, 20.5) |
-| `/`, `/join`, `/judge`, `/timekeeper` | The device application (join, judge, timekeeper by the seat held) |
+| `/`, `/join`, `/judge`, `/timekeeper` | The device application: the home page (a ring to judge at, a ring's display or the venue board, the admin panel) for a device with no seat, then judge or timekeeper by the seat held |
 | `/head` | The head judge application |
 | `/display` | The rings to choose from, each linking to its display, and the venue board |
 | `/display/{ring id}` | A ring's display |
 | `/text/{lang}.json` | The text catalog (20.5) |
-| `/organizer` | The organizer application |
+| `/admin` | The organizer application |
 
 ### Organizer endpoints
 

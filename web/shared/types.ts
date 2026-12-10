@@ -56,7 +56,11 @@ export interface RoutineInputs {
   ChecklistDrafts?: ChecklistDraft[] | null; Adjustments: Adjustment[] | null;
 }
 
-/** A timed-marks panel's marks on one time line (11.14); offsets are Go durations (nanoseconds). */
+/**
+ * A timed-marks panel's marks on one time line (11.14); offsets are Go durations (nanoseconds).
+ * A timed-marks judge is sent the line of their own position's marks alone, without the
+ * deductions (8.10).
+ */
 export interface MarkTimeline {
   panel: string; positions: number; timed: boolean; stop?: number;
   marks: { id: string; position: string; offset: number; code?: string }[] | null;
@@ -75,6 +79,11 @@ export interface ResultRecord {
 export interface Element {
   index: number; section: number; combination: number; code: string; class: string; value: string; grade?: string;
   names?: Record<string, string>; short?: Record<string, string>;
+  /**
+   * The indices of the techniques whose failure fails this element too (9.2, D3): for a connection,
+   * the techniques it joins. Where a judge has failed one of them the element is failed with it.
+   */
+  fails_with?: number[] | null;
 }
 
 export interface Hint { min: string; max: string }
@@ -110,7 +119,9 @@ export interface Order { entry: string; event: string; competitor: string; state
 export interface RingView {
   ring: Ring; cursor: Cursor; current: Routine[] | null; pair?: Pair;
   seat?: Seat; position?: string; input?: string; panel?: Panel; panels?: Panel[]; pairing?: boolean;
-  adjustment_increment?: string; last_published?: Comparison; status?: string;
+  adjustment_increment?: string; last_published?: Comparison; status?: string; theme?: string;
+  /** The ring's pending auto-advance, for the head judge: the server-time instant it is due (5.12). */
+  advance?: { at: Instant };
   seats?: ViewSeat[]; next_event?: Event; has_next: boolean; running_order?: Order[]; order_events?: { id: string; name: string }[]; time_limits?: string[];
 }
 
@@ -121,7 +132,7 @@ export interface MeView {
 /** position: a judge seat's panel position ("A1", or "standby") for the event the ring is running or starts with. */
 export interface JoinSeat { id: string; kind: string; label: string; held: boolean; position?: string }
 export interface JoinRing { id: string; name: string; seats: JoinSeat[] }
-export interface JoinInfo { competition: string; join_code_required: boolean; rings: JoinRing[] }
+export interface JoinInfo { competition: string; theme?: string; join_code_required: boolean; rings: JoinRing[] }
 
 export interface DisplayEntry { entry: string; competitor: Competitor; floor?: string; timer?: Timer | null }
 export interface DisplayDeduction { panel?: string; code?: string; value: string; reason?: string }
@@ -137,7 +148,7 @@ export interface VenueRing {
 }
 export interface VenueView { competition: string; theme?: string; rings: VenueRing[] | null; recent: DisplayResult[] | null; language?: string; result_time: number }
 export interface DisplayView {
-  competition?: string; ring: Ring; event?: Event; current: DisplayEntry[] | null; queue: DisplayResult[] | null; result_time: number;
+  competition?: string; theme?: string; ring: Ring; event?: Event; current: DisplayEntry[] | null; queue: DisplayResult[] | null; result_time: number;
   mode: string; message?: string; last_result?: DisplayResult; standings?: Standing[]; language?: string;
 }
 

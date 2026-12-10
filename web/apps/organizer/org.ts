@@ -6,6 +6,7 @@
 import { Sync } from '../../sync/sync';
 import type { Answer, Connection, NoticeItem } from '../../sync/sync';
 import { Store } from '../../shared/store';
+import { applyTheme } from '../../shared/theme';
 import type { ManageView, OpsView } from '../../shared/orgtypes';
 import type { ResultsView } from '../../shared/results';
 
@@ -46,7 +47,11 @@ export function start(user: string): Sync {
     url: wsURL, appVersion, role: 'organizer', session: token(), views: ['ops', 'manage', 'results'], storageKey,
     onView: (view, data) => {
       if (view === 'ops') state.update((s) => ({ ...s, ops: data as OpsView }));
-      else if (view === 'manage') state.update((s) => ({ ...s, manage: data as ManageView }));
+      else if (view === 'manage') {
+        const manage = data as ManageView;
+        applyTheme(manage.competition && manage.competition.theme);
+        state.update((s) => ({ ...s, manage }));
+      }
       else if (view === 'results') state.update((s) => ({ ...s, results: data as ResultsView }));
     },
     onConnection: (c) => state.update((s) => ({ ...s, connection: c })),

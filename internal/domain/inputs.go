@@ -647,7 +647,9 @@ func (c *MarkRemove) apply(tx *sql.Tx) error {
 }
 
 // MarksDone is a timed-mark position's submission (8.8, 11.2): allowed only
-// when every mark has a code, or there are none.
+// when every mark has a code, or there are none. It stands until the judge
+// changes a mark (8.3) or the head judge reopens the position (11.8), and is
+// then given again.
 type MarksDone struct {
 	Entry     string `json:"entry"`
 	Panel     string `json:"panel,omitempty"`
@@ -691,6 +693,12 @@ func (c *MarksDone) apply(tx *sql.Tx) error {
 // the head judge (11.15); nothing counts until the judge submits (9.3).
 // After submitting, marking needs a reopen (7.5), and then goes on from what
 // was submitted.
+//
+// The checklist in progress holds exactly what the judge set. The failures
+// a failed technique forces on the connections beside it (9.2, D3) are not
+// written into it, so that a judge who takes the failure back has the
+// connections as they were left; the applications show them from each
+// element's FailsWith, and ChecklistSubmit records them.
 type ChecklistMark struct {
 	Entry   string         `json:"entry"`
 	Panel   string         `json:"panel,omitempty"`
@@ -772,8 +780,10 @@ func (c *ChecklistMark) apply(tx *sql.Tx) error {
 
 // ChecklistSubmit submits a checklist as it stands (9.2, 9.3): one outcome
 // per declared element in sheet order, untouched allowed; sent without
-// outcomes it submits the position's checklist in progress. After
-// submitting, a revision needs a reopen (7.5).
+// outcomes it submits the position's checklist in progress. Where the
+// ruleset makes connections depend on techniques, a connection beside a
+// technique the judge failed is submitted as failed, whatever was set on it
+// (9.2, D3). After submitting, a revision needs a reopen (7.5).
 type ChecklistSubmit struct {
 	Entry      string           `json:"entry"`
 	Panel      string           `json:"panel,omitempty"`
@@ -819,6 +829,13 @@ func (c *ChecklistSubmit) prepare(p *prep) error {
 	if err := engine.ValidateChecklist(decl, engine.Checklist{Outcomes: c.Outcomes}); err != nil {
 		return reject(CodeInvalid, "outcomes", "%v", err)
 	}
+	// A judge who fails a technique thereby fails the connections beside it
+	// (9.2, D3), where the ruleset makes connections depend on techniques.
+	// The failures are written into the payload here, so the submitted
+	// checklist, the log and the calculation all carry them.
+	if connectionsFailWithTechniques(ic.def.Panel(c.Panel)) {
+		c.Outcomes = engine.ForceFailed(decl, c.Outcomes)
+	}
 	var prevID string
 	var reopened bool
 	err = p.tx.QueryRow("SELECT id, reopened FROM checklists WHERE entry_id=? AND panel=? AND position=? AND superseded=''", c.Entry, c.Panel, c.Position).Scan(&prevID, &reopened)
@@ -835,6 +852,10 @@ func (c *ChecklistSubmit) prepare(p *prep) error {
 	return nil
 }
 
+// apply stores the outcomes of the payload as they are. The failures a failed
+// technique forces on its connections (9.2, D3) were written into the payload
+// by prepare, so a log written before that rule replays to the checklists it
+// held then: nothing is forced on replay.
 func (c *ChecklistSubmit) apply(tx *sql.Tx) error {
 	if c.Supersedes != "" {
 		if err := exec(tx, "UPDATE checklists SET superseded=? WHERE id=?", c.ID, c.Supersedes); err != nil {
@@ -853,6 +874,24 @@ func (c *ChecklistSubmit) apply(tx *sql.Tx) error {
 		c.ID, c.Entry, c.Panel, c.Position, c.SeatID, c.JudgeName, string(outcomes))
 }
 
+// connectionsFailWithTechniques says whether, on this panel, a judge who
+// fails a technique thereby fails the connections beside it (9.2, D3). Rules
+// are data: it is so where the panel's capped-sum step makes connections
+// depend on techniques, the same parameter by which the engine voids an
+// agreed connection beside a technique the panel did not confirm.
+func connectionsFailWithTechniques(p *ruleset.Panel) bool {
+	if p == nil || p.Input != ruleset.InputChecklist {
+		return false
+	}
+	for i := range p.Aggregation {
+		a := &p.Aggregation[i]
+		if a.Kind == ruleset.AggCappedSum && a.ConnectionDependsOnTechniques != nil && *a.ConnectionDependsOnTechniques {
+			return true
+		}
+	}
+	return false
+}
+
 // ---- head judge: reopen and clear ----
 
 // headJudgeInput checks a head judge command on the current routine.
@@ -867,8 +906,13 @@ func headJudgeInput(p *prep, entryID string) (*inputContext, error) {
 	return ic, nil
 }
 
-// PanelReopen lets a seat, or a whole panel, revise submitted scores or
-// checklists (7.5, 7.6). Position "" means the whole panel.
+// PanelReopen lets a seat, or a whole panel, submit again. On a score or
+// checklist panel the submitted scores or checklists may then be revised
+// (7.5, 7.6). On a timed-marks panel it withdraws the position's Done (8.8,
+// 11.8): the seat counts as not submitted until its judge gives Done again,
+// and its marks, which stay editable without a reopen (8.3), are untouched.
+// Position "" means the whole panel. Reopening a position that has submitted
+// nothing is accepted and changes nothing.
 type PanelReopen struct {
 	Entry    string `json:"entry"`
 	Panel    string `json:"panel"`
@@ -883,25 +927,31 @@ func (c *PanelReopen) prepare(p *prep) error {
 	if err != nil {
 		return err
 	}
-	pd := ic.def.Panel(c.Panel)
-	if pd == nil {
+	if ic.def.Panel(c.Panel) == nil {
 		return reject(CodeNotFound, "panel", "no such panel")
-	}
-	if pd.Input == ruleset.InputTimedMarks {
-		return reject(CodeWrongState, "panel", "timed marks stay editable without a reopen (8.3)")
 	}
 	return nil
 }
 
+// apply works from the payload alone, which does not say what kind of input
+// the panel takes, so it does all three things: a score and a checklist are
+// marked reopened, and a Done is withdrawn (8.8, 11.8). Each touches only the
+// rows of its own kind of panel: a score or checklist panel has no rows in
+// dones, and a timed-marks panel none in scores or checklists. Replay
+// reproduces the state of a log written before Done could be withdrawn this
+// way, because a panel.reopen of a timed-marks panel was never accepted then.
 func (c *PanelReopen) apply(tx *sql.Tx) error {
-	for _, table := range []string{"scores", "checklists"} {
-		q := "UPDATE " + table + " SET reopened=1 WHERE entry_id=? AND panel=? AND superseded=''"
+	for _, stmt := range []string{
+		"UPDATE scores SET reopened=1 WHERE entry_id=? AND panel=? AND superseded=''",
+		"UPDATE checklists SET reopened=1 WHERE entry_id=? AND panel=? AND superseded=''",
+		"DELETE FROM dones WHERE entry_id=? AND panel=?",
+	} {
 		args := []any{c.Entry, c.Panel}
 		if c.Position != "" {
-			q += " AND position=?"
+			stmt += " AND position=?"
 			args = append(args, c.Position)
 		}
-		if err := exec(tx, q, args...); err != nil {
+		if err := exec(tx, stmt, args...); err != nil {
 			return err
 		}
 	}

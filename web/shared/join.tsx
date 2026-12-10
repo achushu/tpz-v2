@@ -1,16 +1,22 @@
-// The join screen (4.7): open the address, choose the ring, choose the seat
-// (each judge seat named with its panel position for the ring's event),
-// enter the join code if one is set. A seat code's URL carries ring, seat
-// and code, so a scanned device takes its seat with one tap. A backup device
-// taking a held seat confirms once here (4.9); the device may also stand by
-// for a ring (4.10).
+// The home page and the join screen (4.7, 20.12). The address opened with
+// nothing after it is the home page: the product's name, the competition's
+// name and the connection in its header, and three things to choose from — a
+// ring to judge at, a ring's display or the venue board, and the admin panel.
+// The last two are links to their own applications; the first leads on to
+// the ring's seats (each judge seat named with its panel position for the
+// ring's event) and the join code if one is set. The language is chosen with
+// the ring and the seat (20.5). A seat code's URL carries ring, seat and code,
+// so a scanned device takes its seat with one tap. A backup device taking a
+// held seat confirms once here (4.9); the device may also stand by for a ring
+// (4.10).
 import { useEffect, useState } from 'preact/hooks';
 import { t } from './i18n';
-import { Button, Confirm, LanguageSwitch } from './ui';
+import { Button, Confirm, ConnectionBadge, LanguageSwitch } from './ui';
+import type { Connection } from '../sync/sync';
 import type { JoinInfo, JoinRing, JoinSeat } from './types';
-import { sync } from './device';
+import { connectionInfo, sync } from './device';
 
-export function Join(props: { info: JoinInfo | null; standby?: string | null; onStandby?: () => void; ring?: string | null }) {
+export function Join(props: { info: JoinInfo | null; connection: Connection; unsent: number; standby?: string | null; onStandby?: (ring: string) => void; ring?: string | null }) {
   const params = new URLSearchParams(location.search);
   // The ring in the address, or the one of the seat this device just left.
   const [ringID, setRing] = useState<string>(params.get('ring') || props.ring || '');
@@ -41,52 +47,84 @@ export function Join(props: { info: JoinInfo | null; standby?: string | null; on
     if (seat && !busy && !pending && !error) void claim(seat, false);
   }, [info ? 1 : 0, ringID]);
 
-  if (!info) return <main class="centered join" data-testid="join"><p>{t('join.opening')}</p></main>;
-  if (!info.rings.length) return <main class="centered join" data-testid="join"><p>{t('join.nothing')}</p></main>;
+  const rings = info ? info.rings : [];
   return (
-    <main class="join" data-testid="join">
-      <header class="join-head">
-        <h1>{t('join.title')}</h1>
-        <span class="muted">{t('join.competition')}: {info.competition}</span>
-        <LanguageSwitch />
+    <>
+      <header class="home-head" data-testid="home-head">
+        <span class="brand" data-testid="home-brand">{t('app.title')}</span>
+        <span class="competition" data-testid="home-competition">{info ? info.competition : ''}</span>
+        <ConnectionBadge connection={props.connection} unsent={props.unsent} info={connectionInfo} />
       </header>
-      {props.standby ? <p class="standby-note" data-testid="standby-note">{t('join.standby.now', { ring: ringName(info, props.standby) })}</p> : null}
-      {!ring ? (
-        <section>
-          <h2>{t('join.ring')}</h2>
-          <div class="choices">
-            {info.rings.map((r) => <Button key={r.id} kind="big" onClick={() => setRing(r.id)} testid={'ring-' + r.id}>{r.name}</Button>)}
-          </div>
-        </section>
-      ) : (
-        <section>
-          <h2>{ring.name} — {t('join.seat')}</h2>
-          {info.join_code_required ? (
-            <label class="field">
-              <span>{t('join.code')}</span>
-              <input type="text" value={code} onInput={(e) => setCode((e.target as HTMLInputElement).value)} inputMode="numeric" data-testid="join-code" />
-              <small>{t('join.code.required')}</small>
-            </label>
-          ) : null}
-          <div class="choices seats">
-            {ring.seats.map((s) => (
-              <Button key={s.id} kind="big" disabled={busy} onClick={() => void claim(s, false)} testid={'seat-' + s.id} class={s.held ? 'held' : 'free'}>
-                <span class="seat-label">{s.label}</span>
-                {s.position ? <span class="seat-position" data-testid={'seat-position-' + s.id}>{s.position === 'standby' ? t('shell.standby') : s.position}</span> : null}
-                <small>{s.held ? t('join.held') : t('join.free')}</small>
-              </Button>
-            ))}
-          </div>
-          {props.onStandby && !props.standby ? <Button onClick={props.onStandby} testid="standby">{t('join.standby')}</Button> : null}
-          {error ? <p class="error" data-testid="join-error">{t('join.rejected', { reason: error })}</p> : null}
-          {info.rings.length > 1 ? <Button onClick={() => setRing('')}>{t('join.back')}</Button> : null}
-        </section>
-      )}
-      {pending ? (
-        <Confirm text={t('join.confirm.takeover', { seat: pending.label })} yes={t('join.confirm.yes')} no={t('join.confirm.no')} danger
-          onYes={() => { const s = pending; setPending(null); void claim(s, true); }} onNo={() => setPending(null)} testid="takeover" />
-      ) : null}
-    </main>
+      <main class="join" data-testid="join" data-stage={ring ? 'seats' : 'home'}>
+        {info && props.standby ? <p class="standby-note" data-testid="standby-note">{t('join.standby.now', { ring: ringName(info, props.standby) })}</p> : null}
+        {!ring ? (
+          <>
+            <section class="home-section" data-testid="home-judging">
+              <div class="home-section-head">
+                <h2>{t('home.judging')}</h2>
+                <LanguageSwitch />
+              </div>
+              <p class="muted">{t('home.judging.text')}</p>
+              {rings.length ? (
+                <div class="choices">
+                  {rings.map((r) => <Button key={r.id} kind="big" onClick={() => setRing(r.id)} testid={'ring-' + r.id}>{r.name}</Button>)}
+                </div>
+              ) : <p data-testid="home-no-rings">{t(info ? 'join.nothing' : 'join.opening')}</p>}
+            </section>
+            <section class="home-section" data-testid="home-display">
+              <div class="home-section-head"><h2>{t('home.display')}</h2></div>
+              <p class="muted">{t('home.display.text')}</p>
+              {rings.length ? (
+                <div class="choices">
+                  {rings.map((r) => <a key={r.id} class="btn big" href={'/display/' + encodeURIComponent(r.id)} data-testid={'home-display-' + r.id}>{r.name}</a>)}
+                  <a class="btn big venue-link" href="/display/venue" data-testid="home-display-venue">{t('display.venue.board')}</a>
+                </div>
+              ) : <p>{t(info ? 'display.no-rings' : 'join.opening')}</p>}
+            </section>
+            <section class="home-section" data-testid="home-admin">
+              <div class="home-section-head"><h2>{t('home.admin')}</h2></div>
+              <p class="muted">{t('home.admin.text')}</p>
+              <div class="choices">
+                <a class="btn big" href="/admin" data-testid="home-admin-open">{t('home.admin.open')}</a>
+              </div>
+            </section>
+          </>
+        ) : (
+          <section class="home-section" data-testid="join-seats">
+            <div class="home-section-head">
+              <h2>{ring.name} — {t('join.seat')}</h2>
+              <LanguageSwitch />
+            </div>
+            {info!.join_code_required ? (
+              <label class="field">
+                <span>{t('join.code')}</span>
+                <input type="text" value={code} onInput={(e) => setCode((e.target as HTMLInputElement).value)} inputMode="numeric" data-testid="join-code" />
+                <small>{t('join.code.required')}</small>
+              </label>
+            ) : null}
+            <div class="choices seats">
+              {ring.seats.map((s) => (
+                <Button key={s.id} kind="big" disabled={busy} onClick={() => void claim(s, false)} testid={'seat-' + s.id} class={s.held ? 'held' : 'free'}>
+                  <span class="seat-label">{s.label}</span>
+                  {s.position ? <span class="seat-position" data-testid={'seat-position-' + s.id}>{s.position === 'standby' ? t('shell.standby') : s.position}</span> : null}
+                  <small>{s.held ? t('join.held') : t('join.free')}</small>
+                </Button>
+              ))}
+            </div>
+            {error ? <p class="error" data-testid="join-error">{t('join.rejected', { reason: error })}</p> : null}
+            <div class="join-actions">
+              {/* Back is the home page: the other rings, the displays and the admin panel. */}
+              <Button onClick={() => { setRing(''); setError(''); }} testid="join-back">{t('join.back')}</Button>
+              {props.onStandby && !props.standby ? <Button onClick={() => props.onStandby!(ring.id)} testid="standby">{t('join.standby')}</Button> : null}
+            </div>
+          </section>
+        )}
+        {pending ? (
+          <Confirm text={t('join.confirm.takeover', { seat: pending.label })} yes={t('join.confirm.yes')} no={t('join.confirm.no')} danger
+            onYes={() => { const s = pending; setPending(null); void claim(s, true); }} onNo={() => setPending(null)} testid="takeover" />
+        ) : null}
+      </main>
+    </>
   );
 }
 

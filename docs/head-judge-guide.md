@@ -18,7 +18,18 @@ reads `--`, and a panel without one reads 0 among the components (`A: 5 B: 0 C: 
 a score panel's heading showing the spread between its highest and lowest score, and the publish
 control again; either **Publish** opens the same confirmation, and once the routine is published
 **Reopen** stands in its place. The running order is at the side under **Event order**, numbered down the list, with each routine's state;
-it follows the current competitor when the ring moves on.
+it follows the current competitor when the ring moves on. When a routine is published and the ring is about to move on by itself, the line under **Previous** and **Next**
+counts down: *Next competitor in 8 seconds.*, or *Next event in 8 seconds.*
+after the last routine of an event (5.12);
+press **Next**, **Previous** or a row first and the move is yours. Tick **Hide completed events**, under **Previous** and **Next**, to leave out the events whose every routine is published, with their competitors (5.11); the
+list says how many it leaves out, the rows that stay keep their numbers, and the choice is kept on
+this device. When the competitor on the floor changes the page returns to its top (20.11).
+
+Every dialog — a confirmation, the explanation, a score entered on a position's behalf, the publish
+confirmation — closes without doing anything at a click outside it or Esc (20.4). A notice that only
+tells of a change, such as the judges whose panel positions changed at an event boundary, goes by
+itself after ten seconds; a message from the organizer, a warning and an error stay until dismissed
+(20.8).
 
 ## A routine (5, 6, 11)
 
@@ -35,32 +46,49 @@ it follows the current competitor when the ring moves on.
    counts as confirmed (9.3) and shows ✓. You see each ✓ and ✗ as the judge marks it (9.2): until
    the judge presses **Submit** the marks are faint, the row still reads *Waiting*, the elements
    not marked yet are empty and nothing counts toward the result. Each
-   row ends with that position's **Reopen**. Above the matrix the declared difficulty reads as it
+   row has that position's **Reopen** at the right of the judge's name, as on the time graph. Above the matrix the declared difficulty reads as it
    was declared, sections separated by a bar: `Nandu: 312A+324B 323B+1 | 323A+3 | 143B`. A marks panel is a **time graph** (11.14)
    with one line for each judge, headed by the position, its seat, whether its device is connected
    and *Done* when the judge has finished (8.8). On the line an empty
    circle is a mark without a code yet and a filled circle carries its code above it, stepped upwards
-   where marks crowd together; a pair of vertical bars stands at the first and last matched marks of
+   where marks crowd together; a pair of thin, faint vertical bars stands at the first and last matched marks of
    each deduction the panel agreed on. Time runs from the timer's start, or from the first mark when
    the routine is not being timed. Above the graph, under the panel's title, the codes of the matched deductions are listed in order.
+   A judge who has given *Done* has **Reopen** on the line, and **Reopen panel A** beside the title
+   does the same for every judge of the panel: *Done* is withdrawn, the marks and codes stay, and the
+   judge is told to check them and submit again (8.8).
 4. **Your own score** is optional and counts on the ruleset's head judge panel (11.11).
 5. **Entering a score on a position's behalf** (11.9): for a score position whose device has failed,
    **Enter on behalf** takes the number the judge shows you on paper. It is marked as entered on behalf,
-   everywhere, with your seat and the position; on your screen it reads *From head judge*. Once
+   everywhere, with your seat and the position; on your screen it reads *From head judge*. The
+   digits are all you type — the decimal point is placed for you (7.9) — and the **×** at the top
+   right of the dialog, a click outside it or Esc closes it without entering anything. Once
    the position has a score its button is **Reopen**: reopen it, and **Enter on behalf** is back for
    the corrected number.
-6. **Adjustments** (11.3, 11.4): by an amount and a reason, in the ruleset's increment. A time
-   deduction is added this way too: the application shows the duration against the limits and does
-   not offer or apply the deduction (6.7). Typing a deduction code as the reason (`70A` or `70a`: codes
-   are taken in either case) fills in the code's value and records the adjustment under that code;
-   change the amount and it is added as typed instead. In IWUF events a deduction added by its code —
-   an A-panel code or a choreography code (80 to 86) — counts as a deduction of the **A score**, as
-   if the panel had agreed on it: the A component drops, the explanation lists it under A as the
-   head judge's, and the A panel's graph names it under *Head judge's deductions*. The time
-   deduction and anything added as an amount and a reason are taken off the result instead. The
-   result is the same either way.
+6. **Deductions and adjustments** (11.3, 11.4, 6.7). There are three inputs; whatever is added is
+   listed under **Adjustments**, where **Remove** takes it off again before publishing.
+   - **Add deduction**, under the A panel's title and above its list of matched deductions: type a deduction code (`70A` or `70a`: codes
+     are taken in either case), read its value and name beside the box, and press **Add** or Enter.
+     In IWUF events a deduction added by its code — an A-panel code or a choreography code (80 to
+     86) — counts as a deduction of the **A score**, as if the panel had agreed on it: the A
+     component drops, the explanation lists it under A as the head judge's, and the A panel's graph
+     names it under *Head judge's deductions*.
+   - **Time deduction**, under the timer: enter the amount, choose **Over** or **Under**, and give
+     the seconds. Over or under and the seconds are filled in from the timer when it shows the
+     routine outside the limits, and you can change them; the amount is always yours to enter, and
+     nothing is deducted until you press **Add**. It is taken off the result, with a reason such
+     as *Time: over by 3.2 s*.
+   - **Add adjustment**, under **Adjustments**, opens the form for anything else: an amount, in the
+     ruleset's increment, and a reason. Typing a deduction code as the reason fills in the code's
+     value and records the adjustment under that code, as **Add deduction** does; change the amount
+     and it is added as typed instead. An amount and a reason are taken off the result.
+
+   The result is the same whether a deduction counts on the A score or on the result. Something
+   typed into any of the three and not added is pointed out beside it.
 7. **Publish** (11.5, 11.6). The confirmation shows the result and the components, and names every
-   problem: a position without input, a judge not *Done*, a declaration issue. Read it; it is the one
+   problem: a position without input, a judge not *Done*, a declaration issue. The list keeps up
+   while the confirmation is open, so a judge who finishes coding or gives *Done* leaves it as you
+   watch; if a judge is still coding, wait for them to leave it. Read it; it is the one
    confirmation in the system built to be re-read rather than tapped through (20.8). Confirming
    publishes: the display shows the result for the configured time (14.3), the result goes into the
    standings, and the ring moves to the next entry by itself after the auto-advance delay — 8 seconds
@@ -76,7 +104,9 @@ show, to the same rounding (D8).
 A judge cannot change a submitted score. If a judge needs to: **Reopen** on the position's row (or
 reopen the whole panel) and the judge enters it again — or you do, on the position's behalf; the
 earlier value is kept in the trail as superseded. Your own score is changed the same way. A panel is
-re-judged the same way, by reopening it.
+re-judged the same way, by reopening it. A deduction judge can change marks and codes at any time
+before the routine is published; reopening that judge withdraws *Done* and asks for the codes to be
+checked and submitted again (8.8).
 
 ## Pairs (23)
 
@@ -103,7 +133,10 @@ result is marked *under review* in between, and both versions stay in the trail 
 
 A checklist judge sees the declared content as the ruleset lays it out and confirms each element;
 each one shows in your matrix as it is marked, and the judge still presses **Submit** when done
-(9.2); an element the judge never touched counts as confirmed and is shown so (9.3, D6). An invalid
+(9.2); an element the judge never touched counts as confirmed and is shown so (9.3, D6). When a
+judge fails a technique, the connections directly before and after it are failed with it, on the
+judge's screen and in your matrix, as the rules have it (9.2, D3); a failed connection fails nothing
+else. An invalid
 declaration is reported to you and the judge at once; proceed with a difficulty of zero (9.4). The
 declared difficulty is shown above the difficulty panel's matrix, after *Nandu:*, but is not changed
 from this application: ask the

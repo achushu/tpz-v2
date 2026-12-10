@@ -271,6 +271,191 @@ func TestRunningOrderFollowsTheFile(t *testing.T) {
 	}
 }
 
+// eventsFile is a competition file of two rings and the given events, each
+// written "<ring key>/<event key>", in that order, with one entry per event
+// named after "+".
+func eventsFile(events ...string) string {
+	var b strings.Builder
+	b.WriteString("format: tpz-competition\nversion: 1\ncompetition: { name: \"Event order\" }\n")
+	b.WriteString("rings:\n  - { key: ring-1, name: \"Ring 1\" }\n  - { key: ring-2, name: \"Ring 2\" }\n")
+	b.WriteString("competitors:\n  - { key: c1, name: \"Kim Lee\" }\n")
+	var entries []string
+	b.WriteString("events:\n")
+	for _, e := range events {
+		ring, key, _ := strings.Cut(e, "/")
+		if k, entered := strings.CutSuffix(key, "+"); entered {
+			key = k
+			entries = append(entries, key)
+		}
+		fmt.Fprintf(&b, "  - { key: %s, name: \"Event %s\", ring: %s, ruleset: { id: uswu-ten-point, version: 1 } }\n", key, key, ring)
+	}
+	if len(entries) > 0 {
+		b.WriteString("entries:\n")
+		for _, key := range entries {
+			fmt.Fprintf(&b, "  - { key: \"%s/c1\", event: %s, competitor: c1 }\n", key, key)
+		}
+	}
+	return b.String()
+}
+
+// seat gives a ring its seats, five judges, and returns the ring's server
+// identifier and its head judge's seat.
+func (f *fixture) seat(ringKey string) (ring, head string) {
+	f.t.Helper()
+	f.read(func(tx *sql.Tx) error {
+		var err error
+		ring, err = domain.IDByKey(tx, "rings", ringKey)
+		return err
+	})
+	if _, err := f.m.Do(ctx, f.s, f.req(), &domain.RingSeats{Ring: ring, Judges: 5}); err != nil {
+		f.t.Fatal(err)
+	}
+	f.read(func(tx *sql.Tx) error {
+		seats, err := domain.ListSeats(tx, ring)
+		for _, s := range seats {
+			if s.Kind == domain.SeatHead {
+				head = s.ID
+			}
+		}
+		return err
+	})
+	return ring, head
+}
+
+// ringEvents is a ring's events in order, by record key.
+func (f *fixture) ringEvents(ringKey string) string {
+	f.t.Helper()
+	var out []string
+	f.read(func(tx *sql.Tx) error {
+		ring, _ := domain.IDByKey(tx, "rings", ringKey)
+		events, err := domain.ListEvents(tx, ring)
+		for _, e := range events {
+			out = append(out, e.Key)
+		}
+		return err
+	})
+	return strings.Join(out, " ")
+}
+
+func TestEventOrderFollowsTheFile(t *testing.T) {
+	f := newFixture(t)
+	f.apply(eventsFile("ring-1/a", "ring-1/b", "ring-1/c", "ring-1/d", "ring-1/e", "ring-1/f", "ring-2/x", "ring-2/y"), Options{})
+	if got := f.ringEvents("ring-1"); got != "a b c d e f" {
+		t.Fatalf("ring 1 after the first import: %q", got)
+	}
+
+	// The host sends the schedule again with ring 1 in another order. An
+	// event is moved only when it is out of order relative to the file's.
+	reordered := eventsFile("ring-1/a", "ring-1/e", "ring-1/f", "ring-1/d", "ring-1/b", "ring-1/c", "ring-2/x", "ring-2/y")
+	p, entries := f.apply(reordered, Options{})
+	want := `skip competition/competition
+skip ring/ring-1
+skip ring/ring-2
+skip competitor/c1
+skip event/a
+skip event/e
+skip event/f
+change event/d [order]
+change event/b [order]
+change event/c [order]
+skip event/x
+skip event/y`
+	if got := summary(p); got != want {
+		t.Errorf("preview:\n%s\nwant:\n%s", got, want)
+	}
+	if len(entries) != 3 {
+		t.Errorf("%d log entries for 3 moves", len(entries))
+	}
+	for _, it := range p.Items {
+		if it.Key == "d" && fmt.Sprint(it.Changes) != "[{order  after f}]" {
+			t.Errorf("field changes %v", it.Changes)
+		}
+	}
+	if got := f.ringEvents("ring-1"); got != "a e f d b c" {
+		t.Errorf("ring 1 follows the file: %q", got)
+	}
+	if got := f.ringEvents("ring-2"); got != "x y" {
+		t.Errorf("ring 2 was in order: %q", got)
+	}
+	// And again: nothing to do.
+	p2, entries := f.apply(reordered, Options{})
+	if len(entries) != 0 {
+		t.Errorf("second import changed %d things:\n%s", len(entries), summary(p2))
+	}
+}
+
+func TestEventOrderLeavesEventsNotInTheFile(t *testing.T) {
+	f := newFixture(t)
+	f.apply(eventsFile("ring-1/a", "ring-1/b", "ring-1/c", "ring-1/d"), Options{})
+	// A file of part of the ring: a new event first, then two existing ones
+	// the other way round. The new one goes before the first of the file's
+	// events that is there; a and d are not in the file and keep their places.
+	part := eventsFile("ring-1/n", "ring-1/c", "ring-1/b")
+	p, _ := f.apply(part, Options{})
+	if got := summary(p); !strings.Contains(got, "create event/n") || !strings.Contains(got, "skip event/c") || !strings.Contains(got, "change event/b [order]") {
+		t.Errorf("preview:\n%s", got)
+	}
+	if got := f.ringEvents("ring-1"); got != "a n c b d" {
+		t.Errorf("ring 1: %q", got)
+	}
+	if p2, entries := f.apply(part, Options{}); len(entries) != 0 {
+		t.Errorf("second import changed %d things:\n%s", len(entries), summary(p2))
+	}
+}
+
+func TestEventMovedToAnotherRingTakesItsPlaceInTheFile(t *testing.T) {
+	f := newFixture(t)
+	f.apply(eventsFile("ring-1/a", "ring-1/b", "ring-1/c", "ring-1/d", "ring-2/x", "ring-2/y"), Options{})
+	f.seat("ring-2") // a ring takes an event only when its seats can run it
+	// b and d go to ring 2: b first there, d between x and y.
+	moved := eventsFile("ring-1/a", "ring-2/b", "ring-1/c", "ring-2/x", "ring-2/d", "ring-2/y")
+	p, entries := f.apply(moved, Options{})
+	if got := summary(p); !strings.Contains(got, "change event/b [ring,order]") || !strings.Contains(got, "change event/d [ring,order]") || len(entries) != 2 {
+		t.Errorf("%d log entries; preview:\n%s", len(entries), got)
+	}
+	if r1, r2 := f.ringEvents("ring-1"), f.ringEvents("ring-2"); r1 != "a c" || r2 != "b x d y" {
+		t.Errorf("ring 1 %q, ring 2 %q", r1, r2)
+	}
+	if p2, entries := f.apply(moved, Options{}); len(entries) != 0 {
+		t.Errorf("second import changed %d things:\n%s", len(entries), summary(p2))
+	}
+}
+
+func TestEventOnTheFloorIsNotMoved(t *testing.T) {
+	f := newFixture(t)
+	f.apply(eventsFile("ring-1/a+", "ring-1/b+", "ring-1/c+", "ring-1/d+"), Options{})
+	// Ring 1 is on event b.
+	ring, head := f.seat("ring-1")
+	var entry string
+	f.read(func(tx *sql.Tx) error {
+		var err error
+		entry, err = domain.IDByKey(tx, "entries", "b/c1")
+		return err
+	})
+	to := &domain.RingGoto{Entry: entry}
+	to.Ring = ring
+	if _, err := f.m.Do(ctx, f.s, domain.Request{ID: "goto", Actor: store.Actor{Kind: store.ActorSeat, ID: head}}, to); err != nil {
+		t.Fatal(err)
+	}
+
+	// The file has b last. Moving the event a ring is on needs the
+	// organizer's confirmation and tells its head judge (13.4), so the import
+	// leaves it and says so; the events after it are placed as if the file
+	// did not have it.
+	p, entries := f.apply(eventsFile("ring-1/c+", "ring-1/a+", "ring-1/d+", "ring-1/b+"), Options{})
+	if p.Counts[Conflict] != 1 || len(entries) != 1 {
+		t.Errorf("%d log entries; preview:\n%s", len(entries), summary(p))
+	}
+	for _, it := range p.Items {
+		if it.Action == Conflict && (it.Key != "b" || !strings.Contains(it.Reason, "on the floor in Ring 1")) {
+			t.Errorf("conflict %s: %q", it.Key, it.Reason)
+		}
+	}
+	if got := f.ringEvents("ring-1"); got != "b c a d" {
+		t.Errorf("ring 1: %q", got)
+	}
+}
+
 func TestResemblanceIsAConflictNeverAMerge(t *testing.T) {
 	f := newFixture(t)
 	f.apply(readTestdata(t), Options{})

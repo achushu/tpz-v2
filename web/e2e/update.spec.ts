@@ -117,7 +117,7 @@ test('organizer: update the program from the Setup page', async ({ browser }) =>
     }
     const page = await context.newPage();
     page.on('pageerror', (e) => console.log(`page error: ${e.message}`));
-    await page.goto(url + '/organizer');
+    await page.goto(url + '/admin');
     await expect(page.getByTestId('first-start')).toBeVisible();
     await page.getByTestId('signin-name').fill('organizer');
     await page.getByTestId('signin-password').fill('correct horse battery');

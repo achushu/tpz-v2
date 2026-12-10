@@ -12,6 +12,7 @@ import type { Connection } from '../../sync/sync';
 import { language, loadLanguage, t } from '../../shared/i18n';
 import { pageVersion } from '../../shared/device';
 import { Store, useStore } from '../../shared/store';
+import { applyTheme } from '../../shared/theme';
 import { LanguageSwitch } from '../../shared/ui';
 import { ExportBar, ResultsBody } from '../../shared/results';
 import type { EventStandings, ResultsView, RoutineDetail } from '../../shared/results';
@@ -22,6 +23,8 @@ const relayMode = !!meta && meta.getAttribute('content') === 'relay';
 let token = (() => { try { return localStorage.getItem('tpz-session') || ''; } catch { return ''; } })();
 
 const data = new Store<ResultsView | null>(null);
+// The results keep to the competition's theme (20.6), the relay's copy included (25.2).
+data.subscribe((v) => applyTheme(v && v.competition ? v.competition.theme : null));
 const connection = new Store<Connection>('connecting');
 interface RelayState { revision: number; fetched?: string; contact?: string; stale: boolean; stale_after_s: number; last_error?: string }
 const relayState = new Store<RelayState | null>(null);
@@ -41,7 +44,7 @@ function Results() {
   useEffect(() => { const id = window.setInterval(() => tick((n) => n + 1), 10000); return () => window.clearInterval(id); }, []);
   const events = ((d && d.events) || []).filter((e): e is EventStandings => !!e);
   return (
-    <div class={`results-app ${d && d.competition ? 'theme-' + d.competition.theme : ''}`} data-testid="results" data-available={d ? String(d.available) : ''} data-mode={relayMode ? 'relay' : 'server'}>
+    <div class="results-app" data-testid="results" data-available={d ? String(d.available) : ''} data-mode={relayMode ? 'relay' : 'server'}>
       <header class="results-head">
         <h1 data-testid="results-title">{d && d.competition ? d.competition.name : t('app.title')}</h1>
         <span class="muted">{t('results.title')}</span>

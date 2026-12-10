@@ -2,11 +2,13 @@ package domain
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
 
 	"tpz/internal/engine"
+	"tpz/internal/ruleset"
 	"tpz/internal/store"
 )
 
@@ -301,8 +303,11 @@ func TestIWUFMarksChecklistsAndPublish(t *testing.T) {
 	// Reopen the whole C panel: judge 9 revises; the clear confirmation names what goes.
 	r.must(r.as(r.head, "", &PanelReopen{Entry: a, Panel: "C"}))
 	r.must(r.as(r.judge(9), "", &ChecklistSubmit{Entry: a, Outcomes: []engine.Outcome{engine.Confirmed, engine.Confirmed, engine.Confirmed}}))
-	err = r.as(r.head, "", &PanelReopen{Entry: a, Panel: "A"})
-	rejectedWith(t, err, CodeWrongState, "stay editable")
+	// Reopening the A panel withdraws its judges' Done and leaves their marks (8.8, 11.8).
+	r.must(r.as(r.head, "", &PanelReopen{Entry: a, Panel: "A"}))
+	if c := r.calc(a); len(c.Inputs.Dones) != 0 || len(c.Inputs.Marks) != 3 || c.Result.Components["A"].Value.String() != "4.7" {
+		t.Errorf("after reopening A: %d dones %d marks A=%s", len(c.Inputs.Dones), len(c.Inputs.Marks), c.Result.Components["A"].Value)
+	}
 	err = r.as(r.head, "", &PanelClear{Entry: a, Panel: "A"})
 	rejectedWith(t, err, CodeConfirmation, "3 mark(s)")
 	r.must(r.as(r.head, "", &PanelClear{Entry: a, Panel: "A", Confirm: Confirmed}))
@@ -419,10 +424,11 @@ func TestChecklistMarkedLive(t *testing.T) {
 	r.must(r.as(r.judge(9), "", &ChecklistMark{Entry: a, Element: 2, Outcome: engine.Confirmed}))
 	draft("C1[failed  ]C2[  confirmed]")
 	// Submit without outcomes takes the checklist as marked; the marks are then the submission.
+	// The connection out of the failed 312A is submitted as failed with it (9.2, D3).
 	r.must(r.as(r.judge(8), "", &ChecklistSubmit{Entry: a}))
 	draft("C2[  confirmed]")
 	c := r.calc(a)
-	if len(c.Inputs.Checklists) != 1 || fmt.Sprint(c.Inputs.Checklists[0].Outcomes) != "[failed  ]" {
+	if len(c.Inputs.Checklists) != 1 || fmt.Sprint(c.Inputs.Checklists[0].Outcomes) != "[failed failed ]" {
 		t.Errorf("submitted %+v", c.Inputs.Checklists)
 	}
 	err = r.as(r.judge(8), "", &ChecklistMark{Entry: a, Element: 0, Outcome: engine.Confirmed})
@@ -430,8 +436,8 @@ func TestChecklistMarkedLive(t *testing.T) {
 	// After a reopen marking goes on from what was submitted, which stands until the next Submit.
 	r.must(r.as(r.head, "", &PanelReopen{Entry: a, Panel: "C", Position: "1"}))
 	r.must(r.as(r.judge(8), "", &ChecklistMark{Entry: a, Element: 2, Outcome: engine.Failed}))
-	draft("C1[failed  failed]C2[  confirmed]")
-	if c := r.calc(a); fmt.Sprint(c.Inputs.Checklists[0].Outcomes) != "[failed  ]" {
+	draft("C1[failed failed failed]C2[  confirmed]")
+	if c := r.calc(a); fmt.Sprint(c.Inputs.Checklists[0].Outcomes) != "[failed failed ]" {
 		t.Errorf("the submitted checklist changed before Submit: %+v", c.Inputs.Checklists)
 	}
 	// A declaration correction warns of and discards marks as it does submissions (9.5).
@@ -444,6 +450,302 @@ func TestChecklistMarkedLive(t *testing.T) {
 	r.do(&EntryUpdate{ID: a, Declared: &[]string{"323B+1", "", "", ""}, Confirm: Confirmed})
 	draft("")
 	r.verify()
+}
+
+// The head judge reopens a timed-marks position, or the whole panel, for
+// resubmission (8.8, 11.8): the position's Done is withdrawn, so that the
+// seat counts as not submitted until its judge gives Done again; its marks
+// and their codes stay, editable as they always were (8.3).
+func TestReopenTimedMarksWithdrawsDone(t *testing.T) {
+	r := newRing(t)
+	a := r.entries["a"]
+	r.goTo(a)
+	// Layout: judges 1-3 are A1-A3, 4-7 B1-B4, 8-10 C1-C3. Each A judge marks
+	// and gives Done; a B judge scores and a C judge submits a checklist.
+	for n := 1; n <= 3; n++ {
+		r.must(r.as(r.judge(n), "", &MarkAdd{Entry: a, Mark: "m1", At: at(float64(10 + n)), Code: "10"}))
+		r.must(r.as(r.judge(n), "", &MarksDone{Entry: a}))
+	}
+	r.must(r.as(r.judge(4), "", &ScoreSubmit{Entry: a, Value: "2.5"}))
+	r.must(r.as(r.judge(8), "", &ChecklistSubmit{Entry: a}))
+
+	head := r.seats["Head judge"]
+	// check compares the positions that gave Done with what every reader of
+	// them says: the routine's inputs, the head judge's seats (11.2), the
+	// publish confirmation's problems (11.5) and each A judge's own view. The
+	// marks are there throughout.
+	check := func(step, want string) {
+		t.Helper()
+		r.read(func(tx *sql.Tx) error {
+			dones, err := CurrentDones(tx, a)
+			if err != nil {
+				return err
+			}
+			got := ""
+			for _, d := range dones {
+				got += d.Panel + d.Position + " "
+			}
+			if got != want {
+				t.Errorf("%s: Done given by %q, want %q", step, got, want)
+			}
+			view, err := r.m.BuildRingView(tx, r.ring, Viewer{Seat: &head})
+			if err != nil {
+				return err
+			}
+			submitted, problems := "", ""
+			for _, s := range view.Seats {
+				if s.Submitted && strings.HasPrefix(s.Position, "A") {
+					submitted += s.Position + " "
+				}
+			}
+			for _, p := range view.Current[0].Problems {
+				if strings.Contains(p.Message, "has not given Done") {
+					if !strings.Contains(p.Message, "every mark has a code") {
+						t.Errorf("%s: problem %q", step, p.Message)
+					}
+					problems += p.Position + " "
+				}
+			}
+			if submitted != want {
+				t.Errorf("%s: seats submitted %q, want %q", step, submitted, want)
+			}
+			for _, pos := range []string{"A1", "A2", "A3"} {
+				if strings.Contains(want, pos) == strings.Contains(problems, pos) {
+					t.Errorf("%s: problems name %q, with Done given by %q", step, problems, want)
+				}
+			}
+			for n := 1; n <= 3; n++ {
+				seat := r.seats[fmt.Sprintf("Judge %d", n)]
+				own, err := r.m.BuildRingView(tx, r.ring, Viewer{Seat: &seat})
+				if err != nil {
+					return err
+				}
+				in := own.Current[0].Inputs
+				if done := len(in.Dones) == 1; done != strings.Contains(want, own.Position) {
+					t.Errorf("%s: %s sees its Done as %v", step, own.Position, done)
+				}
+				if len(in.Marks) != 1 || in.Marks[0].Code != "10" || in.Marks[0].At != at(float64(10+n)) {
+					t.Errorf("%s: %s's marks %+v", step, own.Position, in.Marks)
+				}
+			}
+			return nil
+		})
+		// The marks count toward the result whether or not Done stands (8.5).
+		if c := r.calc(a); len(c.Inputs.Marks) != 3 || c.Result.Components["A"].Value.String() != "4.9" {
+			t.Errorf("%s: %d marks, A = %s", step, len(c.Inputs.Marks), c.Result.Components["A"].Value)
+		}
+	}
+	check("all Done", "A1 A2 A3 ")
+
+	// Only the head judge reopens.
+	err := r.as(r.judge(2), "", &PanelReopen{Entry: a, Panel: "A", Position: "2"})
+	rejectedWith(t, err, "not-entitled", "may not reopen a panel")
+	err = r.as(r.judge(4), "", &PanelReopen{Entry: a, Panel: "A"})
+	rejectedWith(t, err, "not-entitled", "may not reopen a panel")
+	err = r.as(r.tk, "", &PanelReopen{Entry: a, Panel: "A", Position: "2"})
+	rejectedWith(t, err, "not-entitled", "may not reopen a panel")
+	err = r.as(r.head, "", &PanelReopen{Entry: a, Panel: "Z", Position: "2"})
+	rejectedWith(t, err, CodeNotFound, "no such panel")
+	check("after the refusals", "A1 A2 A3 ")
+
+	// One position: A2's Done goes, the others' stand.
+	r.must(r.as(r.head, "", &PanelReopen{Entry: a, Panel: "A", Position: "2"}))
+	check("A2 reopened", "A1 A3 ")
+	// A position that has not given Done: accepted, and nothing changes.
+	r.must(r.as(r.head, "", &PanelReopen{Entry: a, Panel: "A", Position: "2"}))
+	check("A2 reopened twice", "A1 A3 ")
+	// The marks are the judge's to change as before (8.3), and Done is given again.
+	r.must(r.as(r.judge(2), "", &MarkCode{Entry: a, Mark: "m1", Code: "20"}))
+	r.must(r.as(r.judge(2), "", &MarkCode{Entry: a, Mark: "m1", Code: "10"}))
+	r.must(r.as(r.judge(2), "", &MarksDone{Entry: a}))
+	check("A2 Done again", "A1 A2 A3 ")
+
+	// The whole panel: every position's Done goes, and no other panel is touched.
+	r.must(r.as(r.head, "", &PanelReopen{Entry: a, Panel: "A"}))
+	check("A reopened", "")
+	c := r.calc(a)
+	if len(c.Inputs.Scores) != 1 || c.Inputs.Scores[0].Reopened || len(c.Inputs.Checklists) != 1 || c.Inputs.Checklists[0].Reopened {
+		t.Errorf("reopening A touched another panel: %+v %+v", c.Inputs.Scores, c.Inputs.Checklists)
+	}
+	err = r.as(r.judge(4), "", &ScoreSubmit{Entry: a, Value: "2.6"})
+	rejectedWith(t, err, CodeWrongState, "already submitted")
+	for n := 1; n <= 3; n++ {
+		r.must(r.as(r.judge(n), "", &MarksDone{Entry: a}))
+	}
+	check("all Done again", "A1 A2 A3 ")
+
+	// A published routine takes no reopen of a panel, as it takes no input (5.2).
+	r.publish(a)
+	err = r.as(r.head, "", &PanelReopen{Entry: a, Panel: "A", Position: "1"})
+	rejectedWith(t, err, CodeWrongState, "published")
+	// Replay withdraws each Done where the log does.
+	r.verify()
+}
+
+// A judge who fails a difficulty technique thereby fails the connections
+// beside it (9.2, D3): the checklist in progress keeps what the judge set,
+// the submitted checklist carries the forced failures, and so a connection
+// the judge left untouched no longer counts as that judge's confirmation.
+func TestFailedTechniqueFailsItsConnections(t *testing.T) {
+	r := newRing(t)
+	a := r.entries["a"]
+	// 0: 312A, 1: 312A+323B, 2: 323B, 3: 323B+1.
+	r.do(&EntryUpdate{ID: a, Declared: &[]string{"312A+323B+1", "", "", ""}})
+	r.goTo(a)
+	draft := func(position string) string {
+		t.Helper()
+		for _, d := range r.calc(a).Inputs.ChecklistDrafts {
+			if d.Position == position {
+				return fmt.Sprint(d.Outcomes)
+			}
+		}
+		return ""
+	}
+	submitted := func(position string) string {
+		t.Helper()
+		for _, cl := range r.calc(a).Inputs.Checklists {
+			if cl.Position == position {
+				return fmt.Sprint(cl.Outcomes)
+			}
+		}
+		return ""
+	}
+
+	// Layout: judges 8-10 are C1-C3. C1 confirms the landing, then fails 323B:
+	// the checklist in progress is what the judge set, with nothing forced.
+	r.must(r.as(r.judge(8), "", &ChecklistMark{Entry: a, Element: 3, Outcome: engine.Confirmed}))
+	r.must(r.as(r.judge(8), "", &ChecklistMark{Entry: a, Element: 2, Outcome: engine.Failed}))
+	if got := draft("1"); got != "[  failed confirmed]" {
+		t.Errorf("checklist in progress %s", got)
+	}
+	// Taking the failure back gives the landing back as the judge left it.
+	r.must(r.as(r.judge(8), "", &ChecklistMark{Entry: a, Element: 2}))
+	if got := draft("1"); got != "[   confirmed]" {
+		t.Errorf("checklist in progress after taking the failure back %s", got)
+	}
+	// C1 fails 323B again, leaves the landing untouched and submits: both
+	// connections beside 323B are submitted as failed, 312A as it was.
+	r.must(r.as(r.judge(8), "", &ChecklistMark{Entry: a, Element: 3}))
+	r.must(r.as(r.judge(8), "", &ChecklistMark{Entry: a, Element: 2, Outcome: engine.Failed}))
+	if got := draft("1"); got != "[  failed ]" {
+		t.Errorf("checklist in progress before Submit %s", got)
+	}
+	r.must(r.as(r.judge(8), "", &ChecklistSubmit{Entry: a}))
+	if got := submitted("1"); got != "[ failed failed failed]" {
+		t.Errorf("C1 submitted %s", got)
+	}
+	// C2 confirms 323B and fails its landing: a failed connection fails
+	// nothing else. C3 confirms everything.
+	r.must(r.as(r.judge(9), "", &ChecklistSubmit{Entry: a, Outcomes: []engine.Outcome{engine.Confirmed, engine.Confirmed, engine.Confirmed, engine.Failed}}))
+	r.must(r.as(r.judge(10), "", &ChecklistSubmit{Entry: a, Outcomes: []engine.Outcome{engine.Confirmed, engine.Confirmed, engine.Confirmed, engine.Confirmed}}))
+	if got := submitted("2") + submitted("3"); got != "[confirmed confirmed confirmed failed][confirmed confirmed confirmed confirmed]" {
+		t.Errorf("C2 and C3 submitted %s", got)
+	}
+	// 323B stands, confirmed by C2 and C3. Its landing has one confirmation,
+	// C3's, and does not earn: C1's untouched landing would have been a second
+	// (D6) had it not failed with the technique. The connection into 323B
+	// stands on C2 and C3.
+	c := r.calc(a)
+	els := c.Result.Components["C"].Elements.Elements
+	status := ""
+	for _, e := range els {
+		status += fmt.Sprintf("%s:%s:%d ", e.Code, e.Status, e.Confirmations)
+	}
+	if status != "312A:confirmed:3 312A+323B:confirmed:2 323B:confirmed:2 323B+1:failed:1 " {
+		t.Errorf("elements %s", status)
+	}
+	if f := els[3].Findings[0]; f.Given != engine.Failed || f.Counted != engine.Failed {
+		t.Errorf("C1's finding on the landing %+v", f)
+	}
+	want := els[0].Declared.Add(els[1].Declared).Add(els[2].Declared)
+	if got := c.Result.Components["C"].Value; !got.Equal(want) || els[3].Earned.Sign() != 0 || els[3].Declared.Sign() <= 0 {
+		t.Errorf("C = %s, want %s; the landing earned %s of %s", got, want, els[3].Earned, els[3].Declared)
+	}
+
+	// Submitted with outcomes, as on a position's behalf, the same holds; a
+	// mismatch beside a failed technique is a failure too.
+	r.must(r.as(r.head, "", &PanelReopen{Entry: a, Panel: "C", Position: "3"}))
+	r.must(r.as(r.judge(10), "", &ChecklistSubmit{Entry: a, Outcomes: []engine.Outcome{engine.Failed, engine.Mismatch, engine.Confirmed, engine.Mismatch}}))
+	if got := submitted("3"); got != "[failed failed confirmed mismatch]" {
+		t.Errorf("C3 resubmitted %s", got)
+	}
+	// Replay stores each payload as it was logged.
+	r.verify()
+}
+
+// The checklist view names, for each connection, the techniques whose
+// failure fails it (9.2, D3), for the checklist judge, the head judge and the
+// organizer, where the ruleset makes connections depend on techniques.
+func TestDeclarationNamesWhatFailsAConnection(t *testing.T) {
+	r := newRing(t)
+	a := r.entries["a"]
+	// 0: 312A, 1: 312A+323B, 2: 323B, 3: 323B+1.
+	r.do(&EntryUpdate{ID: a, Declared: &[]string{"312A+323B+1", "", "", ""}})
+	r.goTo(a)
+	declaration := func(v Viewer) []ViewElement {
+		t.Helper()
+		var els []ViewElement
+		r.read(func(tx *sql.Tx) error {
+			view, err := r.m.BuildRingView(tx, r.ring, v)
+			if err != nil {
+				return err
+			}
+			els = view.Current[0].Declaration
+			return nil
+		})
+		return els
+	}
+	head, c1, a1 := r.seats["Head judge"], r.seats["Judge 8"], r.seats["Judge 1"]
+	for who, v := range map[string]Viewer{"head judge": {Seat: &head}, "organizer": {Organizer: true}, "C1": {Seat: &c1}} {
+		got := ""
+		for _, e := range declaration(v) {
+			got += fmt.Sprintf("%s%v ", e.Code, e.FailsWith)
+		}
+		if got != "312A[] 312A+323B[0 2] 323B[] 323B+1[2] " {
+			t.Errorf("%s: %s", who, got)
+		}
+	}
+	if els := declaration(Viewer{Seat: &a1}); els != nil {
+		t.Errorf("a judge of the A panel is sent the declaration %+v", els)
+	}
+	// As it is sent: a technique carries no fails_with at all.
+	els := declaration(Viewer{Seat: &c1})
+	sent, err := json.Marshal([]ViewElement{els[2], els[3]})
+	r.must(err)
+	if s := string(sent); strings.Count(s, "fails_with") != 1 || !strings.HasSuffix(s, `"fails_with":[2]}]`) {
+		t.Errorf("sent %s", s)
+	}
+
+	// Rules are data: the dependency is the capped-sum step's parameter, on a
+	// checklist panel. Without it no element names any, and nothing is forced.
+	decl, def := r.calc(a).Result.Declaration, r.calc(a).Def
+	panel := *def.Panel("C")
+	if !connectionsFailWithTechniques(&panel) || checklistPanel(def) == nil || checklistPanel(def).ID != "C" {
+		t.Fatalf("the IWUF C panel does not make connections depend on techniques")
+	}
+	if connectionsFailWithTechniques(nil) || connectionsFailWithTechniques(def.Panel("A")) || connectionsFailWithTechniques(def.Panel("B")) {
+		t.Error("a panel that takes no checklists has the dependency")
+	}
+	off := false
+	panel.Aggregation = append([]ruleset.Aggregation(nil), panel.Aggregation...)
+	for i := range panel.Aggregation {
+		if panel.Aggregation[i].Kind == ruleset.AggCappedSum {
+			panel.Aggregation[i].ConnectionDependsOnTechniques = &off
+		}
+	}
+	if connectionsFailWithTechniques(&panel) {
+		t.Error("the dependency holds with the parameter false")
+	}
+	for _, e := range viewElements(decl, &panel) {
+		if e.FailsWith != nil {
+			t.Errorf("%s names %v without the dependency", e.Code, e.FailsWith)
+		}
+	}
+	for _, e := range viewElements(decl, nil) {
+		if e.FailsWith != nil {
+			t.Errorf("%s names %v without a checklist panel", e.Code, e.FailsWith)
+		}
+	}
 }
 
 // do2 submits as the organizer and returns the error.

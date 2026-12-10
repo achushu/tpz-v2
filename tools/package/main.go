@@ -34,7 +34,13 @@ import (
 // release is the program's release. A build's version is the release and the
 // day it was built, unless -version names another; dist/make-package.bat
 // names its output folder the same way and must be kept in step.
-const release = "v2.0.1"
+const release = "v2.0.2"
+
+// zipFolder is the one folder inside a package's zip. The zip's own name
+// carries the version; the folder's does not, so that an installation's
+// folder is called the same whichever version it was unpacked from, and the
+// version it holds is what its manifest says.
+const zipFolder = "tpz-v2"
 
 type options struct {
 	root    string
@@ -267,7 +273,7 @@ func build(o options) (*manifest, error) {
 	}
 	if o.zip {
 		o.log("zipping")
-		if err := zipDir(o.out, o.out+".zip"); err != nil {
+		if err := zipDir(o.out, o.out+".zip", zipFolder); err != nil {
 			return nil, err
 		}
 	}
@@ -344,7 +350,9 @@ func digest(p string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func zipDir(dir, name string) error {
+// zipDir writes dir's files into the zip called name, inside one folder
+// called root.
+func zipDir(dir, name, root string) error {
 	f, err := os.Create(name)
 	if err != nil {
 		return err
@@ -359,7 +367,6 @@ func zipDir(dir, name string) error {
 		return err
 	})
 	sort.Strings(paths)
-	base := filepath.Base(dir)
 	for _, p := range paths {
 		rel, _ := filepath.Rel(dir, p)
 		fi, err := os.Stat(p)
@@ -370,7 +377,7 @@ func zipDir(dir, name string) error {
 		if err != nil {
 			return err
 		}
-		hdr.Name = base + "/" + filepath.ToSlash(rel)
+		hdr.Name = root + "/" + filepath.ToSlash(rel)
 		hdr.Method = zip.Deflate
 		w, err := zw.CreateHeader(hdr)
 		if err != nil {
@@ -406,7 +413,7 @@ START THE SERVER
 
 creates the competition location "competition" beside the program on first
 run, prints the address devices open with its scannable code, and serves
-every client application. The organizer application is at <address>/organizer;
+every client application. The organizer application is at <address>/admin;
 set the organizer account on first start, or restore a backup there.
 See docs/competition-setup.md for the machine, the network and the power
 settings, docs/operator-guide.md for the day, and docs/backup-and-swap.md
@@ -436,9 +443,13 @@ version it had. Two ways:
     Setup, Software update, choose the zip. The server checks the package,
     says what will change, installs it and restarts by itself; devices
     reconnect on their own.
-  - With the server stopped: unpack the zip and run update.bat (or
-    ./update.sh <installation folder>). It asks for the installation's
-    folder and replaces only the files this package lists.
+  - With the server stopped: unpack the zip to a folder of its own and run
+    update.bat (or ./update.sh <installation folder>). It asks for the
+    installation's folder and replaces only the files this package lists.
+
+Every version's zip holds a folder called ` + zipFolder + `. Do not unpack a newer one
+where the installation's folder is: it would write over the installation's
+files and keep nothing to go back to.
 
 Neither touches the competition's data. To go back to the version before:
 stop the server and run "tpz update -rollback" in the installation. See
@@ -498,7 +509,7 @@ if ($args.Count -gt 0 -and $args[0] -eq "prepare") {
   Write-Host "Start it with:  $tpz serve -location $loc"
   exit 0
 }
-Write-Host "Starting the server (Ctrl-C stops it). Open <address>/organizer and set the account."
+Write-Host "Starting the server (Ctrl-C stops it). Open <address>/admin and set the account."
 & $tpz serve -location $loc @args
 `
 
@@ -524,7 +535,7 @@ if [ "$1" = "prepare" ]; then
   echo "Start it with:  $tpz serve -location $loc"
   exit 0
 fi
-echo "Starting the server (Ctrl-C stops it). Open <address>/organizer and set the account."
+echo "Starting the server (Ctrl-C stops it). Open <address>/admin and set the account."
 exec "$tpz" serve -location "$loc" "$@"
 `
 

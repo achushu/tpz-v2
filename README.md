@@ -95,7 +95,9 @@ the guides, the examples, the scripts and the source. Nothing is installed syste
 fetched from the internet. The same package installs the system on a machine that has none and updates
 a machine that has one.
 
-1. Unpack the package to a folder on the server machine's main disk, not a network share.
+1. Unpack the package to a folder on the server machine's main disk, not a network share. The zip is
+   named for its version, `tpz-<version>-windows-<arch>.zip`, and holds one folder, `tpz-v2`, with
+   everything in it.
 2. Run `tpz.exe serve`. It creates the competition's folder beside the program, prints the address that
    devices open, with a scannable code, and opens the organizer application in the browser. If the
    machine's firewall asks, allow the program to accept connections on the venue's network (port 8080
@@ -115,8 +117,10 @@ and [docs/relay-host.md](docs/relay-host.md) covers the public results relay.
 ## Updating an installation
 
 A machine that already has an installation takes the package of a newer version as its update. Do not
-unpack it over the installation. Applied in either of the two ways below, it replaces only the files it
-lists, keeps the version the installation had, and leaves the competition's data alone.
+unpack it over the installation: every version's zip holds a folder called `tpz-v2`, so unpacked where
+the installation's folder is, it would write over the installation's files and keep nothing to go back
+to. Applied in either of the two ways below, it replaces only the files it lists, keeps the version the
+installation had, and leaves the competition's data alone.
 
 ### While the server runs
 
@@ -140,7 +144,8 @@ time; nothing already entered is lost, but the ring waits while the server resta
 ### With the server stopped
 
 1. Stop the server (Ctrl-C in its terminal window).
-2. Unpack the zip to a folder of its own and run `update.bat` in it (on other systems,
+2. Unpack the zip to a folder of its own, away from the installation's, and run `update.bat` in its
+   `tpz-v2` folder (on other systems,
    `./update.sh <installation folder>`).
 3. Give it the installation's folder, the one holding `tpz.exe`, when it asks.
 4. Start the server as before.

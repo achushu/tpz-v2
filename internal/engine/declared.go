@@ -87,6 +87,27 @@ func (d *Declaration) AttachedTechnique(c Element) *Element {
 	return nil
 }
 
+// FailsWith returns the indices of the techniques whose failure fails element
+// i, in sheet order (9.2, D3): for a connection, the element immediately
+// before it and the element immediately after it in its combination, each
+// when it is a technique. A technique that is not successfully executed
+// leaves the connection into it and the connection out of it unconfirmed.
+// Nothing fails a technique this way, and a connection standing alone, with
+// no technique beside it, depends on none.
+func (d *Declaration) FailsWith(i int) []int {
+	if i < 0 || i >= len(d.Elements) || d.Elements[i].IsTechnique() {
+		return nil
+	}
+	var out []int
+	prev, next := d.Neighbours(d.Elements[i])
+	for _, t := range []*Element{prev, next} {
+		if t != nil && t.IsTechnique() {
+			out = append(out, t.Index)
+		}
+	}
+	return out
+}
+
 // DeclarationError says what is wrong with a declaration and where (9.4).
 type DeclarationError struct {
 	// Section is 1-based; Token is the offending code or combination, or "".

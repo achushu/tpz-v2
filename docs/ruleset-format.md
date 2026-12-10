@@ -178,6 +178,16 @@ entry. Judges confirm or fail each element. The engine also understands *mismatc
 performed but not as registered (D3); the judges' application no longer offers it. A connection is
 attached to the technique before it.
 
+With `connection-depends-on-techniques: true` on the panel's `capped-sum` step, a connection stands
+only if the techniques immediately before and after it in its combination do (D3). This holds twice.
+In each judge's own checklist, a connection beside a technique that judge failed is failed, whatever
+the judge set on it, when the checklist is submitted (9.2); so a connection the judge left untouched
+is not that judge's confirmation. And after agreement, a connection the panel confirmed is voided
+when the panel did not confirm a technique beside it. Nothing else follows from a failure: a failed
+connection fails no technique, and a failed technique fails no other technique. An example's
+checklists are computed as they are written, so write a connection beside a failed technique as
+`failed`.
+
 ### result
 
 ```yaml

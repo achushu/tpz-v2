@@ -2,15 +2,18 @@
 // ring, seat, panel position, event and competitor (20.3); panel position
 // changes with no action (4.4); standing by; nothing to do for this event
 // (8.7); the replaced screen (4.9, 20.8); notices and the one-tap Ready
-// answer (19.13); wake lock where offered (20.7). The language is chosen at
-// the join screen; a seated device shows the connection (with the device id
-// and last ping on hover) and Leave, which frees the seat to choose another.
+// answer (19.13); wake lock where offered (20.7); the page back at its top
+// when the competitor on the floor changes. A device with no seat shows the
+// home page (20.12), where a ring to judge at, a display or the admin panel
+// is chosen and the language is set; a seated device shows the connection
+// (with the device id and last ping on hover) and Leave, which frees the seat
+// to choose another.
 import { useEffect } from 'preact/hooks';
 import { language, t } from '../../shared/i18n';
 import { connectionInfo, forgetSeat, state, sync } from '../../shared/device';
 import { useStore } from '../../shared/store';
 import { Join } from '../../shared/join';
-import { Button, ConnectionBadge, Identify, NoticeArea, floorClass, floorLabel } from '../../shared/ui';
+import { Button, ConnectionBadge, Identify, NoticeArea, floorClass, floorLabel, useScrollTop } from '../../shared/ui';
 import { LeaveButton } from '../../shared/leave';
 import { TimerPanel } from '../../shared/timer';
 import type { RingView, Routine } from '../../shared/types';
@@ -29,6 +32,9 @@ export function App() {
     if (seat && seat.kind === 'head' && location.pathname !== '/head') location.replace('/head');
   }, [seat && seat.kind]);
 
+  // A new competitor on the floor starts at the top of the page.
+  useScrollTop(s.ring && s.ring.current ? s.ring.current.map((r) => r.entry).join(' ') : '');
+
   const dismiss = (id: string) => sync().dismiss(id);
   const answerReady = () => sync().sendNotice('ready');
 
@@ -42,7 +48,7 @@ export function App() {
     );
   }
   if (!seat) {
-    // No seat: the join screen, or the "no longer seated" screen for a
+    // No seat: the home page, or the "no longer seated" screen for a
     // device that remembers one (released or moved away by the organizer).
     if (me && s.rememberedSeat && !me.standby && s.connection !== 'connecting') {
       return (
@@ -54,7 +60,7 @@ export function App() {
     }
     return (
       <div class="shell">
-        <Join info={s.join} standby={me ? me.standby : null} onStandby={standby} ring={s.leftRing} />
+        <Join info={s.join} connection={s.connection} unsent={s.unsent} standby={me ? me.standby : null} onStandby={standby} ring={s.leftRing} />
         <NoticeArea notices={s.notices} dismiss={dismiss} />
       </div>
     );
@@ -70,10 +76,8 @@ export function App() {
   );
 }
 
-function standby(): void {
-  const params = new URLSearchParams(location.search);
-  const ring = params.get('ring') || (state.get().join && state.get().join!.rings[0] && state.get().join!.rings[0].id);
-  if (!ring) return;
+/** Stands by for the ring whose seats the device is looking at (4.10). */
+function standby(ring: string): void {
   const me = state.get().me;
   void sync().command('device.standby', me ? me.device : '', { ring });
 }

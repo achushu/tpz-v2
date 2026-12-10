@@ -1,16 +1,20 @@
 // The single publish confirmation (11.5, 11.6): competitor and result large,
 // every problem listed, one confirmation, no second step. A queued publish
 // carries the result the head judge confirmed; the server rejects it as
-// stale if inputs changed it meanwhile (16.7).
+// stale if inputs changed it meanwhile (16.7). The problems are the ring
+// view's, so they stay current while the dialog is open: a judge who codes
+// the last mark or gives Done meanwhile leaves the list (11.2, 11.5). A tap
+// outside the dialog, or Escape, is Cancel: nothing is published without the
+// confirmation.
 import { useEffect, useState } from 'preact/hooks';
 import { t } from '../../shared/i18n';
 import { sync } from '../../shared/device';
-import { Button } from '../../shared/ui';
-import type { Confirmation } from '../../shared/types';
+import { Button, Modal } from '../../shared/ui';
+import type { Confirmation, Routine } from '../../shared/types';
 
 export interface PublishRequest { entry: string; both?: string }
 
-export function PublishDialog(props: { request: PublishRequest; onClose: () => void }) {
+export function PublishDialog(props: { request: PublishRequest; routines: Routine[]; onClose: () => void }) {
   const [conf, setConf] = useState<Confirmation | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -29,6 +33,8 @@ export function PublishDialog(props: { request: PublishRequest; onClose: () => v
     })();
   }, [req.entry, req.both]);
 
+  const live = (entry: string) => props.routines.find((r) => r.entry === entry);
+
   const confirm = async () => {
     if (!conf) return;
     setBusy(true);
@@ -41,28 +47,28 @@ export function PublishDialog(props: { request: PublishRequest; onClose: () => v
   };
 
   return (
-    <div class="modal" data-testid="publish-dialog">
-      <div class="dialog publish">
-        <h2>{t('head.publish.title')}</h2>
-        {conf ? (
-          <div>
-            <One c={conf} />
-            {conf.partner ? <One c={conf.partner} /> : null}
-          </div>
-        ) : !error ? <p class="muted">…</p> : null}
-        {error ? <p class="error" data-testid="publish-error">{error}</p> : null}
-        <div class="actions">
-          <Button onClick={props.onClose} testid="publish-cancel">{t('head.publish.cancel')}</Button>
-          <Button kind="primary" disabled={!conf || busy || !!error} onClick={() => void confirm()} testid="publish-confirm">{t('head.publish.confirm')}</Button>
+    <Modal onClose={props.onClose} testid="publish-dialog" class="publish">
+      <h2>{t('head.publish.title')}</h2>
+      {conf ? (
+        <div>
+          <One c={conf} live={live(conf.entry)} />
+          {conf.partner ? <One c={conf.partner} live={live(conf.partner.entry)} /> : null}
         </div>
+      ) : !error ? <p class="muted">…</p> : null}
+      {error ? <p class="error" data-testid="publish-error">{error}</p> : null}
+      <div class="actions">
+        <Button onClick={props.onClose} testid="publish-cancel">{t('head.publish.cancel')}</Button>
+        <Button kind="primary" disabled={!conf || busy || !!error} onClick={() => void confirm()} testid="publish-confirm">{t('head.publish.confirm')}</Button>
       </div>
-    </div>
+    </Modal>
   );
 }
 
-function One(props: { c: Confirmation }) {
+function One(props: { c: Confirmation; live?: Routine }) {
   const c = props.c;
-  const problems = c.problems || [];
+  // The routine's problems as the latest view has them; the confirmation's own are those of the
+  // moment the dialog opened, used only while the routine is not in the view.
+  const problems = (props.live ? props.live.problems : c.problems) || [];
   return (
     <div data-testid="publish-one">
       <div class="big-name" data-testid="publish-competitor">{c.competitor}</div>

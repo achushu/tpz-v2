@@ -297,6 +297,31 @@ func (v *venue) runIWUF(r *vring, entry string, n int) string {
 			if ans := j.command("marks.done", entry, domain.MarksDone{Entry: entry}); !ans.Accepted {
 				v.t.Fatalf("%s judge %d done: %+v", r.key, i+1, ans)
 			}
+			// The judge's own time graph (8.10): its view carries its panel's
+			// time line with its own two marks, and nothing that tells of the
+			// other positions' marks, which here agree with it on both codes.
+			var own *domain.MarkTimeline
+			j.waitView(ViewRing, func(d json.RawMessage) bool {
+				var rv domain.RingView
+				if json.Unmarshal(d, &rv) != nil {
+					return false
+				}
+				for k := range rv.Current {
+					if tls := rv.Current[k].MarkTimelines; rv.Current[k].Entry == entry && len(tls) == 1 && len(tls[0].Marks) == 2 && tls[0].Marks[1].Code != "" {
+						own = &tls[0]
+						return true
+					}
+				}
+				return false
+			})
+			if own.Panel != rv.Panel.ID || !own.Timed || own.Positions != 3 || own.Deductions == nil || len(own.Deductions) != 0 || own.HeadJudge != nil {
+				v.t.Errorf("%s judge %d's own time line %+v", r.key, i+1, own)
+			}
+			for _, m := range own.Marks {
+				if own.Panel+m.Position != rv.Position || !strings.Contains(m.ID, fmt.Sprintf("m%d-", i)) {
+					v.t.Errorf("%s judge %d (%s) is sent the mark %+v", r.key, i+1, rv.Position, m)
+				}
+			}
 		case "score":
 			if ans := j.command("score.submit", entry, domain.ScoreSubmit{Entry: entry, Value: fmt.Sprintf("2.%d0", 5+(i+n)%4)}); !ans.Accepted {
 				v.t.Fatalf("%s judge %d score: %+v", r.key, i+1, ans)

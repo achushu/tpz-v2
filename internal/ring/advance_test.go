@@ -312,3 +312,62 @@ func TestHeadJudgeJoiningARingThatCannotRun(t *testing.T) {
 		t.Errorf("the refused first call logged %s", last.Kind)
 	}
 }
+
+// A pending advance is reported with the entry it advances from and the
+// instant it is due, for the head judge's count down (5.12), and whoever
+// asked is told when one is armed, outside any read of the store.
+func TestPendingAdvanceIsReported(t *testing.T) {
+	w := newWorld(t, domain.Settings{SettingAutoAdvance: true, SettingAutoAdvanceSeconds: 3.0})
+	ft := &fakeTimers{}
+	now := domain.Instant{Run: "run", Mono: 40 * time.Second, Wall: time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)}
+	a := New(w.s, w.m, func() domain.Instant { return now })
+	a.afterFunc = ft.afterFunc
+	var told []string
+	a.OnArmed = func(ring string) {
+		told = append(told, ring)
+		// The gateway rebuilds views here, which reads the store.
+		if err := w.s.Read(ctx, func(tx *sql.Tx) error { _, err := domain.GetCursor(tx, ring); return err }); err != nil {
+			t.Errorf("reading the store when told: %v", err)
+		}
+		if _, _, ok := a.Due(ring); !ok {
+			t.Error("told of an advance that is not reported")
+		}
+	}
+	if _, _, ok := a.Due(w.ring); ok {
+		t.Error("an advance is reported before any publish")
+	}
+	c := &domain.RingNext{}
+	c.Ring = w.ring
+	w.do(w.head, c)
+	w.publishCurrent()
+	from, due, ok := a.Due(w.ring)
+	if !ok || from != w.entries[0] || due.Run != "run" || due.Mono != 43*time.Second || !due.Wall.Equal(now.Wall.Add(3*time.Second)) {
+		t.Errorf("due %v from %s (ok %v)", due, from, ok)
+	}
+	if len(told) != 1 || told[0] != w.ring {
+		t.Errorf("told %v", told)
+	}
+	// The head judge moves first: nothing is pending, and nothing is told.
+	c = &domain.RingNext{}
+	c.Ring, c.Expect = w.ring, w.entries[0]
+	w.do(w.head, c)
+	if _, _, ok := a.Due(w.ring); ok {
+		t.Error("an advance is reported after the head judge moved")
+	}
+	if len(told) != 1 {
+		t.Errorf("told again: %v", told)
+	}
+	// A restart arms the advance of a ring left on a published routine, and tells of it.
+	w.publishCurrent()
+	a.Stop()
+	b := New(w.s, w.m, func() domain.Instant { return now })
+	b.afterFunc = ft.afterFunc
+	var again []string
+	b.OnArmed = func(ring string) { again = append(again, ring) }
+	if err := b.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if from, _, ok := b.Due(w.ring); !ok || from != w.entries[1] || len(again) != 1 {
+		t.Errorf("after a restart: from %s ok %v told %v", from, ok, again)
+	}
+}

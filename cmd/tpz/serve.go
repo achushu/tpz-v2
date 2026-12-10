@@ -157,6 +157,10 @@ func serveOnce(args []string, next **handover) int {
 		}
 	}
 	adv := ring.New(s, model, nil)
+	// The head judge is shown the count down to a pending advance (5.12): the
+	// gateway reads it from the ring runtime, and is told when one is armed.
+	g.Advance = adv.Due
+	adv.OnArmed = g.RefreshRing
 	if err := adv.Start(ctx); err != nil {
 		return fail(err)
 	}
@@ -220,7 +224,7 @@ func serveOnce(args []string, next **handover) int {
 	// The operator's page opens by itself on the server machine. The listener
 	// is already accepting, so the page loads as soon as serving starts.
 	if !*noOpen {
-		operator := address + "/organizer"
+		operator := address + "/admin"
 		if err := openBrowser(operator); err != nil {
 			fmt.Printf("  could not open a browser (%v); open %s yourself\n", err, operator)
 		} else {

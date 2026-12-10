@@ -132,7 +132,7 @@ except the relay's own page. Write the date and the outcome in the competition's
 | 1 | Open `http://<relay public address>:8082/` | The results page loads and shows "Last updated hh:mm" |
 | 2 | `ping 10.0.0.5` (the scoring server) and `ping 10.0.0.20` on its LAN address | No reply; the host does not route and the LAN address is not reachable from the public side |
 | 3 | Open `http://10.0.0.5:8080/` and `http://10.0.0.5:8081/feed` | Cannot connect |
-| 4 | Open `http://<relay public address>:8082/api/time`, `/ws`, `/organizer`, `/feed`, `/relay/state?url=http://10.0.0.5:8080` | 404 for every path; only `/`, `/results`, `/relay/state`, `/relay/status` and the page's own files exist |
+| 4 | Open `http://<relay public address>:8082/api/time`, `/ws`, `/admin`, `/feed`, `/relay/state?url=http://10.0.0.5:8080` | 404 for every path; only `/`, `/results`, `/relay/state`, `/relay/status` and the page's own files exist |
 | 5 | `curl -x http://<relay public address>:8082 http://10.0.0.5:8080/api/time` (use the relay as a proxy) | 404 or 400; nothing is forwarded |
 | 6 | `curl -H "Host: 10.0.0.5:8080" http://<relay public address>:8082/api/time` | 404 |
 | 7 | Port scan the relay's public address (`nmap -p- <address>`) | Only 8082 open |

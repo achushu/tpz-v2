@@ -13,6 +13,7 @@ import { loadLanguage, t } from '../../shared/i18n';
 import { pageVersion } from '../../shared/device';
 import { definition, rulesetsLoaded } from '../../shared/ruleset';
 import { Store, useStore, useTick } from '../../shared/store';
+import { applyTheme } from '../../shared/theme';
 import { formatClock, timerReading } from '../../shared/time';
 import { floorClass, floorLabel } from '../../shared/ui';
 import type { DisplayResult, DisplayView, JoinInfo, VenueView } from '../../shared/types';
@@ -88,7 +89,7 @@ function RingList() {
         const r = await fetch('/api/join', { cache: 'no-store' });
         if (!r.ok) throw new Error(String(r.status));
         const data = (await r.json()) as JoinInfo;
-        if (!gone) { setInfo(data); setFailed(false); }
+        if (!gone) { applyTheme(data.theme); setInfo(data); setFailed(false); }
       } catch {
         if (!gone) setFailed(true);
       }
@@ -257,7 +258,10 @@ async function main(): Promise<void> {
   sync = new Sync({
     url: wsURL, appVersion, role: 'display', display: ringID, views: [isVenue ? 'venue' : 'display:' + ringID],
     storageKey: 'tpz-display-' + location.host.replace(/[^a-z0-9]/gi, '_'),
-    onView: (name, data) => { if (name === 'venue') venue.set(data as VenueView); else view.set(data as DisplayView); },
+    onView: (name, data) => {
+      applyTheme((data as VenueView | DisplayView).theme);
+      if (name === 'venue') venue.set(data as VenueView); else view.set(data as DisplayView);
+    },
     onConnection: (c) => connection.set(c),
   });
   void sync.start();

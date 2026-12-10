@@ -27,7 +27,7 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
   const devices: Device[] = [];
   try {
     // ---- first start sets the account; the organizer signs in (21.3) ----
-    const org = await device(browser, laptop, server.url + '/organizer');
+    const org = await device(browser, laptop, server.url + '/admin');
     devices.push(org);
     await expect(org.page.getByTestId('first-start')).toBeVisible();
     await org.page.getByTestId('signin-name').fill('organizer');
@@ -37,7 +37,7 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     await expect(org.page.getByTestId('connection')).toHaveAttribute('data-state', 'connected', { timeout: 15_000 });
 
     // ---- import: check, preview, confirm (2.4, 2.14) ----
-    await org.page.goto(server.url + '/organizer#import');
+    await org.page.goto(server.url + '/admin#import');
     const file = readFileSync(scenario('scenario.yaml'), 'utf8');
     await org.page.getByTestId('import-source').fill(file);
     await org.page.getByTestId('import-check').click();
@@ -69,14 +69,19 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     await expect(org.page.getByTestId('import-done')).toBeVisible();
 
     // ---- setup: name, a setting, labels ----
-    await org.page.goto(server.url + '/organizer#setup');
+    await org.page.goto(server.url + '/admin#setup');
     await expect(org.page.getByTestId('comp-name')).toHaveValue('Scenario Cup');
     await org.page.getByTestId('setting-display-seconds').fill('5');
     await org.page.getByTestId('setting-display-seconds-save').click();
     await expect(org.page.getByTestId('setting-display-seconds-save')).toBeDisabled();
+    // The theme (2.1, 20.6): the page keeps to the competition's, and a saved change shows at once.
+    await expect(org.page.locator('html')).toHaveAttribute('data-theme', 'red');
+    await org.page.getByTestId('comp-theme').selectOption('blue');
+    await org.page.getByTestId('comp-save').click();
+    await expect(org.page.locator('html')).toHaveAttribute('data-theme', 'blue');
 
     // ---- seats and layouts (4.2, 4.3) ----
-    await org.page.goto(server.url + '/organizer#rings');
+    await org.page.goto(server.url + '/admin#rings');
     // Ring 1 has events and no judge seats yet: the tab is flagged until its layouts are valid.
     await expect(org.page.getByTestId('nav-rings-badge')).toHaveText('!');
     const ring1 = org.page.getByTestId('seats-ring-1');
@@ -108,13 +113,15 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     const spare = await device(browser, tablet, `${server.url}/?ring=${ring.id}`);
     devices.push(head, judge, spare);
     await expect(head.page.getByTestId('head')).toBeVisible();
+    // Seated or still at the join screen, a device keeps to the competition's theme (20.6).
+    for (const d of [head, judge, spare]) await expect(d.page.locator('html')).toHaveAttribute('data-theme', 'blue');
     await expect(judge.page.getByTestId('shell')).toBeVisible();
     await spare.page.getByTestId('standby').click();
     await expect(spare.page.getByTestId('standby-note')).toBeVisible();
     // The head judge sitting down called the ring's first entry (5.10).
     await expect(judge.page.getByTestId('hdr-competitor')).toHaveText('Wei Zhang');
 
-    await org.page.goto(server.url + '/organizer#ops');
+    await org.page.goto(server.url + '/admin#ops');
     const opsRing = org.page.getByTestId('ops-ring-ring-1');
     await expect(opsRing.getByTestId('ops-current')).toHaveText('Wei Zhang');
     await expect(opsRing.getByTestId('ops-seat-' + seatOf('Judge 1').id)).toHaveAttribute('data-rating', /good|unknown/, { timeout: 15_000 });
@@ -162,7 +169,7 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     await expect(org.page.getByTestId('thresholds')).toContainText('Saved');
 
     // ---- boards: a live-routine change is confirmed and told to the head judge (13.4); undo (13.9) ----
-    await org.page.goto(server.url + '/organizer#events');
+    await org.page.goto(server.url + '/admin#events');
     await org.page.getByTestId('event-adv-cq').getByTestId('event-open').click();
     const detail = org.page.getByTestId('event-detail-adv-cq');
     // The edit card opens in the row under the event's own.
@@ -188,7 +195,7 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     await expect(judge.page.getByTestId('hdr-competitor')).toHaveText('Wei Zhang');
 
     // ---- roster: add and merge (13.1) ----
-    await org.page.goto(server.url + '/organizer#roster');
+    await org.page.goto(server.url + '/admin#roster');
     await org.page.getByTestId('competitor-add').click();
     await org.page.getByTestId('form-name').fill('Wei Zhang (duplicate)');
     await org.page.getByTestId('form-save').click();
@@ -205,20 +212,20 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     expect(await org.page.getByTestId('competitors').locator('b').count()).toBe(0);
 
     // ---- rulesets: an invalid definition is refused with its problems (3.3) ----
-    await org.page.goto(server.url + '/organizer#rulesets');
+    await org.page.goto(server.url + '/admin#rulesets');
     await expect(org.page.getByTestId('ruleset-uswu-ten-point-1')).toContainText('shipped');
     await org.page.getByTestId('ruleset-source').fill('format: 1\nid: local\nversion: 1\nname: Local\n');
     await org.page.getByTestId('ruleset-add').click();
     await expect(org.page.getByTestId('ruleset-error')).toContainText('problem');
 
     // ---- audit and timing ----
-    await org.page.goto(server.url + '/organizer#audit');
+    await org.page.goto(server.url + '/admin#audit');
     await org.page.getByTestId('audit-kind').selectOption('ring');
     await org.page.getByTestId('audit-id').selectOption({ label: 'Ring 1' });
     await org.page.getByTestId('audit-load').click();
     await expect(org.page.getByTestId('audit-entries')).toContainText('ring.next');
     await expect(org.page.getByTestId('audit-entries')).toContainText('seat.claim');
-    await org.page.goto(server.url + '/organizer#timing');
+    await org.page.goto(server.url + '/admin#timing');
     await expect(org.page.getByTestId('timing-ring-' + ring.id)).toContainText('default cycle time');
     await expect(org.page.getByTestId('timing-stats')).toContainText('0 excluded');
     await org.page.getByTestId('break-ring').selectOption({ label: 'Ring 1' });
@@ -227,7 +234,7 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     await expect(org.page.getByTestId('timing-ring-' + ring.id)).toContainText('Lunch');
 
     // ---- results page: all-around configuration, public results, the feed, a relay (24.1, 15.7, 25) ----
-    await org.page.goto(server.url + '/organizer#results');
+    await org.page.goto(server.url + '/admin#results');
     await expect(org.page.getByTestId('standings-adv-cq')).toContainText('No published results yet');
     await org.page.getByTestId('results-tab-all-around').click();
     await org.page.getByTestId('aa-enabled').check();
@@ -262,12 +269,12 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     await expect(viewer.page.getByTestId('standings-adv-cq')).toBeVisible();
     expect((await fetch(server.relayURL + '/api/time')).status).toBe(404);
     // The relay's record reaches the operations view (25.14).
-    await org.page.goto(server.url + '/organizer#ops');
+    await org.page.goto(server.url + '/admin#ops');
     await expect(org.page.getByTestId('ops-relays')).toContainText('Guest Wi-Fi', { timeout: 15_000 });
     await server.stopRelay();
 
     // ---- setup: backups to a folder, on demand and reported (17.5); the address card (1.3) ----
-    await org.page.goto(server.url + '/organizer#setup');
+    await org.page.goto(server.url + '/admin#setup');
     await expect(org.page.getByTestId('address-url')).toHaveText(server.url);
     const backups = mkdtempSync(join(tmpdir(), 'tpz-e2e-backups-'));
     await org.page.getByTestId('setting-backup-location').fill(backups);
@@ -283,7 +290,7 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     const spareServer = new Server(18093);
     await spareServer.start();
     try {
-      const org2 = await device(browser, laptop, spareServer.url + "/organizer");
+      const org2 = await device(browser, laptop, spareServer.url + "/admin");
       devices.push(org2);
       await expect(org2.page.getByTestId('first-start')).toBeVisible();
       await org2.page.getByTestId('restore-file').setInputFiles(join(backups, files[0]));
@@ -295,14 +302,14 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
       await org2.page.getByTestId('signin-password').fill('correct horse battery');
       await org2.page.getByTestId('signin-submit').click();
       await expect(org2.page.getByTestId('organizer')).toBeVisible();
-      await org2.page.goto(spareServer.url + '/organizer#roster');
+      await org2.page.goto(spareServer.url + '/admin#roster');
       await expect(org2.page.getByTestId('competitors')).toContainText('Wei Zhang');
       // Once it holds a competition, the spare refuses another restore.
       const again = await fetch(spareServer.url + '/api/restore', { method: 'POST', body: readFileSync(join(backups, files[0])) });
       expect(again.status).toBe(409);
       // Reset (13.10): the dialog states the effect and can be declined; confirmed, the
       // competition is back in setup with its roster, and the log still replays.
-      await org2.page.goto(spareServer.url + '/organizer#setup');
+      await org2.page.goto(spareServer.url + '/admin#setup');
       await expect(org2.page.getByTestId('setup').locator('section').first()).toHaveAttribute('data-testid', 'address');
       await org2.page.getByTestId('reset-competition').click();
       await expect(org2.page.getByTestId('reset-confirm')).toContainText('Scenario Cup');
@@ -312,7 +319,7 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
       await org2.page.getByTestId('confirm-yes').click();
       await expect(org2.page.getByTestId('reset-done')).toBeVisible();
       await expect(org2.page.getByTestId('comp-status')).toHaveText('setup');
-      await org2.page.goto(spareServer.url + '/organizer#roster');
+      await org2.page.goto(spareServer.url + '/admin#roster');
       await expect(org2.page.getByTestId('competitors')).toContainText('Wei Zhang');
       spareServer.run('verify', spareServer.location);
     } finally {

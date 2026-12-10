@@ -484,7 +484,22 @@ func competitorFields(cur domain.Competitor, c compfile.Competitor, create bool)
 }
 
 func (pl *planner) events() error {
-	prevKey := map[string]string{} // previous file event per ring key
+	// Event order (design §8.2): within each ring the file's events are in
+	// the order they run, and the walk is the one entries() makes within an
+	// event. An existing event stays where it is when it is after the last
+	// event that stayed; otherwise it is moved after the event before it in
+	// the file. A new event, or one the file moves to this ring, goes after
+	// the event before it in the file, or before the ring's next event of the
+	// file when it is the first, or at the end. Events not in the file keep
+	// their places.
+	order := map[string]*orderWalk{}
+	for _, e := range pl.f.Events {
+		rk := string(e.Ring)
+		if order[rk] == nil {
+			order[rk] = &orderWalk{}
+		}
+		order[rk].keys = append(order[rk].keys, string(e.Key))
+	}
 	for _, e := range pl.f.Events {
 		key := string(e.Key)
 		if it, bad := pl.invalid("event", key, e.Name); bad {
@@ -509,7 +524,12 @@ func (pl *planner) events() error {
 		if err != nil {
 			return err
 		}
+		ro := order[ringKey]
 		if id == "" {
+			place, err := pl.placeEvent(ro, key, ringKey)
+			if err != nil {
+				return err
+			}
 			changes := []FieldChange{{Field: "name", To: e.Name}, {Field: "ring", To: ringKey}, {Field: "ruleset", To: e.Ruleset.String()}}
 			if e.Style != "" {
 				changes = append(changes, FieldChange{Field: "style", To: e.Style})
@@ -523,8 +543,8 @@ func (pl *planner) events() error {
 			pl.available["event/"+key] = true
 			pl.add(Item{Kind: "event", Key: key, Name: e.Name, Action: Create, Changes: changes,
 				cmd: &domain.EventCreate{Key: key, Name: e.Name, RingKey: ringKey, Ruleset: e.Ruleset, Style: e.Style,
-					Labels: copyLabels(e.Labels), PairingAllowed: e.Pairing, Place: afterKey(prevKey[ringKey])}})
-			prevKey[ringKey] = key
+					Labels: copyLabels(e.Labels), PairingAllowed: e.Pairing, Place: place}})
+			ro.anchor = key
 			continue
 		}
 		pl.available["event/"+key] = true
@@ -536,13 +556,24 @@ func (pl *planner) events() error {
 		if err != nil {
 			return err
 		}
+		moving := curRing.Key != ringKey
+		stays := !moving && (ro.lastStay == "" || cur.Order > ro.lastStay)
+		// stayed records an event that is in its place in the file's ring,
+		// for the events after it to be placed against. One the import
+		// leaves where it was although the file has it elsewhere is passed
+		// over, like an event that is not in the file.
+		stayed := func() {
+			if stays {
+				ro.anchor, ro.lastStay = key, cur.Order
+			}
+		}
 		upd := &domain.EventUpdate{ID: id}
 		var changes []FieldChange
 		if cur.Name != e.Name {
 			upd.Name = &e.Name
 			changes = append(changes, FieldChange{"name", cur.Name, e.Name})
 		}
-		if curRing.Key != ringKey {
+		if moving {
 			upd.RingKey = ringKey
 			changes = append(changes, FieldChange{"ring", curRing.Key, ringKey})
 		}
@@ -554,7 +585,7 @@ func (pl *planner) events() error {
 			if has {
 				pl.add(Item{Kind: "event", Key: key, Name: e.Name, Action: Conflict, existing: id,
 					Reason: fmt.Sprintf("changes the ruleset from %s to %s, but routines in this event have inputs; change it in the organizer app", cur.Ruleset, e.Ruleset)})
-				prevKey[ringKey] = key
+				stayed()
 				continue
 			}
 			r := e.Ruleset
@@ -582,10 +613,96 @@ func (pl *planner) events() error {
 			upd.Status = &s
 			changes = append(changes, FieldChange{"status", cur.Status, s})
 		}
+		if !stays {
+			if upd.Place, err = pl.placeEvent(ro, key, ringKey); err != nil {
+				return err
+			}
+			switch {
+			case upd.Place == nil:
+				// Moved to a ring that has none of the file's events yet: the
+				// ring change itself puts it at the end.
+			case upd.Place.AfterKey != "":
+				changes = append(changes, FieldChange{"order", "", "after " + upd.Place.AfterKey})
+			default:
+				changes = append(changes, FieldChange{"order", "", "before " + upd.Place.BeforeKey})
+			}
+			// Moving the event a ring is on needs the organizer's confirmation
+			// and tells its head judge (13.4), which a batch cannot do.
+			live, err := pl.onFloor(cur)
+			if err != nil {
+				return err
+			}
+			if live {
+				pl.add(Item{Kind: "event", Key: key, Name: e.Name, Action: Conflict, existing: id, Changes: changes,
+					Reason: fmt.Sprintf("the event is on the floor in %s now; move it in the organizer app, or import again once the ring has moved on (13.4)", curRing.Name)})
+				continue
+			}
+		}
 		pl.finishUpdate(Item{Kind: "event", Key: key, Name: e.Name, existing: id}, changes, upd)
-		prevKey[ringKey] = key
+		if stays {
+			stayed()
+		} else {
+			ro.anchor = key
+		}
 	}
 	return nil
+}
+
+// placeEvent says where an event that is new to a ring, or out of order in
+// it, goes: after the event before it in the file, or before the first later
+// event of the file that is in the ring already, or (nil) at the end.
+func (pl *planner) placeEvent(ro *orderWalk, key, ringKey string) (*domain.Place, error) {
+	if ro.anchor != "" {
+		return &domain.Place{AfterKey: ro.anchor}, nil
+	}
+	ringID, err := domain.IDByKey(pl.q, "rings", ringKey)
+	if err != nil || ringID == "" {
+		return nil, err // a ring this import creates has no events yet
+	}
+	seen := false
+	for _, k := range ro.keys {
+		if k == key {
+			seen = true
+			continue
+		}
+		if !seen {
+			continue
+		}
+		id, err := domain.IDByKey(pl.q, "events", k)
+		if err != nil {
+			return nil, err
+		}
+		if id == "" {
+			continue
+		}
+		ev, err := domain.GetEvent(pl.q, id)
+		if err != nil {
+			return nil, err
+		}
+		if ev != nil && ev.RingID == ringID {
+			return &domain.Place{BeforeKey: k}, nil
+		}
+	}
+	return nil, nil
+}
+
+// onFloor reports whether one of the event's entries is its ring's current
+// entry, or in its current pair.
+func (pl *planner) onFloor(ev *domain.Event) (bool, error) {
+	current, err := domain.CurrentEntries(pl.q, ev.RingID)
+	if err != nil {
+		return false, err
+	}
+	for _, id := range current {
+		en, err := domain.GetEntry(pl.q, id)
+		if err != nil {
+			return false, err
+		}
+		if en != nil && en.EventID == ev.ID {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func copyLabels(m map[string]string) map[string]string {
@@ -618,11 +735,11 @@ func (pl *planner) entries() error {
 	// the entry before it in the file. A new entry goes after the entry
 	// before it in the file, or before the next existing one when it is
 	// first, or at the end. Entries not in the file keep their places.
-	order := map[string]*eventOrder{}
+	order := map[string]*orderWalk{}
 	for _, en := range pl.f.Entries {
 		ek := string(en.Event)
 		if order[ek] == nil {
-			order[ek] = &eventOrder{}
+			order[ek] = &orderWalk{}
 		}
 		order[ek].keys = append(order[ek].keys, string(en.Key))
 	}
@@ -738,16 +855,17 @@ func (pl *planner) entries() error {
 	return nil
 }
 
-// eventOrder tracks the running-order walk over one event's file entries.
-type eventOrder struct {
-	keys     []string // the event's entries in file order
-	anchor   string   // the previous file entry (record key), "" at the start
-	lastStay string   // current order key of the last existing entry that stays
+// orderWalk tracks the walk over the file's records of one group in the
+// file's order: one event's entries, or one ring's events.
+type orderWalk struct {
+	keys     []string // the group's records in file order
+	anchor   string   // the previous file record in its place (record key), "" at the start
+	lastStay string   // current order key of the last existing record that stays
 }
 
 // nextExisting finds the first entry after key in the file's order for this
 // event that already exists in the competition.
-func (eo *eventOrder) nextExisting(pl *planner, key string) string {
+func (eo *orderWalk) nextExisting(pl *planner, key string) string {
 	seen := false
 	for _, k := range eo.keys {
 		if k == key {
@@ -765,7 +883,7 @@ func (eo *eventOrder) nextExisting(pl *planner, key string) string {
 }
 
 // placeNew says where a new entry goes.
-func (pl *planner) placeNew(eo *eventOrder, key string) (*domain.Place, error) {
+func (pl *planner) placeNew(eo *orderWalk, key string) (*domain.Place, error) {
 	if eo.anchor != "" {
 		return &domain.Place{AfterKey: eo.anchor}, nil
 	}

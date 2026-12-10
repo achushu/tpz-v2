@@ -47,6 +47,11 @@ type Server struct {
 	// (17.6), so that the program can restart what reads it.
 	Backups   *backup.Service
 	OnRestore func()
+	// Advance reports a ring's pending auto-advance: the entry it is to
+	// advance from and the instant it is due (ring.Advancer.Due). The ring
+	// view of the head judge and organizer carries it (5.12); nil means no
+	// view does.
+	Advance func(ringID string) (from string, due domain.Instant, ok bool)
 	// OnThresholds is told of every threshold change, so that the program
 	// can keep them across restarts (19.3).
 	OnThresholds func(health.Thresholds)
@@ -503,6 +508,13 @@ func (g *Server) refreshDevice(device string) {
 		sc.rings[seat.RingID] = true
 	}
 	g.refresh(sc)
+}
+
+// RefreshRing refreshes one ring's connections, and the organizer's, after
+// something outside the log changed what their views show: an auto-advance
+// armed for the ring (5.12). A view that reads the same is not sent again.
+func (g *Server) RefreshRing(ringID string) {
+	g.refresh(scope{rings: map[string]bool{ringID: true}})
 }
 
 // refreshOrganizers refreshes the organizer connections only.

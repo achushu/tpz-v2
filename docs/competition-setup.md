@@ -59,7 +59,8 @@ day are [operator-guide.md](operator-guide.md), [head-judge-guide.md](head-judge
 - **Charging.** Judge tablets should be on chargers; the readiness check warns under 50% while not
   charging and the health rating flags low battery (19.4). The display's TV or laptop should be on
   mains.
-- **Language** is per device, from the switch in the header, and survives reloads (20.5). The public
+- **Language** is per device and survives reloads (20.5): a judging device chooses it on the home
+  page, beside the rings and the seats, and the admin and results applications in their header. The public
   display's language is the organizer's setting.
 - **One tab per device.** Two tabs of the same application on one device would hold the same identity
   and confuse the seat; close the extra tab.
@@ -73,10 +74,10 @@ device. Nothing it does touches a real competition's location.
 
 ## First start
 
-1. Unpack the package and run `tpz serve` (on Windows, `tpz.exe serve`). The terminal shows the
+1. Unpack the package, which holds one folder called `tpz-v2`, and in that folder run `tpz serve` (on Windows, `tpz.exe serve`). The terminal shows the
    address, the other addresses of the machine, and a scannable code for the first, and opens the
    organizer application in the machine's browser (`-no-open` starts without it).
-2. If the browser did not open, open `<address>/organizer` on the laptop. The first-start page asks for the organizer account's name
+2. If the browser did not open, open `<address>/admin` on the laptop. The first-start page asks for the organizer account's name
    and password; there is no default (21.3). To continue a competition from another machine, use *Or
    restore a backup* on the same page instead ([backup-and-swap.md](backup-and-swap.md)).
 3. Create the competition: name, theme, rings; or import a competition file — the host's spreadsheet
@@ -121,8 +122,10 @@ asks a second time; nothing already entered is lost, but the ring waits while th
 The page offers this only on the server machine: from any other device it says so, because a session
 overheard on the venue network must not be able to replace the program (21.7).
 
-**With the server stopped.** Unpack the zip and run `update.bat` in it (on other systems,
-`./update.sh <installation folder>`). It asks for the installation's folder — the one holding
+**With the server stopped.** Unpack the zip to a folder of its own, not where the installation's
+folder is: every version's zip holds a folder called `tpz-v2`, and unpacked beside an installation of
+that name it would write over the installation's files. Run `update.bat` in the unpacked folder (on
+other systems, `./update.sh <installation folder>`). It asks for the installation's folder — the one holding
 `tpz.exe` — and offers it by itself when the zip was unpacked inside that folder. It refuses while
 the server is running. An installation from before this feature existed takes its first update this
 way. If the competition's location is not the folder `competition` inside the installation, run the
