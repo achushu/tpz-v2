@@ -206,10 +206,17 @@ func (c *TimerStart) apply(tx *sql.Tx) error {
 }
 
 // TimerStop stops one routine's timer at the tap's instant. Routines of a
-// pair stop separately (23.6).
+// pair stop separately (23.6). A stop that finds the timer stopped is a
+// late tap and is refused as stale, so that two seats tapping at nearly the
+// same moment produce one stop, recorded with whoever was first (6.3) —
+// unless it is sent with Again: the stop was pressed on a timer its device
+// showed as stopped, to take the time again (6.4). That one replaces the
+// stop instant, the start standing, where its instant is the later of the
+// two; the latest such press is the routine's time.
 type TimerStop struct {
 	Entry string      `json:"entry"`
 	At    Instant     `json:"at"`
+	Again bool        `json:"again,omitempty"`
 	By    store.Actor `json:"by"`
 }
 
@@ -230,8 +237,14 @@ func (c *TimerStop) prepare(p *prep) error {
 	switch {
 	case t == nil:
 		return reject(CodeStale, "entry", "the timer has not been started")
-	case t.Stop != nil:
+	case t.Stop != nil && !c.Again:
 		return &Rejection{Code: CodeStale, Field: "entry", Message: fmt.Sprintf("the timer was already stopped by the %s at %s; this tap is not recorded", actorName(t.StoppedBy), t.Stop.Wall.Format("15:04:05.000")), Details: t}
+	case t.Stop != nil:
+		// Taken again: only a later press moves the stop, so that of two the later stands
+		// whichever arrives first.
+		if d, _ := c.At.Since(*t.Stop); d <= 0 {
+			return &Rejection{Code: CodeStale, Field: "entry", Message: fmt.Sprintf("the timer was stopped later, by the %s at %s; this tap is not recorded", actorName(t.StoppedBy), t.Stop.Wall.Format("15:04:05.000")), Details: t}
+		}
 	}
 	if d, _ := c.At.Since(*t.Start); d < 0 {
 		return reject(CodeInvalid, "at", "the stop instant is before the start")

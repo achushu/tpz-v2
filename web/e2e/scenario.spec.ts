@@ -163,8 +163,15 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
 
     // ---- the timekeeper starts the routine (6.1); marks do not depend on it (8.1) ----
     await expect(timekeeper.page.getByTestId('timekeeper')).toBeVisible();
+    // The timekeeper's timer (6.8): who started or stopped it, then Reset, then the time; no
+    // limits; and Start as wide as the Stop that takes its place.
+    await expect(timekeeper.page.getByTestId('timer').locator('[data-testid="timer-state"] + [data-testid^="reset-"] + [data-testid="clock"]')).toHaveText('0:00.0');
+    await expect(timekeeper.page.getByTestId('timer-state')).toHaveText('Not started');
+    await expect(timekeeper.page.getByTestId('limits')).toHaveCount(0);
+    const startWidth = (await timekeeper.page.getByTestId('start').boundingBox())!.width;
     await timekeeper.page.getByTestId('start').click();
-    await expect(timekeeper.page.getByTestId('timer-state')).toContainText('Running');
+    await expect(timekeeper.page.getByTestId('timer-state')).toHaveText('Running · by Timekeeper');
+    expect(Math.abs((await timekeeper.page.locator('[data-testid^="stop-"]').boundingBox())!.width - startWidth)).toBeLessThan(1);
     // The head judge's timer sits in the routine's card, beside the result.
     await expect(head.page.getByTestId('hj-routine-' + weiEntry).getByTestId('timer')).toContainText('0:0');
     // The display shows the running time only when the organizer configures it to (6.1).
@@ -429,13 +436,51 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     await head.page.keyboard.press('Escape');
     await expect(head.page.getByTestId('explain-dialog')).toHaveCount(0);
 
-    // The timekeeper stops; the routine is under the limit. No deduction is applied (6.7): the head
-    // judge's timer panel has the time deduction input, with over or under and the seconds filled
-    // from the timer and the amount left to enter. The timekeeper is offered none.
+    // The timekeeper stops; the routine is under the limit. No deduction is applied (6.7): Add time
+    // deduction, under the timer in the head judge's timer panel, opens the time deduction's
+    // dialog, with over or under and the seconds filled from the timer and the amount left to
+    // enter. The timekeeper is offered none. On the head judge's screen the limits stand beside
+    // the panel's title and the under directly above the button, and what is unsent is not
+    // counted in the timer's panel.
+    await expect(head.page.getByTestId('timer').getByTestId('time-assessment')).toHaveCount(0);
     await timekeeper.page.getByTestId('stop-' + weiEntry).click();
-    await expect(timekeeper.page.getByTestId('time-assessment')).toContainText('Under');
-    await expect(timekeeper.page.getByTestId('time-deduction')).toHaveCount(0);
+    // The timekeeper's screen says neither the limits nor the under: the time alone, coloured.
+    await expect(timekeeper.page.getByTestId('timer-state')).toContainText('Stopped at');
+    await expect(timekeeper.page.getByTestId('clock')).toHaveClass(/under/);
+    await expect(timekeeper.page.getByTestId('time-assessment')).toHaveCount(0);
+    await expect(timekeeper.page.getByTestId('time-open')).toHaveCount(0);
+    await expect(head.page.getByTestId('timer').locator('[data-testid="time-assessment"]:has(+ [data-testid="time-open"])')).toContainText('Under');
+    await expect(head.page.getByTestId('timer').getByTestId('limits')).toHaveCount(0);
+    await expect(head.page.getByTestId('timer-unsent')).toHaveCount(0);
     const before = (await head.page.getByTestId('result').textContent()) || '';
+    await expect(head.page.getByTestId('time-deduction')).toHaveCount(0);
+    await expect(head.page.locator('[data-testid="timer-title"] + [data-testid="limits"]')).toContainText('Limits:');
+    await expect(head.page.getByTestId('time-open')).toHaveText('Add time deduction');
+    // The timer's buttons stand at the two sides of the time, Reset at the left and Stop (still
+    // Stop, now that it is stopped) at the right, each as tall as the time, the under and Add
+    // time deduction together and as wide as the other (11.12).
+    const clockBox = (await head.page.getByTestId('timer').getByTestId('clock').boundingBox())!;
+    const openBox = (await head.page.getByTestId('time-open').boundingBox())!;
+    const stopBox = (await head.page.getByTestId('stop-' + weiEntry).boundingBox())!;
+    const resetBox = (await head.page.getByTestId('reset-' + weiEntry).boundingBox())!;
+    await expect(head.page.getByTestId('stop-' + weiEntry)).toHaveText('Stop');
+    await expect(head.page.getByTestId('reset-' + weiEntry)).toHaveText('Reset');
+    await expect(head.page.getByTestId('restart-' + weiEntry)).toHaveCount(0);
+    expect(stopBox.x).toBeGreaterThanOrEqual(Math.max(clockBox.x + clockBox.width, openBox.x + openBox.width));
+    expect(resetBox.x + resetBox.width).toBeLessThanOrEqual(Math.min(clockBox.x, openBox.x));
+    for (const box of [stopBox, resetBox]) {
+      expect(Math.abs(box.y - clockBox.y)).toBeLessThan(1);
+      expect(Math.abs(box.y + box.height - (openBox.y + openBox.height))).toBeLessThan(1);
+    }
+    expect(Math.abs(stopBox.width - resetBox.width)).toBeLessThan(1);
+    // The three panels are as wide as each other where the row has room for them (11.12), and
+    // Add time deduction is on one line.
+    const panelWidths = await head.page.locator('.score-row .score-panel').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width));
+    expect(panelWidths).toHaveLength(3);
+    expect(Math.max(...panelWidths) - Math.min(...panelWidths)).toBeLessThan(1);
+    expect(openBox.height).toBeLessThan(40);
+    await head.page.getByTestId('time-open').click();
+    await expect(head.page.getByTestId('time-deduction')).toBeVisible();
     await expect(head.page.getByTestId('time-which')).toHaveValue('under');
     await expect(head.page.getByTestId('time-seconds')).toHaveValue(/^\d+(\.\d)?$/);
     await expect(head.page.getByTestId('time-amount')).toHaveValue('');
@@ -443,12 +488,42 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     await expect(head.page.getByTestId('result')).toHaveText(before);
     // The form that adds any other adjustment is closed until asked for (11.3).
     await expect(head.page.getByTestId('adjust-form')).toHaveCount(0);
+    // Cancel closes the dialog with nothing added; adding closes it too.
     await head.page.getByTestId('time-amount').fill('0.20');
-    await expect(head.page.getByTestId('time-typed')).toBeVisible();
-    await head.page.getByTestId('time-add').click();
-    await expect(head.page.getByTestId('adjustment')).toHaveCount(1);
-    await expect(head.page.getByTestId('adjustment')).toContainText(/Time: under by [\d.]+ s/);
+    await head.page.getByTestId('time-cancel').click();
+    await expect(head.page.getByTestId('time-deduction')).toHaveCount(0);
+    await expect(head.page.getByTestId('adjustment')).toHaveCount(0);
+    await head.page.getByTestId('time-open').click();
     await expect(head.page.getByTestId('time-amount')).toHaveValue('');
+    await expect(head.page.getByTestId('time-which')).toHaveValue('under');
+    // The amount is taken without the 0 before its point, and stated in full.
+    await head.page.getByTestId('time-amount').fill('.');
+    await expect(head.page.getByTestId('time-add')).toBeDisabled();
+    await head.page.getByTestId('time-amount').fill('.2');
+    await expect(head.page.getByTestId('time-add')).toBeEnabled();
+    await head.page.getByTestId('time-add').click();
+    await expect(head.page.getByTestId('time-deduction')).toHaveCount(0);
+    // The deduction stands as a badge in the button's place, stating it, and is not a row among
+    // the adjustments; the panels stay as wide as each other. The badge's x removes the
+    // deduction: the result is what it was and the button is back. Added again, it stays.
+    const timeBadge = head.page.getByTestId('timer').locator('[data-testid="time-assessment"] + [data-testid="time-deduction-badge"]');
+    await expect(timeBadge).toHaveText(/^0\.2\s·\sunder\s[\d.]+\ss×$/);
+    // The badge is as tall as the button it stands for, so nothing moves when it comes or goes.
+    expect(Math.abs((await timeBadge.boundingBox())!.height - openBox.height)).toBeLessThan(1);
+    await expect(head.page.getByTestId('time-open')).toHaveCount(0);
+    await expect(head.page.getByTestId('adjustment')).toHaveCount(0);
+    await expect(head.page.getByTestId('result')).not.toHaveText(before);
+    const withBadge = await head.page.locator('.score-row .score-panel').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width));
+    expect(Math.max(...withBadge) - Math.min(...withBadge)).toBeLessThan(1);
+    await timeBadge.getByTestId('time-deduction-remove').click();
+    await expect(timeBadge).toHaveCount(0);
+    await expect(head.page.getByTestId('time-open')).toBeVisible();
+    await expect(head.page.getByTestId('result')).toHaveText(before);
+    await head.page.getByTestId('time-open').click();
+    await head.page.getByTestId('time-amount').fill('0.20');
+    await head.page.getByTestId('time-add').click();
+    await expect(timeBadge).toBeVisible();
+    await expect(head.page.getByTestId('adjustment')).toHaveCount(0);
     await expect(head.page.getByTestId('result')).not.toHaveText(before);
 
     // ---- publish: one confirmation with competitor and result (11.5) ----
@@ -694,13 +769,15 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     const advanceBox = (await advance.boundingBox())!;
     // The whole sentence is on its one line, not cut short.
     expect(await advance.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-    const nextBox = (await head.page.getByTestId('hide-completed').boundingBox())!;
+    // Measured on the page, not in the window: the page returns to its top with the next competitor (20.11).
+    const pageY = async () => (await head.page.getByTestId('hide-completed').boundingBox())!.y + await head.page.evaluate(() => window.scrollY);
+    const nextY = await pageY();
     await head.page.getByTestId('next').click();
     await expect(head.page.getByTestId('hdr-competitor')).toHaveText('Kim Lee');
     await expect(advance).toHaveAttribute('data-shown', 'false');
     await expect(advance).toBeHidden();
     expect((await advance.boundingBox())!.height).toBe(advanceBox.height);
-    expect((await head.page.getByTestId('hide-completed').boundingBox())!.y).toBe(nextBox.y);
+    expect(await pageY()).toBe(nextY);
     await expect(head.page.getByTestId('notices')).toContainText('Panel positions changed');
     // Hide completed events (5.11): the IWUF event, both its routines published, leaves the event
     // order with its competitors; the rows that stay keep their places in the ring's order.
@@ -714,6 +791,70 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     await expect(head.page.locator('.order .row.current').getByTestId('order-n')).toHaveText(kimNumber!);
     await head.page.getByTestId('hide-completed').uncheck();
     await expect(orderEvents).toHaveCount(eventsShown);
+    // The head judge's timer (6.4, 11.12). Reset waits for something to reset. Start becomes Stop
+    // and stays Stop: pressed again it takes the time again from the same start, which the
+    // timekeeper sees too. Reset alone, after its one confirmation, discards the timing and
+    // brings Start back.
+    const hjTimer = head.page.getByTestId('timer');
+    const hjReset = hjTimer.locator('[data-testid^="reset-"]');
+    const hjStop = hjTimer.locator('[data-testid^="stop-"]');
+    await expect(hjReset).toBeDisabled();
+    await hjTimer.getByTestId('start').click();
+    await expect(hjTimer.getByTestId('clock')).toHaveClass(/running/);
+    await expect(hjReset).toBeEnabled();
+    await hjStop.click();
+    await expect(hjTimer.getByTestId('clock')).not.toHaveClass(/running/);
+    await expect(hjStop).toHaveText('Stop');
+    await expect(hjTimer.getByTestId('start')).toHaveCount(0);
+    const firstTime = (await hjTimer.getByTestId('clock').textContent())!;
+    await expect(timekeeper.page.getByTestId('timer-state')).toHaveText(new RegExp('Stopped at ' + firstTime.replace('.', '\\.')));
+    await head.page.waitForTimeout(700);
+    await hjStop.click();
+    await expect(hjTimer.getByTestId('clock')).not.toHaveText(firstTime);
+    await expect(hjTimer.getByTestId('clock')).not.toHaveClass(/running/);
+    const secondTime = (await hjTimer.getByTestId('clock').textContent())!;
+    await expect(timekeeper.page.getByTestId('timer-state')).toHaveText(new RegExp('Stopped at ' + secondTime.replace('.', '\\.')));
+    await expect(hjTimer.getByTestId('timer-late')).toHaveCount(0);
+    await hjReset.click();
+    await expect(head.page.getByTestId('reset-confirm')).toContainText('Reset the timer? The recorded ' + secondTime + ' is discarded.');
+    await head.page.getByTestId('reset-confirm').getByTestId('confirm-yes').click();
+    await expect(hjTimer.getByTestId('start')).toBeVisible();
+    await expect(hjTimer.getByTestId('clock')).toHaveText('0:00.0');
+    await expect(hjReset).toBeDisabled();
+    await expect(timekeeper.page.getByTestId('timer-state')).toContainText('Not started');
+    // The timekeeper's buttons do the same: Stop stays and takes the time again, Reset discards.
+    const tkTimer = timekeeper.page.getByTestId('timer');
+    const tkReset = tkTimer.locator('[data-testid^="reset-"]');
+    const tkStop = tkTimer.locator('[data-testid^="stop-"]');
+    await expect(tkReset).toBeDisabled();
+    await tkTimer.getByTestId('start').click();
+    await expect(tkTimer.getByTestId('timer-state')).toContainText('Running');
+    await expect(tkReset).toBeEnabled();
+    await tkStop.click();
+    await expect(tkTimer.getByTestId('timer-state')).toContainText('Stopped at');
+    await expect(tkStop).toHaveText('Stop');
+    await expect(tkTimer.getByTestId('start')).toHaveCount(0);
+    const tkFirst = (await tkTimer.getByTestId('clock').textContent())!;
+    await timekeeper.page.waitForTimeout(700);
+    await tkStop.click();
+    await expect(tkTimer.getByTestId('clock')).not.toHaveText(tkFirst);
+    const tkSecond = (await tkTimer.getByTestId('clock').textContent())!;
+    await expect(hjTimer.getByTestId('clock')).toHaveText(tkSecond);
+    await expect(tkTimer.getByTestId('timer-late')).toHaveCount(0);
+    // The line names whoever stopped it, by seat (6.1): the head judge takes the time again, and
+    // the timekeeper's screen names the head judge in place of the timekeeper.
+    await expect(tkTimer.getByTestId('timer-state')).toHaveText('Stopped at ' + tkSecond + ' · by Timekeeper');
+    await head.page.waitForTimeout(300);
+    await hjStop.click();
+    await expect(tkTimer.getByTestId('clock')).not.toHaveText(tkSecond);
+    const tkThird = (await tkTimer.getByTestId('clock').textContent())!;
+    await expect(tkTimer.getByTestId('timer-state')).toHaveText('Stopped at ' + tkThird + ' · by Head judge');
+    await tkReset.click();
+    await expect(timekeeper.page.getByTestId('reset-confirm')).toContainText('Reset the timer? The recorded ' + tkThird + ' is discarded.');
+    await timekeeper.page.getByTestId('reset-confirm').getByTestId('confirm-yes').click();
+    await expect(tkTimer.getByTestId('timer-state')).toHaveText('Not started');
+    await expect(tkTimer.getByTestId('start')).toBeVisible();
+    await expect(hjTimer.getByTestId('start')).toBeVisible();
     const scoreJudges: Device[] = [];
     for (const j of judges) {
       if (j === b1) continue;

@@ -38,6 +38,13 @@ itself after ten seconds; a message from the organizer, a warning and an error s
    order (5.3), crossing into the next event when this one is done (5.7). Every device follows.
    **Previous** and the running order let you go to any entry, including one already published.
 2. **Timing.** The timekeeper starts and stops the timer; you can too, and so can both at once (6.1).
+   In the **Timer** panel the button at the right is **Start**, and **Stop** from the start on. It
+   stays **Stop** once the timer is stopped: press it again and the time is taken again, from the
+   same start to that press, which is how a stop pressed too early is put right (6.4). **Reset**,
+   at the left, discards the timing after one confirmation and brings **Start** back.
+   Where the ruleset has time limits for the event, the panel names them beside its title and,
+   once the timer is stopped, says *Over by …*, *Under by …* or *Within the limits* under the
+   time (6.7). The timekeeper's screen says neither.
    Timed marks do not depend on the timer (8.1).
 3. **Inputs arrive** position by position. A score position shows its value; a position that has not
    finished is named. A difficulty panel is a **matrix** (11.15): a column for each declared movement
@@ -65,8 +72,10 @@ itself after ten seconds; a message from the organizer, a warning and an error s
    right of the dialog, a click outside it or Esc closes it without entering anything. Once
    the position has a score its button is **Reopen**: reopen it, and **Enter on behalf** is back for
    the corrected number.
-6. **Deductions and adjustments** (11.3, 11.4, 6.7). There are three inputs; whatever is added is
-   listed under **Adjustments**, where **Remove** takes it off again before publishing.
+6. **Deductions and adjustments** (11.3, 11.4, 6.7). There are three inputs. A deduction by code
+   and a time deduction each become a badge where they were added, whose **×** takes them off
+   again; anything else is listed under **Adjustments**, where **Remove** does. All of it can be
+   taken off until you publish.
    - **Add deduction**, under the A panel's title and above its list of matched deductions: type a deduction code (`70A` or `70a`: codes
      are taken in either case), read its value and name beside the box, and press **Add** or Enter.
      In IWUF events a deduction added by its code — an A-panel code or a choreography code (80 to
@@ -74,18 +83,22 @@ itself after ten seconds; a message from the organizer, a warning and an error s
      component drops, the explanation lists it under A as the head judge's, and the A panel's graph
      names it under *Head judge's deductions* as a badge, and it is not listed among the adjustments. Hover over the
      badge for its code, value and description; the **×** on the badge deletes that deduction.
-   - **Time deduction**, under the timer: enter the amount, choose **Over** or **Under**, and give
-     the seconds. Over or under and the seconds are filled in from the timer when it shows the
-     routine outside the limits, and you can change them; the amount is always yours to enter, and
-     nothing is deducted until you press **Add**. It is taken off the result, with a reason such
-     as *Time: over by 3.2 s*.
+   - **Add time deduction**, under the timer, opens the time deduction: enter the amount,
+     choose **Over** or **Under**, and give the seconds. Over or under and the seconds are filled
+     in from the timer when it shows the routine outside the limits (the timer's panel names the
+     limits beside its title and says *Over by …* or *Under by …* above the button), and you can change them; the amount is always
+     yours to enter, and nothing is deducted until you press **Add**. It is taken off the result,
+     with a reason such as *Time: over by 3.2 s*. **Cancel** or Esc closes it with nothing added.
+     Once added, the deduction stands in the button's place as a badge, such as *0.2 · over 3.2 s*,
+     and is not listed among the adjustments. The **×** on the badge removes the deduction, and
+     **Add time deduction** is back.
    - **Add adjustment**, under **Adjustments**, opens the form for anything else: an amount, in the
      ruleset's increment, and a reason. Typing a deduction code as the reason fills in the code's
      value and records the adjustment under that code, as **Add deduction** does; change the amount
      and it is added as typed instead. An amount and a reason are taken off the result.
 
    The result is the same whether a deduction counts on the A score or on the result. Something
-   typed into any of the three and not added is pointed out beside it.
+   typed into **Add deduction** or the adjustment's form and not added is pointed out beside it.
 7. **Publish** (11.5, 11.6). The confirmation shows the result and the components, and names every
    problem: a position without input, a judge not *Done*, a declaration issue. The list keeps up
    while the confirmation is open, so a judge who finishes coding or gives *Done* leaves it as you

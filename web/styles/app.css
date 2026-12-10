@@ -174,16 +174,29 @@ select.lang { font: inherit; padding: 6px 10px; border-radius: var(--radius); bo
 .timer { display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .timer .clock { font-size: 5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .timer .clock.running { color: var(--ok); } .timer .clock.over { color: var(--bad); } .timer .clock.under { color: var(--warn); }
+/* a routine's timer: its lines centred, its Stop as wide as Start is */
+.timer .timer-row { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; }
 .timer .controls { display: flex; gap: 12px; width: 100%; }
 .timer .controls .btn { flex: 1; min-height: 120px; font-size: 2rem; }
 .timekeeper .timer .clock { font-size: 22vw; }
 .timekeeper .timer .controls .btn { min-height: 28vh; }
-/* the head judge's timer: small, at the left of the result, centred in its panel */
+/* the head judge's timer: small, at the left of the result. The time, the under or over and Add
+   time deduction are a column in the middle of the panel, between the timer's two buttons — Reset
+   at the left, Start or Stop at the right — which are as wide as each other and as tall as the column.
+   The buttons narrow before the column does, and none of the three goes below what it needs: that
+   width is what the timer's panel asks of the row (see .score-row) */
 .timer.compact { align-items: center; gap: 4px; min-width: 170px; font-size: .85rem; text-align: center; }
+.timer.compact .timer-body { display: flex; align-items: stretch; justify-content: center; gap: 8px; width: 100%; }
+.timer.compact .timer-main { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+.timer.compact .timer-side { flex: 0 1000 88px; min-width: 64px; display: flex; flex-direction: column; gap: 4px; }
+.timer.compact .timer-side:empty { display: none; }
 .timer.compact .timer-row { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .timer.compact .clock { font-size: 1.9rem; line-height: 1.1; }
 .timer.compact .controls { width: auto; }
 .timer.compact .btn, .timer.compact .controls .btn { flex: none; min-height: 40px; padding: 0 16px; font-size: 1rem; }
+.timer.compact .timer-side .btn { flex: 1 1 auto; width: 100%; padding: 0 4px; font-size: 1.1rem; }
+/* under or over, above Add time deduction: its line is kept when there is nothing to say */
+.timer .limits.idle { visibility: hidden; }
 
 /* head judge (laptop) */
 body.head { font-size: 16px; }
@@ -264,14 +277,17 @@ body.head { font-size: 16px; }
 .add-deduction { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 4px 0 8px; font-size: .9rem; }
 .add-deduction label { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); }
 .add-deduction input { font: inherit; width: 110px; min-height: calc(var(--tap) * 2 / 3); padding: 4px 10px; border: 2px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--fg); }
-.add-deduction .btn.small, .time-deduction .btn.small, .adjustments .panel-head .btn.small { font-size: .85rem; }
-/* Time deduction (6.7), under the timer in its panel */
-.time-deduction { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-size: .85rem; }
-.time-deduction h4 { margin: 0; font-size: .8rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
-.time-deduction .td-fields { display: grid; grid-template-columns: 1fr 1.3fr 1fr; gap: 6px; }
-.time-deduction label { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.time-deduction label span { font-size: .7rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.time-deduction input, .time-deduction select { font: inherit; width: 100%; min-width: 0; min-height: 36px; padding: 2px 6px; border: 2px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--fg); }
+.add-deduction .btn.small, .adjustments .panel-head .btn.small { font-size: .85rem; }
+/* The timer's panel: the limits beside its title; the time deduction's (6.7) button under the timer, its three fields in a row of its dialog */
+.score-row .score-panel .panel-head { flex-wrap: wrap; gap: 4px 12px; margin-bottom: 0; }
+.score-row .score-panel .panel-head .muted { font-size: .85rem; }
+.timer.compact .btn.small { min-height: calc(var(--tap) * 2 / 3); padding: 0 8px; font-size: .8rem; white-space: nowrap; }
+/* a time deduction that was added, in the button's place and as tall: a badge like a head judge's deduction on the time graph */
+.timer.compact .mg-badge { min-height: calc(var(--tap) * 2 / 3); padding: 0 4px 0 8px; border-radius: 16px; font-size: .8rem; text-align: left; }
+.timer.compact .mg-badge-x { flex: none; min-height: 24px; min-width: 24px; padding: 0; font-size: 1.1rem; }
+.td-fields { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; align-items: end; margin-top: 12px; }
+.td-fields .field { margin: 0; min-width: 0; }
+.td-fields input, .td-fields select { width: 100%; min-width: 0; }
 .mark-graph .mg-who small { line-height: 16px; font-size: .75rem; }
 .mark-graph .mg-seat .ok { color: var(--ok); }
 .mark-graph .mg-plot { position: relative; flex: 1; min-width: 0; }
@@ -291,10 +307,10 @@ body.head { font-size: 16px; }
 .mark-graph .mg-readout { margin: 0 0 6px; font-weight: 600; }
 /* the head judge's own deductions (11.3): a badge each, with the x that removes it */
 .mark-graph .mg-head-judge { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
-.mark-graph .mg-badge { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); line-height: 1.2; }
-.mark-graph .mg-badge b:only-child { padding-right: 6px; }
-.mark-graph .mg-badge-x { font: inherit; font-size: 1.1rem; line-height: 1; min-width: 28px; min-height: 28px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
-.mark-graph .mg-badge-x:hover, .mark-graph .mg-badge-x:focus { background: var(--line); color: var(--fg); }
+.mg-badge { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); line-height: 1.2; }
+.mg-badge > :only-child { padding-right: 6px; }
+.mg-badge-x { font: inherit; font-size: 1.1rem; line-height: 1; min-width: 28px; min-height: 28px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
+.mg-badge-x:hover, .mg-badge-x:focus { background: var(--line); color: var(--fg); }
 .mark-graph .mg-key { display: inline-block; vertical-align: -2px; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--fg); }
 .mark-graph .mg-key.coded { background: var(--fg); }
 .mark-graph .mg-key.bar { width: 0; border-radius: 0; border: 0; border-left: 1px solid var(--accent); opacity: .45; margin: 0 6px; }
@@ -323,10 +339,15 @@ body.head { font-size: 16px; }
 .check-matrix .failed { color: var(--bad); }
 .check-matrix .live { opacity: .45; } /* marked, not yet submitted */
 .check-matrix .cm-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: .85rem; }
-.score-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; align-items: stretch; }
-.score-row .score-panel { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
+.score-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: stretch; }
+/* The three panels are as wide as each other wherever a third of the row holds the timer's panel,
+   which is never narrower than its buttons and its time need. Where a third is too little, the
+   timer's panel keeps that width and the others share the rest; where the others would then fall
+   under 190 pixels, the last panel goes below */
+.score-row .score-panel { flex: 1 1 0; display: flex; flex-direction: column; gap: 6px; min-width: 190px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
+.score-row .score-panel.timer-panel { min-width: auto; }
 /* a panel's title (Timer, Result) at its top left; the result and its components centred below it */
-.score-row .score-panel > h3 { margin: 0; align-self: flex-start; text-align: left; }
+.score-row .score-panel > h3 { display: flex; align-items: center; min-height: calc(var(--tap) * 2 / 3); margin: 0; align-self: flex-start; text-align: left; }
 .score-row .score-body { flex: 1; display: flex; flex-direction: column; gap: 6px; align-items: center; justify-content: center; }
 .score-row .score-side { align-items: center; justify-content: center; text-align: center; }
 .score-row .score-side p { margin: 0; }

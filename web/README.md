@@ -6,7 +6,7 @@ by `embed.go`.
 
 | Path | Bundle | What it is |
 |---|---|---|
-| `apps/device` | `device.js` | Home page at `/` (a ring to judge at, a ring's display or the venue board, the admin panel), a ring's seats, judge app (score entry, timed marks, difficulty confirmation by the seat's panel position) and timekeeper app, chosen by the seat the device holds now |
+| `apps/device` | `device.js` | Home page at `/` (a ring to judge at, a ring's display or the venue board, the results page, the admin panel), a ring's seats, judge app (score entry, timed marks, difficulty confirmation by the seat's panel position) and timekeeper app, chosen by the seat the device holds now |
 | `apps/head` | `head.js` | Head judge application |
 | `apps/display` | `display.js` | Ring display at `/display/<ring id>`; the venue board at `/display/venue` |
 | `apps/organizer` | `organizer.js` | Organizer application at `/admin`: setup, import with the CSV mapping, roster, events and rings, seats and layouts, rulesets, operations, results (tie resolution, all-around configuration, public results, feed and relay keys), audit, timing |

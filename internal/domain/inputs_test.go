@@ -139,6 +139,47 @@ func TestUSWUScoringFlow(t *testing.T) {
 		t.Errorf("after removal: %s %v", c.Final(), c.Inputs.Adjustments)
 	}
 
+	// A time deduction (6.7) is an amount with over or under and the seconds in place of a
+	// reason: the reason is written from them, the head judge's view lists it apart from the
+	// other adjustments, and removing it is removing the adjustment.
+	err = r.as(r.head, "", &AdjustmentAdd{Entry: d, Value: "0.2", Time: &AdjustmentTime{Which: "long", Seconds: "3"}})
+	rejectedWith(t, err, CodeInvalid, "time.which must be one of over, under")
+	err = r.as(r.head, "", &AdjustmentAdd{Entry: d, Value: "0.2", Time: &AdjustmentTime{Which: TimeOver, Seconds: "0"}})
+	rejectedWith(t, err, CodeInvalid, "not a number of seconds")
+	err = r.as(r.head, "", &AdjustmentAdd{Entry: d, Code: "99", Time: &AdjustmentTime{Which: TimeOver, Seconds: "3"}})
+	rejectedWith(t, err, CodeInvalid, "not a code")
+	// The amount and the seconds are written out in full however they were typed (.2, 3.20).
+	r.must(r.as(r.head, "", &AdjustmentAdd{Entry: d, Value: ".2", Time: &AdjustmentTime{Which: TimeOver, Seconds: " 3.20 "}}))
+	timeDeductionsSeen := func() []ViewTimeDeduction {
+		var out []ViewTimeDeduction
+		r.read(func(tx *sql.Tx) error {
+			head := r.seats["Head judge"]
+			view, err := r.m.BuildRingView(tx, r.ring, Viewer{Seat: &head})
+			if err != nil {
+				return err
+			}
+			for _, vr := range view.Current {
+				if vr.Entry == d {
+					out = vr.TimeDeductions
+				}
+			}
+			return nil
+		})
+		return out
+	}
+	c = r.calc(d)
+	td := timeDeductionsSeen()
+	if len(c.Inputs.Adjustments) != 2 || c.Inputs.Adjustments[1].Reason != "Time: over by 3.2 s" || c.Final() != "8.10" {
+		t.Errorf("time deduction: %s %+v", c.Final(), c.Inputs.Adjustments)
+	}
+	if len(td) != 1 || td[0] != (ViewTimeDeduction{ID: c.Inputs.Adjustments[1].ID, Value: "0.2", Which: TimeOver, Seconds: "3.2"}) {
+		t.Errorf("time deductions in the head judge's view: %+v", td)
+	}
+	r.must(r.as(r.head, "", &AdjustmentRemove{Entry: d, Adjustment: td[0].ID}))
+	if c, td := r.calc(d), timeDeductionsSeen(); c.Final() != "8.30" || len(c.Inputs.Adjustments) != 1 || len(td) != 0 {
+		t.Errorf("after removing the time deduction: %s %+v %+v", c.Final(), c.Inputs.Adjustments, td)
+	}
+
 	// Timing with a limit: USWU has none, so no assessment.
 	r.must(r.as(r.tk, "", &TimerStart{Entry: d, At: at(10)}))
 	r.must(r.as(r.tk, "", &TimerStop{Entry: d, At: at(70)}))

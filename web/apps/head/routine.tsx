@@ -9,7 +9,8 @@
 // behalf, the own score, adjustments (an amount and a reason, or a deduction
 // code typed as the reason) with their form closed until asked for, a
 // deduction by its code above a timed-marks panel's time graph (11.3), a time
-// deduction beside the timer (6.7), reopening a
+// deduction in a dialog opened from under the timer and then a badge in the
+// button's place, which removes it (6.7), reopening a
 // seat or a panel — a timed-marks position's Done included (8.8) — swapping a
 // pair's floor positions and unpairing, and the publish buttons. A position's one button is Enter on behalf until it has a
 // score, then Reopen, then Enter on behalf again (11.9). The competitor's
@@ -19,7 +20,7 @@
 // failed elements (11.15), which stands in for the panel's rows as the time
 // graph does; the declared difficulty stands above the matrix, shown and not
 // edited here: correcting it is the organizer's.
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { nameOf, t } from '../../shared/i18n';
 import { sync } from '../../shared/device';
 import { codeFor, codeHint, definition, findDeduction, rulesetsLoaded, styleGroupOf } from '../../shared/ruleset';
@@ -63,9 +64,11 @@ export function RoutineCard(props: { ring: RingView; routine: Routine; onPublish
   const [behalf, setBehalf] = useState<{ panel: Panel; position: string } | null>(null);
   const [own, setOwn] = useState(false);
   const [reopen, setReopen] = useState(false);
+  const [timeDeduction, setTimeDeduction] = useState(false);
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const published = routine.state === 'published';
+  const timeDeductions = routine.time_deductions || [];
   const partner = ring.pair && ring.current ? ring.current.find((c) => c.entry !== routine.entry) : undefined;
 
   // A timed-marks panel's positions are the lines of its time graph (11.14), not rows of the table:
@@ -135,10 +138,27 @@ export function RoutineCard(props: { ring: RingView; routine: Routine; onPublish
       {error ? <p class="error" data-testid="routine-error">{error}</p> : null}
 
       <div class="score-row">
-        <div class="score-panel">
-          <h3 data-testid="timer-title">{t('timer.title')}</h3>
-          <TimerPanel routines={[routine]} sync={s} limits={ring.time_limits} compact pair={!!ring.pair} />
-          {!published ? <TimeDeduction routine={routine} /> : null}
+        <div class="score-panel timer-panel">
+          {/* The limits stand beside the panel's title; the time deduction (6.7) is asked for under
+              the timer's under or over and entered in a dialog. */}
+          <div class="panel-head">
+            <h3 data-testid="timer-title">{t('timer.title')}</h3>
+            {ring.time_limits && ring.time_limits.length ? <span class="muted" data-testid="limits">{t('timer.limits', { limits: ring.time_limits.join('; ') })}</span> : null}
+          </div>
+          <TimerPanel routines={[routine]} sync={s} limits={ring.time_limits} compact pair={!!ring.pair}>
+            {/* Once a time deduction is added it stands here as a badge, in the button's place; its x
+                removes it, and the button is back (6.7). */}
+            {timeDeductions.map((d) => (
+              <span key={d.id} class="mg-badge" data-testid="time-deduction-badge" data-which={d.which}>
+                <span>{t('head.time.badge.' + d.which, { value: d.value, s: d.seconds })}</span>
+                {!published ? (
+                  <button type="button" class="mg-badge-x" aria-label={t('head.time.remove')} title={t('head.time.remove')}
+                    onClick={() => void run('adjustment.remove', { entry: routine.entry, adjustment: d.id })} data-testid="time-deduction-remove">×</button>
+                ) : null}
+              </span>
+            ))}
+            {!published && !timeDeductions.length ? <Button class="small" onClick={() => setTimeDeduction(true)} testid="time-open">{t('head.time.open')}</Button> : null}
+          </TimerPanel>
         </div>
         <div class="score-panel score-side">
           <h3 data-testid="result-title">{t('head.result')}</h3>
@@ -240,6 +260,7 @@ export function RoutineCard(props: { ring: RingView; routine: Routine; onPublish
       {own ? (
         <BehalfDialog panel={panels.find((p) => p.head_judge)!} position="head" routine={routine} onClose={() => setOwn(false)} />
       ) : null}
+      {timeDeduction && !published ? <TimeDeductionDialog routine={routine} onClose={() => setTimeDeduction(false)} /> : null}
       {explain && routine.explanation && routine.explanation.length ? (
         <ExplainDialog routine={routine} lines={routine.explanation} onClose={() => setExplain(false)} />
       ) : null}
@@ -408,15 +429,18 @@ function secondsOf(ns: number): string {
 }
 
 /**
- * Time deduction (6.7), in the timer's panel: the amount, whether the routine
- * was over or under its time, and by how many seconds. Over or under and the
- * seconds are filled from the timer where it shows the routine outside the
- * ruleset's limits, until the head judge changes them; the amount is always
- * the head judge's to enter. Nothing is deducted until it is added, and it is
- * added as an adjustment of the result, its reason saying over or under and
- * by how long (11.3).
+ * Time deduction (6.7), in a dialog opened by Add time deduction under the
+ * timer: the amount, whether the routine was over or under its time,
+ * and by how many seconds. Over or under and the seconds are filled from the
+ * timer where it shows the routine outside the ruleset's limits, until the
+ * head judge changes them; the amount is always the head judge's to enter.
+ * Nothing is deducted until it is added, and it is added as an adjustment of
+ * the result: the server writes its reason, over or under and by how long,
+ * from what is sent here, and names it in the routine's time deductions, by
+ * which the card shows it as a badge under the timer and not among the
+ * adjustments (11.3). Cancel or Escape closes the dialog with nothing added.
  */
-function TimeDeduction(props: { routine: Routine }) {
+function TimeDeductionDialog(props: { routine: Routine; onClose: () => void }) {
   const { routine } = props;
   const [amount, setAmount] = useState('');
   const [which, setWhich] = useState<'over' | 'under'>('over');
@@ -433,35 +457,42 @@ function TimeDeduction(props: { routine: Routine }) {
     else if (under > 0) { setWhich('under'); setSeconds(secondsOf(under)); }
     else setSeconds('');
   }, [over, under, byHand]);
-  const positive = (v: string) => /^\d+(\.\d+)?$/.test(v.trim()) && Number(v) > 0;
+  // The amount is what is always typed, so typing starts there.
+  const first = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (first.current) first.current.focus(); }, []);
+  // A number above zero, with or without the 0 before its point (0.1, .1); the server writes it out in full.
+  const positive = (v: string) => /^\d*\.?\d+$/.test(v.trim()) && Number(v) > 0;
   const ready = positive(amount) && positive(seconds);
   const add = async () => {
     if (!ready || busy) return;
     setError('');
     setBusy(true);
-    const a = await sync().command('adjustment.add', routine.entry, { entry: routine.entry, value: amount.trim(), reason: t('head.time.reason.' + which, { s: seconds.trim() }) });
+    const a = await sync().command('adjustment.add', routine.entry, { entry: routine.entry, value: amount.trim(), time: { which, seconds: seconds.trim() } });
     setBusy(false);
-    if (a.accepted) { setAmount(''); setByHand(false); } else setError(rejection(a));
+    if (a.accepted) props.onClose(); else setError(rejection(a));
   };
   const onEnter = (e: KeyboardEvent) => { if (e.key === 'Enter') void add(); };
   return (
-    <div class="time-deduction" data-testid="time-deduction">
-      <h4>{t('head.time')}</h4>
+    <Modal form onClose={props.onClose} testid="time-deduction">
+      <h2>{t('head.time')}</h2>
+      <p class="muted">{routine.competitor.name} · {routine.event.name}</p>
       <div class="td-fields">
-        <label><span>{t('head.adjust.amount')}</span>
-          <input type="text" inputMode="decimal" value={amount} onInput={(e) => { setAmount((e.target as HTMLInputElement).value); setError(''); }} onKeyDown={onEnter} data-testid="time-amount" /></label>
-        <label><span>{t('head.time.which')}</span>
+        <label class="field"><span>{t('head.adjust.amount')}</span>
+          <input type="text" inputMode="decimal" ref={first} value={amount} onInput={(e) => { setAmount((e.target as HTMLInputElement).value); setError(''); }} onKeyDown={onEnter} data-testid="time-amount" /></label>
+        <label class="field"><span>{t('head.time.which')}</span>
           <select value={which} onChange={(e) => { setWhich((e.target as HTMLSelectElement).value as 'over' | 'under'); setByHand(true); }} data-testid="time-which">
             <option value="over">{t('head.time.over')}</option>
             <option value="under">{t('head.time.under')}</option>
           </select></label>
-        <label><span>{t('head.time.seconds')}</span>
+        <label class="field"><span>{t('head.time.seconds')}</span>
           <input type="text" inputMode="decimal" value={seconds} onInput={(e) => { setSeconds((e.target as HTMLInputElement).value); setByHand(true); }} onKeyDown={onEnter} data-testid="time-seconds" /></label>
       </div>
-      <Button kind="primary" class="small" disabled={!ready || busy} onClick={() => void add()} testid="time-add">{t('head.time.add')}</Button>
-      {amount.trim() ? <small class="warn" data-testid="time-typed">{t('head.time.typed')}</small> : null}
-      {error ? <small class="error" data-testid="time-error">{error}</small> : null}
-    </div>
+      {error ? <p class="error" data-testid="time-error">{error}</p> : null}
+      <div class="actions">
+        <Button onClick={props.onClose} testid="time-cancel">{t('head.cancel')}</Button>
+        <Button kind="primary" disabled={!ready || busy} onClick={() => void add()} testid="time-add">{t('head.time.add')}</Button>
+      </div>
+    </Modal>
   );
 }
 
@@ -472,7 +503,8 @@ function TimeDeduction(props: { routine: Routine }) {
  * carries the code and its name. The adjustments made are always listed; the
  * form to add one is closed when the screen opens and opened on request, the
  * head judge's usual deductions having inputs of their own (a deduction code
- * above the time graph, a time deduction beside the timer).
+ * above the time graph, a time deduction asked for under the timer), and
+ * badges of their own in place of a row here.
  */
 function Adjustments(props: { ring: RingView; routine: Routine }) {
   const { ring, routine } = props;
@@ -485,10 +517,12 @@ function Adjustments(props: { ring: RingView; routine: Routine }) {
   const def = definition(routine.event.ruleset);
   const styleGroup = def ? styleGroupOf(def, routine.event.style) : '';
   // A deduction made by code that counts on a timed-marks panel is not listed here: it is a
-  // badge on that panel's time graph, and is removed there (11.3, 11.14).
-  const onGraph: Record<string, boolean> = {};
-  (routine.mark_timelines || []).forEach((tl) => (tl.head_judge || []).forEach((d) => { onGraph[d.id] = true; }));
-  const list = ((routine.inputs && routine.inputs.Adjustments) || []).filter((a: Adjustment) => !a.removed && !onGraph[a.id]);
+  // badge on that panel's time graph, and is removed there (11.3, 11.14). Nor is a time
+  // deduction, which is a badge under the timer (6.7).
+  const elsewhere: Record<string, boolean> = {};
+  (routine.mark_timelines || []).forEach((tl) => (tl.head_judge || []).forEach((d) => { elsewhere[d.id] = true; }));
+  (routine.time_deductions || []).forEach((d) => { elsewhere[d.id] = true; });
+  const list = ((routine.inputs && routine.inputs.Adjustments) || []).filter((a: Adjustment) => !a.removed && !elsewhere[a.id]);
   const add = async (payload: Record<string, unknown>) => {
     setError('');
     const a = await sync().command('adjustment.add', routine.entry, { entry: routine.entry, ...payload });

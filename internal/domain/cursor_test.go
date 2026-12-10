@@ -227,26 +227,71 @@ func TestTimer(t *testing.T) {
 	}
 	err = r.as(r.tk, "", &TimerStop{Entry: a, At: at(96)})
 	rejectedWith(t, err, CodeStale, "already stopped by the seat "+r.seats["Head judge"].ID)
-	r.read(func(tx *sql.Tx) error {
-		tm, err := GetTimer(tx, a)
-		if err != nil {
-			return err
-		}
-		d, ok, spans := tm.Duration()
-		if !ok || spans || d != 85500*time.Millisecond || tm.StartedBy.ID != r.seats["Timekeeper"].ID || tm.StoppedBy.ID != r.seats["Head judge"].ID {
-			t.Errorf("timer %+v: %v %v %v", tm, d, ok, spans)
-		}
-		if tm.Start.Wall.Format("15:04:05") != "09:00:10" {
-			t.Errorf("start wall %v", tm.Start.Wall)
-		}
-		return nil
-	})
+	timed := func(want time.Duration, stoppedBy string) {
+		t.Helper()
+		r.read(func(tx *sql.Tx) error {
+			tm, err := GetTimer(tx, a)
+			if err != nil {
+				return err
+			}
+			d, ok, spans := tm.Duration()
+			if !ok || spans || d != want || tm.StartedBy.ID != r.seats["Timekeeper"].ID || tm.StoppedBy.ID != r.seats[stoppedBy].ID {
+				t.Errorf("timer %+v: %v %v %v", tm, d, ok, spans)
+			}
+			if tm.Start.Wall.Format("15:04:05") != "09:00:10" {
+				t.Errorf("start wall %v", tm.Start.Wall)
+			}
+			return nil
+		})
+	}
+	timed(85500*time.Millisecond, "Head judge")
+	// The views name who started and who stopped it by seat (6.1), for the timekeeper and the
+	// head judge; a judge's view says nothing of it.
+	timedBy := func(viewer string) *ViewTimedBy {
+		var by *ViewTimedBy
+		r.read(func(tx *sql.Tx) error {
+			seat := r.seats[viewer]
+			view, err := r.m.BuildRingView(tx, r.ring, Viewer{Seat: &seat})
+			if err != nil {
+				return err
+			}
+			by = view.Current[0].TimedBy
+			return nil
+		})
+		return by
+	}
+	if by := timedBy("Timekeeper"); by == nil || by.Start == nil || by.Stop == nil || *by.Start != (ViewWho{Kind: SeatTimekeeper}) || *by.Stop != (ViewWho{Kind: SeatHead}) {
+		t.Errorf("timed by, as the timekeeper sees it: %+v", by)
+	}
+	if by := timedBy("Judge 2"); by != nil {
+		t.Errorf("a judge is told who timed: %+v", by)
+	}
+	// Stop pressed again on the stopped timer takes the time again from the same start (6.4):
+	// the later instant stands, by whoever pressed it, and an earlier one arriving after it is stale.
+	if err := r.as(r.head, "", &TimerStop{Entry: a, At: at(98), Again: true}); err != nil {
+		t.Fatal(err)
+	}
+	timed(88*time.Second, "Head judge")
+	if err := r.as(r.tk, "", &TimerStop{Entry: a, At: at(99.5), Again: true}); err != nil {
+		t.Fatal(err)
+	}
+	timed(89500*time.Millisecond, "Timekeeper")
+	if by := timedBy("Head judge"); by == nil || by.Stop == nil || *by.Stop != (ViewWho{Kind: SeatTimekeeper}) {
+		t.Errorf("stopped by, after the timekeeper took the time again: %+v", by)
+	}
+	err = r.as(r.head, "", &TimerStop{Entry: a, At: at(99), Again: true})
+	rejectedWith(t, err, CodeStale, "stopped later, by the seat "+r.seats["Timekeeper"].ID)
+	timed(89500*time.Millisecond, "Timekeeper")
 	// Reset needs confirmation, then the timer can start again.
 	err = r.as(r.head, "", &TimerReset{Entry: a})
 	rejectedWith(t, err, CodeConfirmation, "discards the routine's timing")
 	if err := r.as(r.head, "", &TimerReset{Entry: a, Confirm: Confirmed}); err != nil {
 		t.Fatal(err)
 	}
+	// A stop sent as taken again that finds nothing started is stale; one that finds the timer
+	// running stops it.
+	err = r.as(r.head, "", &TimerStop{Entry: a, At: at(119), Again: true})
+	rejectedWith(t, err, CodeStale, "has not been started")
 	if err := r.as(r.head, "", &TimerStart{Entry: a, At: at(120)}); err != nil {
 		t.Fatal(err)
 	}

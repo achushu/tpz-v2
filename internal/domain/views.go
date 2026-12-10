@@ -8,6 +8,7 @@ import (
 
 	"tpz/internal/engine"
 	"tpz/internal/ruleset"
+	"tpz/internal/store"
 )
 
 // Views (design §6.2): the complete state a client needs for one purpose,
@@ -64,6 +65,14 @@ type ViewRoutine struct {
 	// judge's own marks and nothing of the other positions', so no
 	// deductions. Any other judge gets none.
 	MarkTimelines []MarkTimeline `json:"mark_timelines,omitempty"`
+	// TimedBy names who started and who stopped the timer (6.1) as a screen
+	// says it, for the head judge, the timekeeper and the organizer: the
+	// timer itself names them by seat id.
+	TimedBy *ViewTimedBy `json:"timed_by,omitempty"`
+	// TimeDeductions are the adjustments that are time deductions (6.7), for
+	// the head judge and organizer: the head judge's screen shows each in
+	// the timer's panel and not among the adjustments.
+	TimeDeductions []ViewTimeDeduction `json:"time_deductions,omitempty"`
 	// NoDeclaration is set when the routine has no valid declaration (9.4).
 	NoDeclaration string `json:"no_declaration,omitempty"`
 	// Declaration is the declared content laid out for the checklist view
@@ -75,6 +84,73 @@ type ViewRoutine struct {
 	Hint *ViewHint `json:"hint,omitempty"`
 	// Published is the latest result record when the routine is published.
 	Published *ResultRecord `json:"published,omitempty"`
+}
+
+// ViewTimedBy is who started and who stopped a routine's timer (6.1).
+type ViewTimedBy struct {
+	Start *ViewWho `json:"start,omitempty"`
+	Stop  *ViewWho `json:"stop,omitempty"`
+}
+
+// ViewWho names an actor for a screen: a seat by its kind and, for a judge,
+// its number, so that each screen says it in its own language; the organizer
+// by WhoOrganizer.
+type ViewWho struct {
+	Kind   string `json:"kind"`
+	Number int    `json:"number,omitempty"`
+}
+
+// WhoOrganizer is ViewWho's kind for the organizer.
+const WhoOrganizer = "organizer"
+
+func viewWho(q DB, a store.Actor) (*ViewWho, error) {
+	switch a.Kind {
+	case store.ActorUser:
+		return &ViewWho{Kind: WhoOrganizer}, nil
+	case store.ActorSeat:
+		seat, err := GetSeat(q, a.ID)
+		if err != nil || seat == nil {
+			return nil, err
+		}
+		return &ViewWho{Kind: seat.Kind, Number: seat.Number}, nil
+	}
+	return nil, nil
+}
+
+func timedBy(q DB, t *Timer) (*ViewTimedBy, error) {
+	if t == nil || t.Start == nil {
+		return nil, nil
+	}
+	by := &ViewTimedBy{}
+	var err error
+	if by.Start, err = viewWho(q, t.StartedBy); err != nil {
+		return nil, err
+	}
+	if t.Stop != nil {
+		if by.Stop, err = viewWho(q, t.StoppedBy); err != nil {
+			return nil, err
+		}
+	}
+	return by, nil
+}
+
+// ViewTimeDeduction is one time deduction (6.7): the adjustment it is, its
+// amount, and what it says about the time.
+type ViewTimeDeduction struct {
+	ID      string `json:"id"`
+	Value   string `json:"value"`
+	Which   string `json:"which"`
+	Seconds string `json:"seconds"`
+}
+
+func timeDeductions(in *RoutineInputs) []ViewTimeDeduction {
+	var out []ViewTimeDeduction
+	for _, a := range in.Adjustments {
+		if t := TimeDeductionOf(a); t != nil {
+			out = append(out, ViewTimeDeduction{ID: a.ID, Value: a.Value, Which: t.Which, Seconds: t.Seconds})
+		}
+	}
+	return out
 }
 
 // ViewEvent is an event as views show it.
@@ -366,6 +442,12 @@ func (m *Model) viewRoutine(q DB, entryID string, v Viewer, pair *Pair) (*ViewRo
 	if r.State == RoutinePublished {
 		vr.Published, _ = LatestResult(q, entryID)
 	}
+	// A judge's screen says nothing of who timed.
+	if v.Organizer || (v.Seat != nil && v.Seat.Kind != SeatJudge) {
+		if vr.TimedBy, err = timedBy(q, calc.Timer); err != nil {
+			return nil, nil, err
+		}
+	}
 	switch {
 	case v.Organizer, v.Seat != nil && v.Seat.Kind == SeatHead:
 		vr.Inputs = calc.Inputs
@@ -375,6 +457,7 @@ func (m *Model) viewRoutine(q DB, entryID string, v Viewer, pair *Pair) (*ViewRo
 		vr.Explanation = calc.Result.Explain(calc.Def)
 		vr.Problems, _ = PublishProblems(q, calc)
 		vr.MarkTimelines = markTimelines(calc)
+		vr.TimeDeductions = timeDeductions(calc.Inputs)
 		vr.Declaration = viewElements(calc.Result.Declaration, checklistPanel(calc.Def))
 	case v.Seat != nil && v.Seat.Kind == SeatJudge:
 		a := calc.Layout.Assignments[v.Seat.Number]

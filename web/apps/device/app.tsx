@@ -108,7 +108,7 @@ function Body(props: { ring: RingView }) {
     return (
       <div class="timekeeper" data-testid="timekeeper">
         {current.length > 1 ? <Routines routines={current} render={() => null} /> : null}
-        <TimerPanel routines={current} sync={sync()} limits={r.time_limits} big />
+        <TimerPanel routines={current} sync={sync()} big />
       </div>
     );
   }

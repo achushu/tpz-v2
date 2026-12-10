@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -52,14 +53,52 @@ func init() {
 // and whose name the reason, on the head judge's authority alone. A code
 // from a timed-marks panel's own table counts as a deduction of that panel's
 // score, any other as an adjustment of the result; the engine decides which
-// at each calculation. Only the increment is validated (11.4).
+// at each calculation. Only the increment is validated (11.4). A time
+// deduction (6.7) is an amount with Time in place of a reason: the reason is
+// written here from it, in one form whatever the head judge's language, and
+// that form is how the views know the adjustment for a time deduction.
 type AdjustmentAdd struct {
-	Entry  string      `json:"entry"`
-	Code   string      `json:"code,omitempty"`
-	Value  string      `json:"value,omitempty"`
-	Reason string      `json:"reason,omitempty"`
-	ID     string      `json:"id"`
-	By     store.Actor `json:"by"`
+	Entry  string          `json:"entry"`
+	Code   string          `json:"code,omitempty"`
+	Value  string          `json:"value,omitempty"`
+	Reason string          `json:"reason,omitempty"`
+	Time   *AdjustmentTime `json:"time,omitempty"`
+	ID     string          `json:"id"`
+	By     store.Actor     `json:"by"`
+}
+
+// AdjustmentTime is what a time deduction says beside its amount (6.7):
+// whether the routine was over or under its time, and by how many seconds.
+type AdjustmentTime struct {
+	Which   string `json:"which"`
+	Seconds string `json:"seconds"`
+}
+
+// The two ways a routine misses its time.
+const (
+	TimeOver  = "over"
+	TimeUnder = "under"
+)
+
+// reason is the reason of a time deduction's adjustment, as the explanation
+// and the audit trail read it: "Time: over by 3.2 s".
+func (t AdjustmentTime) reason() string {
+	return fmt.Sprintf("Time: %s by %s s", t.Which, t.Seconds)
+}
+
+var timeReason = regexp.MustCompile(`^Time: (` + TimeOver + `|` + TimeUnder + `) by (\d+(?:\.\d+)?) s$`)
+
+// TimeDeductionOf reads a time deduction back from an adjustment's reason,
+// nil for any other adjustment.
+func TimeDeductionOf(a Adjustment) *AdjustmentTime {
+	if a.Code != "" {
+		return nil
+	}
+	m := timeReason.FindStringSubmatch(a.Reason)
+	if m == nil {
+		return nil
+	}
+	return &AdjustmentTime{Which: m[1], Seconds: m[2]}
 }
 
 func (c *AdjustmentAdd) Kind() string   { return "adjustment.add" }
@@ -69,6 +108,9 @@ func (c *AdjustmentAdd) prepare(p *prep) error {
 	ic, err := headJudgeInput(p, c.Entry)
 	if err != nil {
 		return err
+	}
+	if c.Time != nil && c.Code != "" {
+		return reject(CodeInvalid, "time", "a time deduction is an amount, not a code")
 	}
 	if c.Code != "" {
 		entry, _ := ic.def.FindDeduction(ruleset.Code(strings.TrimSpace(c.Code)))
@@ -85,6 +127,17 @@ func (c *AdjustmentAdd) prepare(p *prep) error {
 		if c.Reason == "" {
 			c.Reason = fmt.Sprintf("%s %s", c.Code, codeName(names))
 		}
+	}
+	if c.Time != nil {
+		if err := oneOf(c.Time.Which, "time.which", TimeOver, TimeUnder); err != nil {
+			return err
+		}
+		s, err := decimal.NewFromString(strings.TrimSpace(c.Time.Seconds))
+		if err != nil || s.Sign() <= 0 {
+			return reject(CodeInvalid, "time.seconds", "%q is not a number of seconds over or under the time", c.Time.Seconds)
+		}
+		c.Time.Seconds = s.String()
+		c.Reason = c.Time.reason()
 	}
 	if c.Reason == "" {
 		return reject(CodeInvalid, "reason", "an adjustment needs a reason or a code")

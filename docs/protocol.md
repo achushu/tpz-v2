@@ -40,6 +40,15 @@ result and problems; a layout's problems; the holder of a seat.
 Commands that could be ambiguous on retry name their routine and expected state (`expect` on cursor
 moves, `state`/`result` on publish), so a stale retry is rejected rather than applied elsewhere (16.7).
 
+The timer's commands come from the head judge's or the timekeeper's seat (6.1–6.4): `timer.start`
+and `timer.stop` with `entry` and `at`, the tap's instant in server time, and `timer.reset` with
+`entry` and `confirm`. A start or a stop that finds the timer already started or stopped is `stale`,
+and its `details` carry the timer as it stands. `timer.stop` with `again: true` is a stop pressed on
+a timer the device showed as stopped: it replaces the stop instant where its own is the later, and is
+`stale` where it is not. `adjustment.add` takes `value` with a `reason`, or a `code` alone, or — for
+a time deduction (6.7) — `value` with `time`, `{"which":"over"|"under","seconds":"3.2"}`, from which
+the server writes the reason, "Time: over by 3.2 s".
+
 ## Views
 
 ```json
@@ -95,7 +104,12 @@ whether pairing is open; the head judge's `panel.reopen` of a timed-marks positi
 panel, withdraws its *Done* and leaves its marks (8.8, 11.8). While the ring is about to advance by
 itself, the head judge's and the organizer's ring view also carry `advance`, `{"at": <instant>}`:
 the server-time instant at which the ring calls its next entry (5.12). It is the ring runtime's,
-not the log's, and the view is sent again when an advance is armed. The display's carries the result
+not the log's, and the view is sent again when an advance is armed. The head judge's, the
+timekeeper's and the organizer's routine carries `timed_by` beside its `timer`: who started it and,
+once it is stopped, who stopped it (`start`, `stop`), each as a seat's `kind` and, for a judge, its
+`number`, or `{"kind":"organizer"}` (6.1); the timer itself names them by seat id. The head judge's and
+the organizer's routine also carries `time_deductions`: the adjustments that are time deductions
+(6.7), each with the adjustment's `id`, its `value`, `which` (`over` or `under`) and `seconds`. The display's carries the result
 queue with each result's publish time, the last result, the standings and the organizer's mode (14.3-14.5).
 
 Revisions are per connection and per view, consecutive. A client that receives a revision other than the

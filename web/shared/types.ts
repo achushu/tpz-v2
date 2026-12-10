@@ -93,8 +93,14 @@ export interface Routine {
   floor?: string; declared?: string[]; timer?: Timer | null; time?: TimeAssessment | null;
   inputs?: RoutineInputs; result?: string; components?: Record<string, string>; missing?: string[];
   explanation?: string[]; problems?: Problem[]; mark_timelines?: MarkTimeline[]; no_declaration?: string; published?: ResultRecord;
-  declaration?: Element[]; hint?: Hint;
+  declaration?: Element[]; hint?: Hint; time_deductions?: TimeDeduction[]; timed_by?: { start?: Who; stop?: Who };
 }
+
+/** Who did something, as a screen names them: a seat by its kind (and a judge's number), or the organizer. */
+export interface Who { kind: 'head' | 'timekeeper' | 'judge' | 'organizer'; number?: number }
+
+/** An adjustment that is a time deduction (6.7): its amount, over or under, and the seconds. */
+export interface TimeDeduction { id: string; value: string; which: 'over' | 'under'; seconds: string }
 
 export interface Seat { id: string; ring: string; kind: 'head' | 'timekeeper' | 'judge'; number?: number; judge_name?: string; device?: string }
 
