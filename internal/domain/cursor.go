@@ -102,6 +102,34 @@ func RunningOrder(q DB, ringID string) ([]OrderedEntry, error) {
 	return out, nil
 }
 
+// ringEntries selects the entries of a ring's events. The two readers below
+// name the ring this way, and not by joining the tables, so that SQLite
+// starts from the ring's few events and reaches the entries by their index;
+// asked as a join it reads every entry of the competition.
+const ringEntries = "FROM entries WHERE event_id IN (SELECT id FROM events WHERE ring_id=?)"
+
+// orderStates reads the state of every routine among a ring's entries, by
+// entry, in one query: a view that walks the running order asks once for the
+// ring, not once for each entry (22.2). Read the map with stateIn.
+func orderStates(q DB, ringID string) (map[string]string, error) {
+	return queryMap(q, "SELECT entry_id, state FROM routines WHERE entry_id IN (SELECT id "+ringEntries+")", ringID)
+}
+
+// stateIn is an entry's routine state among those orderStates read:
+// scoring, until the routine has a state of its own.
+func stateIn(states map[string]string, entryID string) string {
+	if s, ok := states[entryID]; ok {
+		return s
+	}
+	return RoutineScoring
+}
+
+// orderNames reads the name of every competitor entered in a ring's events,
+// by competitor, in one query.
+func orderNames(q DB, ringID string) (map[string]string, error) {
+	return queryMap(q, "SELECT id, name FROM competitors WHERE id IN (SELECT competitor_id "+ringEntries+")", ringID)
+}
+
 func indexOf(order []OrderedEntry, entryID string) int {
 	for i, o := range order {
 		if o.Entry.ID == entryID {

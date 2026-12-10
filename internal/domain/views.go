@@ -270,27 +270,24 @@ func (m *Model) BuildRingView(q DB, ringID string, v Viewer) (*RingView, error) 
 	if err != nil {
 		return nil, err
 	}
+	// The states and names of the whole order are read at once: a ring has
+	// some hundreds of entries, and this view is built for each of its seats
+	// after every command (22.2).
+	states, err := orderStates(q, ringID)
+	if err != nil {
+		return nil, err
+	}
+	names, err := orderNames(q, ringID)
+	if err != nil {
+		return nil, err
+	}
 	i := indexOf(order, cur.EntryID)
 	// The current entry can take a partner while pairing is open to this
 	// viewer and its own routine is unpublished (23.1).
-	pairing := view.Pairing && i >= 0
-	if pairing {
-		if r, _ := GetRoutine(q, cur.EntryID); r != nil && r.State == RoutinePublished {
-			pairing = false
-		}
-	}
+	pairing := view.Pairing && i >= 0 && stateIn(states, cur.EntryID) != RoutinePublished
 	for j, o := range order {
-		r, _ := GetRoutine(q, o.Entry.ID)
-		state := RoutineScoring
-		if r != nil {
-			state = r.State
-		}
-		comp, _ := GetCompetitor(q, o.Entry.CompetitorID)
-		name := ""
-		if comp != nil {
-			name = comp.Name
-		}
-		vo := ViewOrder{Entry: o.Entry.ID, Event: o.Event.ID, Competitor: name, State: state, Current: j == i}
+		state := stateIn(states, o.Entry.ID)
+		vo := ViewOrder{Entry: o.Entry.ID, Event: o.Event.ID, Competitor: names[o.Entry.CompetitorID], State: state, Current: j == i}
 		if n := len(view.OrderEvents); n == 0 || view.OrderEvents[n-1].ID != o.Event.ID {
 			view.OrderEvents = append(view.OrderEvents, ViewOrderEvent{ID: o.Event.ID, Name: o.Event.Name})
 		}
@@ -766,12 +763,9 @@ func (m *Model) BuildOpsView(q DB) (*OpsView, error) {
 		order, _ := RunningOrder(q, r.ID)
 		or.Total = len(order)
 		var layout *Layout
+		states, _ := orderStates(q, r.ID)
 		for _, o := range order {
-			rt, _ := GetRoutine(q, o.Entry.ID)
-			state := RoutineScoring
-			if rt != nil {
-				state = rt.State
-			}
+			state := stateIn(states, o.Entry.ID)
 			if state == RoutinePublished {
 				or.Published++
 			}

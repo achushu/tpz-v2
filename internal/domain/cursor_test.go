@@ -323,3 +323,55 @@ func TestMovingAwayKeepsTiming(t *testing.T) {
 		return nil
 	})
 }
+
+// The ring view reads the states and names of its running order for the
+// whole ring at once (22.2): every place must read as the entry's own
+// routine and competitor do, published or not yet begun, and the other
+// views that count published routines must count the same.
+func TestRunningOrderStatesAndNamesMatchTheRecords(t *testing.T) {
+	r := newRing(t)
+	d := r.entries["d"]
+	r.goTo(d)
+	r.scoreAll(d, "8.5")
+	r.publish(d)
+	head := r.seats["Head judge"]
+	r.read(func(tx *sql.Tx) error {
+		view, err := r.m.BuildRingView(tx, r.ring, Viewer{Seat: &head})
+		if err != nil {
+			return err
+		}
+		if len(view.RunningOrder) != len(r.entries) {
+			t.Fatalf("%d places for %d entries", len(view.RunningOrder), len(r.entries))
+		}
+		published := 0
+		for _, o := range view.RunningOrder {
+			want := RoutineScoring
+			if rt, _ := GetRoutine(tx, o.Entry); rt != nil {
+				want = rt.State
+			}
+			en, _ := GetEntry(tx, o.Entry)
+			comp, _ := GetCompetitor(tx, en.CompetitorID)
+			if o.State != want || o.Competitor != comp.Name || comp.Name == "" {
+				t.Errorf("entry %s: state %q name %q, the records say %q %q", r.letterOf(o.Entry), o.State, o.Competitor, want, comp.Name)
+			}
+			if o.State == RoutinePublished {
+				published++
+			}
+		}
+		if published != 1 {
+			t.Errorf("%d places published, want the one", published)
+		}
+		ops, err := r.m.BuildOpsView(tx)
+		if err != nil {
+			return err
+		}
+		venue, err := r.m.BuildVenueView(tx)
+		if err != nil {
+			return err
+		}
+		if ops.Rings[0].Published != 1 || ops.Rings[0].Total != len(r.entries) || venue.Rings[0].Published != 1 || venue.Rings[0].Total != len(r.entries) {
+			t.Errorf("operations %d of %d, venue %d of %d", ops.Rings[0].Published, ops.Rings[0].Total, venue.Rings[0].Published, venue.Rings[0].Total)
+		}
+		return nil
+	})
+}

@@ -322,6 +322,25 @@ func queryAll[T any](q DB, scan func(scanner) (T, error), query string, args ...
 	return out, rows.Err()
 }
 
+// queryMap reads a query of two text columns into a map from the first to
+// the second.
+func queryMap(q DB, query string, args ...any) (map[string]string, error) {
+	rows, err := q.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return nil, err
+		}
+		out[k] = v
+	}
+	return out, rows.Err()
+}
+
 func optional[T any](x *T, err error) (*T, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
