@@ -231,7 +231,7 @@ func (m *Model) Calculate(q DB, entryID string) (*Calculation, error) {
 		if err != nil {
 			return nil, err
 		}
-		ei.Adjustments = append(ei.Adjustments, engine.Adjustment{Code: ruleset.Code(a.Code), Value: v, Reason: a.Reason})
+		ei.Adjustments = append(ei.Adjustments, engine.Adjustment{ID: a.ID, Code: ruleset.Code(a.Code), Value: v, Reason: a.Reason})
 	}
 	res, err := engine.Compute(def, ei)
 	if err != nil {

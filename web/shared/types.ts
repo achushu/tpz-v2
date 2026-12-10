@@ -66,7 +66,7 @@ export interface MarkTimeline {
   marks: { id: string; position: string; offset: number; code?: string }[] | null;
   deductions: { code: string; value: string; from: number; to: number }[] | null;
   /** Deductions of the panel the head judge made by code (11.3); they have no place on the line. */
-  head_judge?: { code: string; value: string }[] | null;
+  head_judge?: { id: string; code: string; value: string }[] | null;
 }
 
 export interface Problem { position: string; seat?: string; message: string }

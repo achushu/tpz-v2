@@ -71,6 +71,17 @@ export function RoutineCard(props: { ring: RingView; routine: Routine; onPublish
   // each line is headed by what the row said — the seat, its connection (11.10) and Done (11.2) —
   // and, once the position has given Done, by its Reopen (8.8).
   const timelines = routine.mark_timelines || [];
+  // The tooltip of a head judge's deduction on a time graph (11.14): its code, its value and the
+  // deduction's short name from the ruleset, in the screen's language; the name the server wrote
+  // into the adjustment's reason stands in where the definition is not at hand.
+  const describeDeduction = (d: { id: string; code: string; value: string }): string => {
+    const def = definition(routine.event.ruleset);
+    const e = def ? findDeduction(def, d.code) : null;
+    const names = e && def ? codeFor(e, styleGroupOf(def, routine.event.style)).names : {};
+    const adj = ((routine.inputs && routine.inputs.Adjustments) || []).find((a: Adjustment) => a.id === d.id);
+    const written = adj && adj.reason.indexOf(d.code + ' ') === 0 ? adj.reason.slice(d.code.length + 1) : '';
+    return t('head.marks.head-judge.tip', { code: d.code, value: d.value, name: nameOf(names) || written });
+  };
   // A checklist panel with a declaration to confirm is a matrix (11.15), its positions the rows.
   const declared = !!(routine.declaration && routine.declaration.length);
   const matrices = declared ? panels.filter((p) => p.input === 'checklist') : [];
@@ -158,7 +169,8 @@ export function RoutineCard(props: { ring: RingView; routine: Routine; onPublish
         {panels.map((p) => {
           const tl = timelines.find((x) => x.panel === p.id);
           if (tl) return (
-            <MarkGraph key={p.id} timeline={tl} lane={(position) => markLane(p.id, position)} action={reopenPanel(p)}>
+            <MarkGraph key={p.id} timeline={tl} lane={(position) => markLane(p.id, position)} action={reopenPanel(p)} describe={describeDeduction}
+              onRemove={published ? undefined : (id) => void sync().command('adjustment.remove', routine.entry, { entry: routine.entry, adjustment: id })}>
               {!published ? <AddDeduction routine={routine} /> : null}
             </MarkGraph>
           );
@@ -354,7 +366,7 @@ function BehalfDialog(props: { panel: Panel; position: string; routine: Routine;
  * in either case of its letters (8.2); its value for the event's style and
  * its name are shown before it is added, and it is added under the code, on
  * the head judge's authority alone. It is the adjustment a code typed as an
- * adjustment's reason makes, and is removed among the adjustments.
+ * adjustment's reason makes, and is removed by its badge on the time graph.
  */
 function AddDeduction(props: { routine: Routine }) {
   const { routine } = props;
@@ -475,7 +487,11 @@ function Adjustments(props: { ring: RingView; routine: Routine }) {
   const [open, setOpen] = useState(false);
   const def = definition(routine.event.ruleset);
   const styleGroup = def ? styleGroupOf(def, routine.event.style) : '';
-  const list = ((routine.inputs && routine.inputs.Adjustments) || []).filter((a: Adjustment) => !a.removed);
+  // A deduction made by code that counts on a timed-marks panel is not listed here: it is a
+  // badge on that panel's time graph, and is removed there (11.3, 11.14).
+  const onGraph: Record<string, boolean> = {};
+  (routine.mark_timelines || []).forEach((tl) => (tl.head_judge || []).forEach((d) => { onGraph[d.id] = true; }));
+  const list = ((routine.inputs && routine.inputs.Adjustments) || []).filter((a: Adjustment) => !a.removed && !onGraph[a.id]);
   const add = async (payload: Record<string, unknown>) => {
     setError('');
     const a = await sync().command('adjustment.add', routine.entry, { entry: routine.entry, ...payload });

@@ -600,15 +600,16 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     await expect(head.page.getByTestId('adjust-code')).toContainText('70A');
     await expect(head.page.getByTestId('adjust-code')).toHaveAttribute('data-by-code', 'true');
     await head.page.getByTestId('adjust-add').click();
-    await expect(head.page.getByTestId('adjustment')).toHaveCount(1);
-    await expect(head.page.getByTestId('adjustment')).toContainText('70A Torso sways');
     await expect(head.page.getByTestId('adjust-reason')).toHaveValue('');
     // A code of the A panel's table counts as a deduction of the A score (11.3): the component
     // changes, and the panel names it as the head judge's.
     await expect(head.page.getByTestId('components')).not.toHaveText(componentsBefore);
-    await expect(head.page.getByTestId('mark-graph-A').getByTestId('mark-head-judge')).toHaveText("Head judge's deductions: 70A");
-    await head.page.getByTestId('adjustment-remove').click();
+    await expect(head.page.getByTestId('mark-graph-A').getByTestId('mark-head-judge')).toHaveAttribute('data-codes', '70A');
+    // It is a badge on the panel's graph and not a row among the adjustments (11.14); the badge's
+    // tooltip gives its code, value and short description.
     await expect(head.page.getByTestId('adjustment')).toHaveCount(0);
+    await expect(head.page.getByTestId('head-deduction')).toHaveAttribute('title', '70A · 0.05 · Torso sways');
+    await head.page.getByTestId('head-deduction-remove').click();
     await expect(head.page.getByTestId('components')).toHaveText(componentsBefore);
     await expect(head.page.getByTestId('mark-head-judge')).toHaveCount(0);
     // Add deduction, above the time graph, takes a code alone and adds it the same way (11.3).
@@ -622,11 +623,23 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     await expect(deduct.getByTestId('deduct-hint')).toContainText('70A');
     await expect(deduct.getByTestId('deduct-typed')).toBeVisible();
     await deduct.getByTestId('deduct-code').press('Enter');
-    await expect(head.page.getByTestId('adjustment')).toContainText('70A Torso sways');
+    await expect(head.page.getByTestId('head-deduction')).toHaveAttribute('title', '70A · 0.05 · Torso sways');
     await expect(deduct.getByTestId('deduct-code')).toHaveValue('');
     await expect(head.page.getByTestId('components')).not.toHaveText(componentsBefore);
-    await expect(head.page.getByTestId('mark-head-judge')).toHaveText("Head judge's deductions: 70A");
-    await head.page.getByTestId('adjustment-remove').click();
+    // Each of the head judge's deductions is a badge of its own; its x deletes that deduction
+    // alone (11.3). None of them is listed among the adjustments.
+    await deduct.getByTestId('deduct-code').fill('70b');
+    await deduct.getByTestId('deduct-code').press('Enter');
+    const badges = head.page.getByTestId('mark-graph-A').getByTestId('head-deduction');
+    // The head judge's deductions stand above the matched ones, under the input that adds them.
+    await expect(head.page.locator('[data-testid="mark-graph-A"] [data-testid="add-deduction"] + [data-testid="mark-head-judge"] + [data-testid="mark-readout"]')).toHaveCount(1);
+    await expect(badges).toHaveText(['70A×', '70B×']);
+    await expect(head.page.getByTestId('adjustment')).toHaveCount(0);
+    await badges.nth(1).getByTestId('head-deduction-remove').click();
+    await expect(badges).toHaveText(['70A×']);
+    await badges.getByTestId('head-deduction-remove').click();
+    await expect(head.page.getByTestId('mark-head-judge')).toHaveCount(0);
+    await expect(head.page.getByTestId('adjustment')).toHaveCount(0);
     await expect(head.page.getByTestId('components')).toHaveText(componentsBefore);
     // A judge leaves the seat from the top bar and the join screen follows, on
     // the ring just left. The language is chosen there, per device, and the

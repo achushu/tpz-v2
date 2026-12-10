@@ -111,13 +111,15 @@ type MarksComponent struct {
 // HeadDeduction is one deduction of a timed-marks panel made by the head
 // judge alone: the code and the value taken.
 type HeadDeduction struct {
+	// ID is the adjustment's, as the caller named it.
+	ID    string
 	Code  ruleset.Code
 	Value decimal.Decimal
 }
 
 // AddHeadJudge takes a head judge's deduction off the panel's score.
-func (c *MarksComponent) AddHeadJudge(code ruleset.Code, value decimal.Decimal) {
-	c.HeadJudge = append(c.HeadJudge, HeadDeduction{Code: code, Value: value})
+func (c *MarksComponent) AddHeadJudge(id string, code ruleset.Code, value decimal.Decimal) {
+	c.HeadJudge = append(c.HeadJudge, HeadDeduction{ID: id, Code: code, Value: value})
 	c.Deductions = c.Deductions.Add(value)
 	c.Value = c.Base.Sub(c.Deductions)
 }

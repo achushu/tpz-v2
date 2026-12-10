@@ -37,6 +37,9 @@ type Inputs struct {
 // taken off that panel's score and not off the result: it is that panel's
 // deduction, made on the head judge's authority alone.
 type Adjustment struct {
+	// ID is the caller's name for the adjustment, carried through to what
+	// the result says of it and otherwise unused.
+	ID     string
 	Code   ruleset.Code
 	Value  decimal.Decimal
 	Reason string
@@ -224,7 +227,7 @@ func computePanel(def *ruleset.Definition, p *ruleset.Panel, in Inputs, res *Res
 		}
 		for _, a := range res.Adjustments {
 			if a.Panel == p.ID {
-				mc.AddHeadJudge(a.Code, a.Value)
+				mc.AddHeadJudge(a.ID, a.Code, a.Value)
 			}
 		}
 		c.Marks, c.Value = mc, mc.Value

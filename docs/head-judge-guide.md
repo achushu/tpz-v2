@@ -72,7 +72,8 @@ itself after ten seconds; a message from the organizer, a warning and an error s
      In IWUF events a deduction added by its code — an A-panel code or a choreography code (80 to
      86) — counts as a deduction of the **A score**, as if the panel had agreed on it: the A
      component drops, the explanation lists it under A as the head judge's, and the A panel's graph
-     names it under *Head judge's deductions*.
+     names it under *Head judge's deductions* as a badge, and it is not listed among the adjustments. Hover over the
+     badge for its code, value and description; the **×** on the badge deletes that deduction.
    - **Time deduction**, under the timer: enter the amount, choose **Over** or **Under**, and give
      the seconds. Over or under and the seconds are filled in from the timer when it shows the
      routine outside the limits, and you can change them; the amount is always yours to enter, and

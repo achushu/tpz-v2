@@ -40,8 +40,10 @@ type MarkTimeline struct {
 }
 
 // TimelineHeadDeduction is a deduction of the panel made by the head judge
-// alone: its code and value.
+// alone: its code and value, and the adjustment it is, which is what the head
+// judge removes to take it back (11.3).
 type TimelineHeadDeduction struct {
+	ID    string `json:"id"`
 	Code  string `json:"code"`
 	Value string `json:"value"`
 }
@@ -156,7 +158,7 @@ func markTimeline(calc *Calculation, p *ruleset.Panel, position string) MarkTime
 			tl.Deductions = append(tl.Deductions, d)
 		}
 		for _, h := range c.Marks.HeadJudge {
-			tl.HeadJudge = append(tl.HeadJudge, TimelineHeadDeduction{Code: string(h.Code), Value: h.Value.String()})
+			tl.HeadJudge = append(tl.HeadJudge, TimelineHeadDeduction{ID: h.ID, Code: string(h.Code), Value: h.Value.String()})
 		}
 	}
 	return tl

@@ -125,7 +125,7 @@ func TestOwnMarkTimeline(t *testing.T) {
 	// The head judge's graph has all four marks from the panel's earliest, the
 	// agreement that stands and the head judge's own deduction (11.14).
 	hj := markTimelines(r.calc(a))
-	if len(hj) != 1 || len(hj[0].Marks) != 4 || hj[0].Marks[1].Offset != sec(7) || len(hj[0].Deductions) != 1 || hj[0].Deductions[0].Code != "10" || len(hj[0].HeadJudge) != 1 {
+	if len(hj) != 1 || len(hj[0].Marks) != 4 || hj[0].Marks[1].Offset != sec(7) || len(hj[0].Deductions) != 1 || hj[0].Deductions[0].Code != "10" || len(hj[0].HeadJudge) != 1 || hj[0].HeadJudge[0].ID == "" {
 		t.Fatalf("head judge's timelines %+v", hj)
 	}
 	// Untimed, each judge's line begins at its own earliest mark: A1's at 12 s

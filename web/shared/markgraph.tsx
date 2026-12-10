@@ -61,6 +61,10 @@ export function MarkGraph(props: {
   own?: string;
   /** Beside the title: the panel's Reopen panel on the head judge's screen. */
   action?: ComponentChildren;
+  /** Takes back one of the head judge's own deductions, by its adjustment; absent, they cannot be removed. */
+  onRemove?: (id: string) => void;
+  /** The tooltip of one of the head judge's own deductions: its code, value and short description. */
+  describe?: (d: { id: string; code: string; value: string }) => string;
   /** Under the title, above the readout of the matched deductions. */
   children?: ComponentChildren;
 }) {
@@ -107,17 +111,27 @@ export function MarkGraph(props: {
     <div class={`mark-graph ${own ? 'own' : ''}`} data-testid={'mark-graph-' + tl.panel} data-timed={tl.timed ? 'true' : 'false'}>
       {own ? null : <div class="panel-head"><h3>{t('head.marks.graph', { panel: tl.panel })}</h3>{props.action}</div>}
       {props.children}
+      {/* Deductions of this panel the head judge made by code (11.3): they count on its score without
+          agreement. Each is a badge of its own, and its x removes that deduction. */}
+      {headJudge.length ? (
+        <p class="mg-readout mg-head-judge" data-testid="mark-head-judge" data-codes={headJudge.map((d) => d.code).join(' ')}>
+          <span>{t('head.marks.head-judge')}</span>
+          {headJudge.map((d) => (
+            <span key={d.id} class="mg-badge" data-testid="head-deduction" data-code={d.code} title={props.describe ? props.describe(d) : undefined}>
+              <b>{d.code}</b>
+              {props.onRemove ? (
+                <button type="button" class="mg-badge-x" aria-label={t('head.marks.head-judge.remove', { code: d.code })} title={t('head.marks.head-judge.remove', { code: d.code })}
+                  onClick={() => props.onRemove!(d.id)} data-testid="head-deduction-remove">×</button>
+              ) : null}
+            </span>
+          ))}
+        </p>
+      ) : null}
       {own ? null : (
         <p class="mg-readout" data-testid="mark-readout" data-codes={deductions.map((d) => d.code).join(' ')}>
           {deductions.length ? t('head.marks.matched', { codes: deductions.map((d) => d.code).join(', ') }) : t('head.marks.matched.none')}
         </p>
       )}
-      {/* Deductions of this panel the head judge made by code (11.3): they count on its score without agreement. */}
-      {headJudge.length ? (
-        <p class="mg-readout" data-testid="mark-head-judge" data-codes={headJudge.map((d) => d.code).join(' ')}>
-          {t('head.marks.head-judge', { codes: headJudge.map((d) => d.code).join(', ') })}
-        </p>
-      ) : null}
       <div class="mg-body">
         <div class="mg-labels">{rows.map((r) => <div key={r.position} class="mg-label" style={{ height: r.height + 'px' }}>{(props.lane && props.lane(r.position)) || <b>{tl.panel}{r.position}</b>}</div>)}</div>
         <div class="mg-plot" ref={plot}>
