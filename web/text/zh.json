@@ -23,6 +23,8 @@
   "home.judging.text": "选择您执裁的赛场，然后选择席位。",
   "home.display": "显示屏赛场",
   "home.display.text": "在此屏幕上显示某个赛场的记分屏，或场馆总览。",
+  "home.results": "成绩",
+  "home.results.text": "查看比赛已公布的成绩。",
   "home.admin": "管理面板",
   "home.admin.text": "设置并运行比赛。需要管理员登录。",
   "home.admin.open": "打开管理面板",

@@ -49,15 +49,24 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     const joinURL = (label: string, path = '/') => `${server.url}${path}?ring=${ring.id}&seat=${seatOf(label).id}`;
 
     // The home page (20.12): the product, the competition and the connection in the header, and a
-    // ring to judge at (with the language), a ring's display or the venue board, or the admin panel.
+    // ring to judge at (with the language), a ring's display or the venue board, the results page
+    // (between the displays and the admin panel) or the admin panel.
     const chooser = await device(browser, 'chooser', tablet, `${server.url}/`);
     await expect(chooser.page.getByTestId('home-brand')).toHaveText('Ten Point Zero');
     await expect(chooser.page.getByTestId('home-competition')).toHaveText('Scenario Cup');
     await expect(chooser.page.getByTestId('home-head').getByTestId('connection')).toHaveAttribute('data-state', 'connected', { timeout: 15_000 });
     await expect(chooser.page.getByTestId('home-judging').getByTestId('language')).toBeVisible();
     await expect(chooser.page.getByTestId('home-display-venue')).toHaveAttribute('href', '/display/venue');
+    await expect(chooser.page.locator('.home-section')).toHaveCount(4);
+    await expect(chooser.page.locator('.home-section').nth(1)).toHaveAttribute('data-testid', 'home-display');
+    await expect(chooser.page.locator('.home-section').nth(2)).toHaveAttribute('data-testid', 'home-results');
+    await expect(chooser.page.locator('.home-section').nth(3)).toHaveAttribute('data-testid', 'home-admin');
     await chooser.page.getByTestId('home-admin-open').click();
     await expect(chooser.page).toHaveURL(`${server.url}/admin`);
+    await chooser.page.goBack();
+    await chooser.page.getByTestId('home-results-open').click();
+    await expect(chooser.page).toHaveURL(`${server.url}/results`);
+    await expect(chooser.page.getByTestId('results')).toBeVisible({ timeout: 15_000 });
     await chooser.page.goBack();
     await chooser.page.getByTestId('home-display-' + ring.id).click();
     await expect(chooser.page).toHaveURL(`${server.url}/display/${ring.id}`);

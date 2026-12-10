@@ -162,7 +162,7 @@ affects no other connection (16.11). A connection that cannot keep up with its o
 | `POST /api/login`, `POST /api/logout` | Organizer sessions (21.4) |
 | `GET /api/time` | The server's current stamp |
 | `GET /api/ruleset/{id}/{version}` | A ruleset definition without its examples: code tables with names per language, panels, declared content, presentation (8.2, 20.5) |
-| `/`, `/join`, `/judge`, `/timekeeper` | The device application: the home page (a ring to judge at, a ring's display or the venue board, the admin panel) for a device with no seat, then judge or timekeeper by the seat held |
+| `/`, `/join`, `/judge`, `/timekeeper` | The device application: the home page (a ring to judge at, a ring's display or the venue board, the results page, the admin panel) for a device with no seat, then judge or timekeeper by the seat held |
 | `/head` | The head judge application |
 | `/display` | The rings to choose from, each linking to its display, and the venue board |
 | `/display/{ring id}` | A ring's display |

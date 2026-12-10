@@ -1,10 +1,10 @@
 // The home page and the join screen (4.7, 20.12). The address opened with
 // nothing after it is the home page: the product's name, the competition's
-// name and the connection in its header, and three things to choose from — a
-// ring to judge at, a ring's display or the venue board, and the admin panel.
-// The last two are links to their own applications; the first leads on to
-// the ring's seats (each judge seat named with its panel position for the
-// ring's event) and the join code if one is set. The language is chosen with
+// name and the connection in its header, and four things to choose from — a
+// ring to judge at, a ring's display or the venue board, the results page and
+// the admin panel. The last three are links to their own applications; the
+// first leads on to the ring's seats (each judge seat named with its panel
+// position for the ring's event) and the join code if one is set. The language is chosen with
 // the ring and the seat (20.5). A seat code's URL carries ring, seat and code,
 // so a scanned device takes its seat with one tap. A backup device taking a
 // held seat confirms once here (4.9); the device may also stand by for a ring
@@ -81,6 +81,14 @@ export function Join(props: { info: JoinInfo | null; connection: Connection; uns
                 </div>
               ) : <p>{t(info ? 'display.no-rings' : 'join.opening')}</p>}
             </section>
+            {/* Always offered: the results page says so itself when results are not public (15.7). */}
+            <section class="home-section" data-testid="home-results">
+              <div class="home-section-head"><h2>{t('home.results')}</h2></div>
+              <p class="muted">{t('home.results.text')}</p>
+              <div class="choices">
+                <a class="btn big" href="/results" data-testid="home-results-open">{t('results.open_app')}</a>
+              </div>
+            </section>
             <section class="home-section" data-testid="home-admin">
               <div class="home-section-head"><h2>{t('home.admin')}</h2></div>
               <p class="muted">{t('home.admin.text')}</p>
@@ -113,7 +121,7 @@ export function Join(props: { info: JoinInfo | null; connection: Connection; uns
             </div>
             {error ? <p class="error" data-testid="join-error">{t('join.rejected', { reason: error })}</p> : null}
             <div class="join-actions">
-              {/* Back is the home page: the other rings, the displays and the admin panel. */}
+              {/* Back is the home page: the other rings, the displays, the results and the admin panel. */}
               <Button onClick={() => { setRing(''); setError(''); }} testid="join-back">{t('join.back')}</Button>
               {props.onStandby && !props.standby ? <Button onClick={() => props.onStandby!(ring.id)} testid="standby">{t('join.standby')}</Button> : null}
             </div>

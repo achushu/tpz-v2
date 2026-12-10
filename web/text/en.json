@@ -23,6 +23,8 @@
   "home.judging.text": "Choose the ring you are judging at, then your seat.",
   "home.display": "Display ring",
   "home.display.text": "Show a ring's scoreboard, or the venue board, on this screen.",
+  "home.results": "Results",
+  "home.results.text": "See the competition's published results.",
   "home.admin": "Admin panel",
   "home.admin.text": "Set up and run the competition. Needs the admin sign-in.",
   "home.admin.open": "Open the admin panel",
