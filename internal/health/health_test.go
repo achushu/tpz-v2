@@ -261,6 +261,13 @@ func TestAlertsAndNoticesSurviveReopen(t *testing.T) {
 	if again := m2.Pending("d"); len(again) != 0 {
 		t.Errorf("delivered twice %+v", again)
 	}
+	// A notice pushed to a connected device is marked by itself; another
+	// one waiting for the device still waits.
+	m2.Notify("d", "message", "waiting")
+	m2.Delivered(m2.Notify("d", "message", "pushed").ID)
+	if left := m2.Pending("d"); len(left) != 1 || left[0].Text != "waiting" {
+		t.Errorf("after one was delivered: %+v", left)
+	}
 	// Ready requests and answers.
 	m2.Notify("d", "ready", "Ready?")
 	if st := m2.Status("d"); st.ReadyAt != nil {

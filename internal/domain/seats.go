@@ -68,6 +68,13 @@ func SeatOfDevice(q DB, device string) (*Seat, error) {
 	return optional(&s, err)
 }
 
+// HeldSeats returns every seat a device holds, of every ring: what resolves
+// many devices to their seats in one query (never SeatOfDevice in a loop
+// over devices).
+func HeldSeats(q DB) ([]Seat, error) {
+	return queryAll(q, scanSeat, "SELECT "+seatColumns+" FROM seats WHERE device<>''")
+}
+
 // ListSeats returns a ring's seats: head judge, timekeeper, then judges by
 // number.
 func ListSeats(q DB, ringID string) ([]Seat, error) {

@@ -740,6 +740,15 @@ func (m *Monitor) Notify(device, kind, text string) Notice {
 	return Notice{ID: id, Device: device, Kind: kind, Text: text, Created: now}
 }
 
+// Delivered marks one notice as delivered: it was pushed to a device that is
+// connected, and is not to be sent again at the device's next hello. Other
+// notices waiting for the device stay waiting.
+func (m *Monitor) Delivered(id int64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.db.Exec("UPDATE notices SET delivered=1 WHERE id=?", id)
+}
+
 // Pending returns a device's undelivered notices and marks them delivered.
 func (m *Monitor) Pending(device string) []Notice {
 	m.mu.Lock()

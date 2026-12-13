@@ -29,19 +29,50 @@ type conn struct {
 	ws  *websocket.Conn
 	out chan []byte
 
-	mu        sync.Mutex
+	// remote is the host the connection came from, set before it is served.
+	remote string
+
+	mu sync.Mutex
+	// is is who the connection is: set once, by hello, and read through peer.
+	is     peer
+	subs   map[string]*subscription
+	closed bool
+	// replaced is set when another device took this device's seat (4.9).
+	replaced bool
+}
+
+// peer is who a connection is, as its hello established; nothing of it
+// changes afterwards. The connection's own goroutine sets it and others read
+// it (the goroutine that committed a command and pushes the views, the
+// tick, another connection's notice), so it is read whole through conn.peer,
+// under the connection's lock, and never field by field.
+type peer struct {
+	hello     bool
 	actor     store.Actor
 	device    string // device id, "" for an organizer or display
 	organizer bool
 	display   string // ring id when a display
 	public    bool   // the public results application (15.7)
-	hello     bool
-	subs      map[string]*subscription
-	closed    bool
-	// replaced is set when another device took this device's seat (4.9).
-	replaced bool
-	// remote is the host the connection came from.
-	remote string
+}
+
+// peer returns who the connection is; the zero peer before hello.
+func (c *conn) peer() peer {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.is
+}
+
+// seated is the actor the peer acts as when its device holds the seat given,
+// or none: the seat for a seated device, the bare device without one, and
+// for an organizer, display or public connection what hello made it.
+func (p peer) seated(seat *domain.Seat) store.Actor {
+	switch {
+	case p.organizer || p.device == "":
+		return p.actor
+	case seat != nil:
+		return store.Actor{Kind: store.ActorSeat, ID: seat.ID}
+	}
+	return store.Actor{Kind: store.ActorDevice, ID: p.device}
 }
 
 type subscription struct {
@@ -107,8 +138,20 @@ func (c *conn) send(m Outbound) {
 	select {
 	case c.out <- b:
 	default:
-		c.g.Logf("connection %s/%s too slow; closing", c.actor.Kind, c.actor.ID)
-		c.ws.Close(websocket.StatusTryAgainLater, "too slow")
+		c.mu.Lock()
+		already, actor := c.closed, c.is.actor
+		c.closed = true
+		c.mu.Unlock()
+		if already {
+			return
+		}
+		c.g.Logf("connection %s/%s too slow; closing", actor.Kind, actor.ID)
+		// CloseNow, not Close: the closing handshake waits for the writer,
+		// which is the one stuck on this client, and then for the client's
+		// answer, some ten seconds in all. send runs wherever views are
+		// pushed, the committing goroutine included, so that wait would be
+		// every other client's.
+		c.ws.CloseNow()
 	}
 }
 
@@ -128,7 +171,7 @@ func (c *conn) refuse(msg string) {
 
 func (c *conn) close() {
 	c.mu.Lock()
-	wasHello, device := c.hello, c.device
+	wasHello, device := c.is.hello, c.is.device
 	c.closed = true
 	c.mu.Unlock()
 	if wasHello && device != "" {
@@ -145,7 +188,8 @@ func (c *conn) close() {
 func (c *conn) handle(ctx context.Context, data []byte) {
 	defer func() {
 		if r := recover(); r != nil {
-			c.g.Logf("connection %s/%s: panic handling a message: %v; %s", c.actor.Kind, c.actor.ID, r, debug.Stack())
+			actor := c.peer().actor
+			c.g.Logf("connection %s/%s: panic handling a message: %v; %s", actor.Kind, actor.ID, r, debug.Stack())
 			c.fail("the server could not handle that message")
 		}
 	}()
@@ -156,10 +200,7 @@ func (c *conn) handle(ctx context.Context, data []byte) {
 		c.fail("message is not valid JSON of a known shape")
 		return
 	}
-	c.mu.Lock()
-	hello := c.hello
-	c.mu.Unlock()
-	if !hello && in.Type != MsgHello {
+	if !c.peer().hello && in.Type != MsgHello {
 		c.fail("say hello first")
 		return
 	}
@@ -188,14 +229,12 @@ func (c *conn) handle(ctx context.Context, data []byte) {
 // a known device presenting its secret, or a new device, which is issued its
 // identity (4.6).
 func (c *conn) handleHello(ctx context.Context, in Inbound) {
-	c.mu.Lock()
-	if c.hello {
-		c.mu.Unlock()
+	if c.peer().hello {
 		c.fail("hello was already said")
 		return
 	}
-	c.mu.Unlock()
 	welcome := Outbound{Type: MsgWelcome, Server: serverTime(c.g.store.Now()), Run: c.g.store.Now().Run}
+	p := peer{hello: true}
 	switch {
 	case in.Session != "":
 		sess, err := asideValue(ctx, c.g.store, func(tx *sql.Tx) (*auth.Session, error) {
@@ -205,57 +244,58 @@ func (c *conn) handleHello(ctx context.Context, in Inbound) {
 			c.refuse("the session is not signed in")
 			return
 		}
-		c.mu.Lock()
-		c.actor, c.organizer, c.hello = store.Actor{Kind: store.ActorUser, ID: sess.User}, true, true
-		c.mu.Unlock()
+		p.organizer, p.actor = true, store.Actor{Kind: store.ActorUser, ID: sess.User}
 	case in.Display != "":
-		c.mu.Lock()
-		c.display, c.actor, c.hello = in.Display, store.Actor{Kind: store.ActorDevice, ID: "display"}, true
-		c.mu.Unlock()
+		p.display, p.actor = in.Display, store.Actor{Kind: store.ActorDevice, ID: "display"}
 		welcome.Ring = in.Display
 	case in.Public:
-		c.mu.Lock()
-		c.public, c.actor, c.hello = true, store.Actor{Kind: store.ActorDevice, ID: "public"}, true
-		c.mu.Unlock()
+		p.public, p.actor = true, store.Actor{Kind: store.ActorDevice, ID: "public"}
 	default:
 		id, secret, err := c.g.identify(ctx, in)
 		if err != nil {
 			c.refuse(err.Error())
 			return
 		}
-		seat := c.g.seatOf(ctx, id)
-		c.mu.Lock()
-		c.device, c.hello = id, true
+		// A device registered just now holds no seat. One that was known is
+		// returned to its seat (4.8), and a seat that could not be read is
+		// not the same as none: the device is refused and says hello again.
+		var seat *domain.Seat
+		if secret == "" {
+			if seat, err = c.g.seatOf(ctx, id); err != nil {
+				c.g.Logf("device %s: reading its seat: %v", id, err)
+				c.refuse(errUnreadable.Error())
+				return
+			}
+		}
+		p.device = id
+		p.actor = p.seated(seat)
 		if seat != nil {
-			c.actor = store.Actor{Kind: store.ActorSeat, ID: seat.ID}
 			welcome.Seat, welcome.Ring = seat.ID, seat.RingID
-		} else {
-			c.actor = store.Actor{Kind: store.ActorDevice, ID: id}
 		}
-		c.mu.Unlock()
-		if secret != "" {
-			welcome.Device = &Identity{ID: id, Secret: secret}
-		} else {
-			welcome.Device = &Identity{ID: id}
-		}
-		c.g.connected(id)
+		welcome.Device = &Identity{ID: id, Secret: secret}
+	}
+	// The connection is who it is from here, and is counted as the device's
+	// only once it can be found as the device's.
+	c.mu.Lock()
+	c.is = p
+	c.mu.Unlock()
+	if p.device != "" {
+		c.g.connected(p.device)
 		if c.g.monitor != nil {
-			c.g.monitor.Connected(id, in.Label)
+			c.g.monitor.Connected(p.device, in.Label)
 		}
 	}
-	a := c.actor
-	welcome.Actor = &a
+	welcome.Actor = &p.actor
 	c.send(welcome)
 	// Notices that waited for the device (19.7).
-	if c.device != "" && c.g.monitor != nil {
-		for _, n := range c.g.monitor.Pending(c.device) {
-			n := n
+	if p.device != "" && c.g.monitor != nil {
+		for _, n := range c.g.monitor.Pending(p.device) {
 			c.send(Outbound{Type: MsgNoticeS, Notice: &n})
 		}
 	}
 	c.g.tellReload(c, in.Version)
-	if c.device != "" {
-		c.g.refreshDevice(c.device)
+	if p.device != "" {
+		c.g.refreshDevice(p.device)
 	} else {
 		c.g.refreshOrganizers()
 	}
@@ -272,9 +312,10 @@ func (g *Server) tellReload(c *conn, version string) {
 	if g.Version == "" || version == "" || version == g.Version {
 		return
 	}
-	key := "device/" + c.device
-	if c.device == "" {
-		key = c.actor.ID + "/" + c.remote
+	p := c.peer()
+	key := "device/" + p.device
+	if p.device == "" {
+		key = p.actor.ID + "/" + c.remote
 	}
 	g.mu.Lock()
 	told := g.reloadTold[key]
@@ -296,22 +337,44 @@ func (g *Server) tellReload(c *conn, version string) {
 // another competition served on this address; refusing it would lock it out,
 // since the stale identity is sent again on every load, a seat code's
 // included. It takes a seat as any new device does (4.7).
+//
+// Unknown is what the store says, never what a failed read leaves behind: a
+// device whose identity could not be read is refused and says hello again,
+// because issuing it a new identity would take its seat from it (4.8). The
+// error returned is for the device to show and carries no internal detail
+// (21.1); the cause is logged.
 func (g *Server) identify(ctx context.Context, in Inbound) (id, newSecret string, err error) {
 	if in.Device != nil && in.Device.ID != "" {
-		var ok bool
-		var known *domain.Device
-		g.store.Read(ctx, func(tx *sql.Tx) error {
-			ok, _ = domain.CheckDeviceSecret(tx, in.Device.ID, in.Device.Secret)
-			known, _ = domain.GetDevice(tx, in.Device.ID)
-			return nil
+		known, err := readValue(ctx, g.store, func(tx *sql.Tx) (bool, error) {
+			ok, err := domain.CheckDeviceSecret(tx, in.Device.ID, in.Device.Secret)
+			if err != nil || !ok {
+				return false, err
+			}
+			d, err := domain.GetDevice(tx, in.Device.ID)
+			return d != nil, err
 		})
-		if ok && known != nil {
+		if err != nil {
+			g.Logf("device %s: reading its identity: %v", in.Device.ID, err)
+			return "", "", errUnreadable
+		}
+		if known {
 			return in.Device.ID, "", nil
 		}
 		g.Logf("device identity %q is not known here; issuing a new one", in.Device.ID)
 	}
-	// A new device: register it and issue a secret.
-	reg := &domain.DeviceRegister{Label: in.Label}
+	id, newSecret, err = g.register(ctx, in.Label)
+	if err != nil {
+		if _, refused := domain.IsRejection(err); !refused {
+			g.Logf("registering a device: %v", err)
+		}
+		return "", "", fmt.Errorf("cannot register the device: %s", userMessage(err))
+	}
+	return id, newSecret, nil
+}
+
+// register registers a new device and issues its secret.
+func (g *Server) register(ctx context.Context, label string) (id, secret string, err error) {
+	reg := &domain.DeviceRegister{Label: label}
 	// The request id must be unique even when two devices register within
 	// one clock tick, so it is random rather than a timestamp.
 	nonce, err := domain.NewDeviceSecret()
@@ -320,10 +383,9 @@ func (g *Server) identify(ctx context.Context, in Inbound) (id, newSecret string
 	}
 	req := domain.Request{ID: "device.register/" + nonce, Actor: store.Actor{Kind: store.ActorDevice}}
 	if _, err := g.model.Do(ctx, g.store, req, reg); err != nil {
-		return "", "", fmt.Errorf("cannot register the device: %v", userMessage(err))
+		return "", "", err
 	}
-	secret, err := domain.NewDeviceSecret()
-	if err != nil {
+	if secret, err = domain.NewDeviceSecret(); err != nil {
 		return "", "", err
 	}
 	if err := g.store.Aside(ctx, func(tx *sql.Tx) error { return domain.StoreDeviceSecret(tx, reg.ID, secret) }); err != nil {
@@ -332,6 +394,10 @@ func (g *Server) identify(ctx context.Context, in Inbound) (id, newSecret string
 	return reg.ID, secret, nil
 }
 
+// errUnreadable is what a device is told when the server could not read what
+// it holds about the device. It is temporary: the client connects again.
+var errUnreadable = errors.New("the server could not read this device's record; connecting again")
+
 func userMessage(err error) string {
 	if r, ok := domain.IsRejection(err); ok {
 		return r.Message
@@ -339,13 +405,13 @@ func userMessage(err error) string {
 	return "the server could not do it"
 }
 
-func (g *Server) seatOf(ctx context.Context, device string) *domain.Seat {
-	var seat *domain.Seat
-	g.store.Read(ctx, func(tx *sql.Tx) error {
-		seat, _ = domain.SeatOfDevice(tx, device)
-		return nil
+// seatOf returns the seat a device holds, or nil when it holds none. An
+// error is a read that failed, which says nothing about the seat: a caller
+// must not go on as if the device had none.
+func (g *Server) seatOf(ctx context.Context, device string) (*domain.Seat, error) {
+	return readValue(ctx, g.store, func(tx *sql.Tx) (*domain.Seat, error) {
+		return domain.SeatOfDevice(tx, device)
 	})
-	return seat
 }
 
 // headJudgeSeat returns a ring's head judge seat when a device holds it, or
@@ -370,7 +436,7 @@ func (g *Server) connectionsOf(device string) []*conn {
 	defer g.mu.Unlock()
 	var out []*conn
 	for c := range g.conns {
-		if c.device == device {
+		if c.peer().device == device {
 			out = append(out, c)
 		}
 	}
@@ -379,24 +445,32 @@ func (g *Server) connectionsOf(device string) []*conn {
 
 // actorNow resolves the connection's actor afresh: a device's seat may have
 // changed since hello (4.4, 4.5, 4.9), so every command and view uses the
-// seat the device holds now.
-func (c *conn) actorNow(ctx context.Context) store.Actor {
-	c.mu.Lock()
-	device, organizer := c.device, c.organizer
-	actor := c.actor
-	c.mu.Unlock()
-	if organizer || device == "" {
-		return actor
+// seat the device holds now. When the seat cannot be read there is no actor
+// to act as: a seated judge taken for a device without a seat would have
+// their input refused for good, where the fault is the server's and passing.
+func (c *conn) actorNow(ctx context.Context) (store.Actor, error) {
+	p := c.peer()
+	if p.organizer || p.device == "" {
+		return p.actor, nil
 	}
-	if seat := c.g.seatOf(ctx, device); seat != nil {
-		return store.Actor{Kind: store.ActorSeat, ID: seat.ID}
+	seat, err := c.g.seatOf(ctx, p.device)
+	if err != nil {
+		return store.Actor{}, fmt.Errorf("reading the seat of device %s: %w", p.device, err)
 	}
-	return store.Actor{Kind: store.ActorDevice, ID: device}
+	return p.seated(seat), nil
 }
 
 func (c *conn) handleCommand(ctx context.Context, in Inbound) {
-	actor := c.actorNow(ctx)
-	ans := c.g.handler.Handle(ctx, command.Envelope{ID: in.ID, Device: c.device, Actor: actor, Kind: in.Kind, Target: in.Target, Payload: in.Payload})
+	env := command.Envelope{ID: in.ID, Device: c.peer().device, Kind: in.Kind, Target: in.Target, Payload: in.Payload}
+	var ans command.Answer
+	var err error
+	if env.Actor, err = c.actorNow(ctx); err != nil {
+		// Nothing was done, and the answer says so: the same command sent
+		// again is taken as new (16.6).
+		ans = c.g.handler.Fail(env, err)
+	} else {
+		ans = c.g.handler.Handle(ctx, env)
+	}
 	c.send(Outbound{Type: MsgAnswer, Answer: &ans})
 }
 
@@ -436,8 +510,8 @@ func (c *conn) sendSnapshot(view string) {
 }
 
 func (c *conn) noteSent(view string, rev int) {
-	if c.device != "" && c.g.monitor != nil {
-		c.g.monitor.Sent(c.device, view, rev)
+	if device := c.peer().device; device != "" && c.g.monitor != nil {
+		c.g.monitor.Sent(device, view, rev)
 	}
 }
 
@@ -471,19 +545,48 @@ func (c *conn) refresh(cache *viewCache) {
 	}
 }
 
-// viewCache shares view computations within one refresh.
+// viewCache is what one refresh shares between the connections it goes
+// through: the views it has built, each built once for the viewers that see
+// it alike, and the seats devices hold, read once, where every connection's
+// every view used to read its device's seat again in a transaction of its
+// own. seats is nil when they could not be read; each connection then reads
+// its own.
 type viewCache struct {
-	mu   sync.Mutex
-	data map[string]json.RawMessage
+	mu    sync.Mutex
+	data  map[string]json.RawMessage
+	seats map[string]*domain.Seat // by the device holding the seat
+}
+
+// newViewCache starts a refresh's cache with the seats held now.
+func (g *Server) newViewCache() *viewCache {
+	cache := &viewCache{data: map[string]json.RawMessage{}}
+	held, err := readValue(context.Background(), g.store, func(tx *sql.Tx) ([]domain.Seat, error) { return domain.HeldSeats(tx) })
+	if err != nil {
+		g.Logf("refreshing views: reading the seats held: %v", err)
+		return cache
+	}
+	cache.seats = make(map[string]*domain.Seat, len(held))
+	for i := range held {
+		cache.seats[held[i].Device] = &held[i]
+	}
+	return cache
 }
 
 // compute builds a view for this connection's viewer.
 func (c *conn) compute(view string, cache *viewCache) (json.RawMessage, error) {
 	ctx := context.Background()
-	actor := c.actorNow(ctx)
-	c.mu.Lock()
-	organizer, display := c.organizer, c.display
-	c.mu.Unlock()
+	p := c.peer()
+	organizer, display := p.organizer, p.display
+	var actor store.Actor
+	if cache != nil && cache.seats != nil {
+		actor = p.seated(cache.seats[p.device])
+	} else {
+		var err error
+		if actor, err = c.actorNow(ctx); err != nil {
+			c.g.Logf("view %s: %v", view, err)
+			return nil, errors.New("the server could not read this device's seat")
+		}
+	}
 	key := view + "|" + actor.Kind + "|" + actor.ID
 	if cache != nil {
 		cache.mu.Lock()
@@ -501,13 +604,13 @@ func (c *conn) compute(view string, cache *viewCache) (json.RawMessage, error) {
 		case view == ViewJoin:
 			v, err = domain.GetJoinInfo(tx, c.g.model.Rulesets())
 		case view == ViewMe:
-			c.mu.Lock()
-			device, replaced := c.device, c.replaced
-			c.mu.Unlock()
-			if device == "" {
+			if p.device == "" {
 				return errors.New("only a device has a status view")
 			}
-			v, err = c.g.meView(tx, device, replaced)
+			c.mu.Lock()
+			replaced := c.replaced
+			c.mu.Unlock()
+			v, err = c.g.meView(tx, p.device, replaced)
 		case view == ViewOps:
 			if !organizer {
 				return errors.New("the operations view is the organizer's")
@@ -530,7 +633,15 @@ func (c *conn) compute(view string, cache *viewCache) (json.RawMessage, error) {
 			ring := strings.TrimPrefix(strings.TrimPrefix(view, ViewRing), ":")
 			viewer := domain.Viewer{Organizer: organizer}
 			if actor.Kind == store.ActorSeat {
-				viewer.Seat, _ = domain.GetSeat(tx, actor.ID)
+				if viewer.Seat, err = domain.GetSeat(tx, actor.ID); err != nil {
+					return err
+				}
+				// The actor was resolved before this transaction began. A
+				// seat handed to another device since is no longer this
+				// device's to see; the handover's own refresh follows.
+				if viewer.Seat != nil && viewer.Seat.Device != p.device {
+					viewer.Seat = nil
+				}
 				if viewer.Seat != nil && ring == "" {
 					ring = viewer.Seat.RingID
 				}
@@ -665,7 +776,8 @@ func (g *Server) opsView(tx *sql.Tx) (*opsPayload, error) {
 func (c *conn) handleHeartbeat(in Inbound) {
 	now := c.g.store.Now()
 	c.send(Outbound{Type: MsgClock, T: in.T, Server: serverTime(now)})
-	if c.device == "" || c.g.monitor == nil {
+	device := c.peer().device
+	if device == "" || c.g.monitor == nil {
 		return
 	}
 	var f health.Figures
@@ -674,7 +786,6 @@ func (c *conn) handleHeartbeat(in Inbound) {
 	}
 	// The ping needs the read loop free to take the pong, so the measurement
 	// runs beside it.
-	device := c.device
 	go func() {
 		rtt := c.measureRTT()
 		c.g.monitor.Heartbeat(device, rtt, f)
@@ -698,9 +809,8 @@ func (c *conn) handleNotice(ctx context.Context, in Inbound) {
 	if c.g.monitor == nil {
 		return
 	}
-	c.mu.Lock()
-	organizer, device := c.organizer, c.device
-	c.mu.Unlock()
+	p := c.peer()
+	organizer, device := p.organizer, p.device
 	switch {
 	case organizer:
 		switch in.Kind {
@@ -717,7 +827,10 @@ func (c *conn) handleNotice(ctx context.Context, in Inbound) {
 	case device != "" && in.Kind == "rejected":
 		// A queued input rejected on resend is raised to the ring's head
 		// judge as well as shown to the sender (16.8).
-		seat := c.g.seatOf(ctx, device)
+		seat, err := c.g.seatOf(ctx, device)
+		if err != nil {
+			c.g.Logf("device %s: reading its seat for a rejected input's notice: %v", device, err)
+		}
 		if seat == nil {
 			return
 		}
@@ -742,13 +855,17 @@ func (c *conn) markReplaced() {
 	c.send(Outbound{Type: MsgNoticeS, Notice: &health.Notice{Kind: "replaced", Text: "This device was replaced in its seat.", Created: time.Now()}})
 }
 
-// deliver pushes a notice to a device's live connections; the monitor keeps
-// it for a device that is away. ReadyRequest sends it to a ring.
+// deliver pushes a notice to a device's live connections and marks it
+// delivered; the monitor keeps it for a device that is away, which gets it
+// at its next hello (19.7). ReadyRequest sends it to a ring.
 func (g *Server) deliver(device string, n health.Notice) {
-	for _, c := range g.connectionsOf(device) {
-		c.g.monitor.Pending(device) // marks delivered
-		nn := n
-		c.send(Outbound{Type: MsgNoticeS, Notice: &nn})
+	conns := g.connectionsOf(device)
+	if len(conns) == 0 {
+		return
+	}
+	g.monitor.Delivered(n.ID)
+	for _, c := range conns {
+		c.send(Outbound{Type: MsgNoticeS, Notice: &n})
 	}
 }
 

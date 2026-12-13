@@ -120,7 +120,7 @@ func (h *Handler) Handle(ctx context.Context, env Envelope) Answer {
 		return ans
 	}
 	if prev, err := h.store.FindCommand(ctx, env.ID); err != nil {
-		return h.internal(env, err)
+		return h.Fail(env, err)
 	} else if prev != nil {
 		return accepted(env, *prev)
 	}
@@ -158,7 +158,7 @@ func (h *Handler) Handle(ctx context.Context, env Envelope) Answer {
 		if r, ok := domain.IsRejection(err); ok {
 			return h.rejected(env, r)
 		}
-		return h.internal(env, err)
+		return h.Fail(env, err)
 	}
 	return accepted(env, entry)
 }
@@ -178,9 +178,12 @@ func (h *Handler) rejected(env Envelope, r *domain.Rejection) Answer {
 	return ans
 }
 
-// internal answers a server fault without its text (21.1) and without
-// remembering it, so that a retry is tried again.
-func (h *Handler) internal(env Envelope, err error) Answer {
+// Fail answers a command the server could not carry out, through no fault of
+// the command: nothing was changed, and the answer is not remembered, so the
+// same command sent again is taken as new (16.6). The cause is logged and
+// kept from the sender (21.1). The gateway uses it for a command it could
+// not hand to Handle.
+func (h *Handler) Fail(env Envelope, err error) Answer {
 	h.Logf("command %s (%s) from %s/%s failed: %v", env.ID, env.Kind, env.Actor.Kind, env.Actor.ID, err)
 	return Answer{ID: env.ID, Code: CodeInternal, Message: "the server could not carry out the command; nothing was changed. Try again, and tell the organizer if it happens again"}
 }

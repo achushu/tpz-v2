@@ -358,7 +358,10 @@ export class Sync {
       this.clock.hold();
       if (this.stopped) return;
       // Capped backoff so a device waking after hours is not waiting out a long delay (§6.8).
-      const delay = this.backoffMs;
+      // Spread by a fifth either way: every device loses a restarted server
+      // at the same instant, and without it they would all come back at the
+      // same instants too, attempt after attempt.
+      const delay = Math.round(this.backoffMs * (0.8 + 0.4 * Math.random()));
       this.backoffMs = Math.min(this.backoffMs * 2, 4000);
       this.reconnects++;
       window.setTimeout(() => this.connect(), delay);

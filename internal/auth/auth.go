@@ -7,6 +7,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -110,13 +111,37 @@ func ChangePassword(q DB, name, current, password string) error {
 
 // Login checks a name and password and opens a session, returning the token
 // the client holds. The token itself is never stored.
-func Login(q DB, name, password string, now time.Time) (string, error) {
-	if first, err := FirstStart(q); err != nil {
+//
+// It takes the store and not a transaction, because the password must be
+// hashed outside one: the hash costs a tenth of a second and 64 MB by design,
+// the store has one connection and one writer, and sign-in is open to anyone
+// on the venue network, so a hash inside a transaction would let any device
+// there hold up every judge's command by asking again and again. The account
+// is read in one short transaction, the password is checked with none open,
+// and the session is written in another. One password is hashed at a time in
+// the whole program, so that many sign-ins at once cost one hash's memory.
+func Login(ctx context.Context, s *store.Store, name, password string, now time.Time) (string, error) {
+	var user, hash string
+	err := s.Read(ctx, func(tx *sql.Tx) error {
+		if first, err := FirstStart(tx); err != nil {
+			return err
+		} else if first {
+			return ErrFirstStart
+		}
+		var err error
+		user, hash, err = credential(tx, name)
+		return err
+	})
+	if err != nil {
 		return "", err
-	} else if first {
-		return "", ErrFirstStart
 	}
-	user, err := verifyUser(q, name, password)
+	select {
+	case hashing <- struct{}{}:
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+	err = checkCredential(hash, password)
+	<-hashing
 	if err != nil {
 		return "", err
 	}
@@ -125,12 +150,18 @@ func Login(q DB, name, password string, now time.Time) (string, error) {
 		return "", err
 	}
 	token := base64.RawURLEncoding.EncodeToString(raw[:])
-	_, err = q.Exec("INSERT INTO sessions(token_hash, user, created, last_seen) VALUES (?, ?, ?, ?)", tokenHash(token), user, now.UnixNano(), now.UnixNano())
+	err = s.Aside(ctx, func(tx *sql.Tx) error {
+		_, err := tx.Exec("INSERT INTO sessions(token_hash, user, created, last_seen) VALUES (?, ?, ?, ?)", tokenHash(token), user, now.UnixNano(), now.UnixNano())
+		return err
+	})
 	if err != nil {
 		return "", err
 	}
 	return token, nil
 }
+
+// hashing admits one password hash at a time (see Login).
+var hashing = make(chan struct{}, 1)
 
 // Authenticate resolves a token to its session, touching last_seen. Sessions
 // do not expire with time (22.5).
@@ -173,25 +204,41 @@ func Sessions(q DB, user string) (int, error) {
 	return n, err
 }
 
+// verifyUser checks a name and password inside the caller's transaction.
 func verifyUser(q DB, name, password string) (string, error) {
-	var user, hash string
-	err := q.QueryRow("SELECT name, hash FROM users WHERE name=?", name).Scan(&user, &hash)
-	if errors.Is(err, sql.ErrNoRows) {
-		// Hash anyway so that a missing name takes as long as a wrong password.
-		hashPassword(password)
-		return "", ErrBadCredential
-	}
+	user, hash, err := credential(q, name)
 	if err != nil {
 		return "", err
+	}
+	return user, checkCredential(hash, password)
+}
+
+// credential reads the account a name signs in to and its password hash;
+// both are empty, with no error, when no account has the name.
+func credential(q DB, name string) (user, hash string, err error) {
+	err = q.QueryRow("SELECT name, hash FROM users WHERE name=?", name).Scan(&user, &hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", nil
+	}
+	return user, hash, err
+}
+
+// checkCredential checks a password against the hash credential read. It
+// reads nothing, so that it can run outside a transaction.
+func checkCredential(hash, password string) error {
+	if hash == "" {
+		// Hash anyway so that a missing name takes as long as a wrong password.
+		hashPassword(password)
+		return ErrBadCredential
 	}
 	ok, err := verifyPassword(hash, password)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if !ok {
-		return "", ErrBadCredential
+		return ErrBadCredential
 	}
-	return user, nil
+	return nil
 }
 
 func checkPassword(p string) error {

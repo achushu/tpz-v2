@@ -173,7 +173,7 @@ affects no other connection (16.11). A connection that cannot keep up with its o
 | `GET /api/first-start`, `POST /api/first-start` | Whether the organizer credential is set; set it (21.3) |
 | `POST /api/restore` (body: a competition log file) | Restores the file into this server's location at first start only — no organizer account and no log entries yet (17.6, 2.12); 409 otherwise. The state is rebuilt from the file's log and checked before the empty store is replaced; the health history comes with it |
 | `GET /api/address`, `GET /api/address.png` | The address clients open, the server version, and the address as a scannable code (1.3) |
-| `POST /api/login`, `POST /api/logout` | Organizer sessions (21.4) |
+| `POST /api/login`, `POST /api/logout` | Organizer sessions (21.4). A sign-in answers 401 for a wrong name or password and 409 before the credential is set. After five sign-ins in a row from one host that did not succeed it answers 429 with `Retry-After`, without looking at the password, until half a minute has passed since the last of them |
 | `GET /api/time` | The server's current stamp |
 | `GET /api/ruleset/{id}/{version}` | A ruleset definition without its examples: code tables with names per language, panels, declared content, presentation (8.2, 20.5) |
 | `/`, `/join`, `/judge`, `/timekeeper` | The device application: the home page (a ring to judge at, a ring's display or the venue board, the results page, the admin panel) for a device with no seat, then judge or timekeeper by the seat held |

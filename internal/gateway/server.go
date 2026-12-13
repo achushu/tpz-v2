@@ -81,6 +81,8 @@ type Server struct {
 	reloadTold map[string]bool
 	// updating is set once an update was handed to the program.
 	updating bool
+	// signIns limits the sign-ins a host may get wrong in a row.
+	signIns auth.Throttle
 }
 
 type presence struct {
@@ -309,18 +311,28 @@ func (g *Server) serveLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "name and password expected")
 		return
 	}
-	token, err := asideValue(r.Context(), g.store, func(tx *sql.Tx) (string, error) {
-		return auth.Login(tx, c.Name, c.Password, time.Now())
-	})
-	if err != nil {
-		status := http.StatusUnauthorized
-		if errors.Is(err, auth.ErrFirstStart) {
-			status = http.StatusConflict
-		}
-		writeError(w, status, err.Error())
+	// Sign-in is open to every device on the network, so a host that keeps
+	// getting it wrong is made to wait, before its password is looked at.
+	host, now := remoteHost(r.RemoteAddr), time.Now()
+	if ok, wait := g.signIns.Allow(host, now); !ok {
+		seconds := int(wait/time.Second) + 1
+		w.Header().Set("Retry-After", strconv.Itoa(seconds))
+		writeError(w, http.StatusTooManyRequests, fmt.Sprintf("too many sign-ins from this device did not succeed; try again in %d seconds", seconds))
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"session": token})
+	token, err := auth.Login(r.Context(), g.store, c.Name, c.Password, now)
+	switch {
+	case err == nil:
+		g.signIns.Succeeded(host)
+		writeJSON(w, http.StatusOK, map[string]string{"session": token})
+	case errors.Is(err, auth.ErrFirstStart):
+		writeError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, auth.ErrBadCredential):
+		writeError(w, http.StatusUnauthorized, err.Error())
+	default:
+		g.Logf("sign-in: %v", err)
+		writeError(w, http.StatusInternalServerError, "the server could not sign you in; try again")
+	}
 }
 
 func (g *Server) serveLogout(w http.ResponseWriter, r *http.Request) {
@@ -473,10 +485,13 @@ type scope struct {
 
 // scopeOf derives the scope of a batch of log entries from what each
 // command targets: a ring, a seat (whose ring is read), a routine (whose
-// event's ring is read); anything else is competition-wide.
+// event's ring is read); anything else is competition-wide. So is a change
+// whose ring could not be read: a scope that is too wide costs a little
+// work, and one that is too narrow leaves a ring's screens showing what is
+// no longer so until its next change.
 func (g *Server) scopeOf(entries []store.Entry) scope {
 	sc := scope{rings: map[string]bool{}}
-	g.store.Read(context.Background(), func(tx *sql.Tx) error {
+	err := g.store.Read(context.Background(), func(tx *sql.Tx) error {
 		for _, e := range entries {
 			if sc.all {
 				return nil
@@ -496,7 +511,11 @@ func (g *Server) scopeOf(entries []store.Entry) scope {
 					MovedFrom string `json:"moved_from"`
 				}
 				if json.Unmarshal(e.Payload, &p) == nil && p.MovedFrom != "" {
-					if from, _ := domain.GetSeat(tx, p.MovedFrom); from != nil {
+					from, err := domain.GetSeat(tx, p.MovedFrom)
+					if err != nil {
+						return err
+					}
+					if from != nil {
 						sc.rings[from.RingID] = true
 					}
 				}
@@ -518,6 +537,10 @@ func (g *Server) scopeOf(entries []store.Entry) scope {
 		}
 		return nil
 	})
+	if err != nil {
+		g.Logf("reading what a change touched: %v; refreshing every view", err)
+		sc.all = true
+	}
 	return sc
 }
 
@@ -525,7 +548,11 @@ func (g *Server) scopeOf(entries []store.Entry) scope {
 // answered: its ring's connections, and the organizer's.
 func (g *Server) refreshDevice(device string) {
 	sc := scope{rings: map[string]bool{}}
-	if seat := g.seatOf(context.Background(), device); seat != nil {
+	seat, err := g.seatOf(context.Background(), device)
+	if err != nil {
+		// Its ring is not known, so every ring's views are looked at.
+		sc.all = true
+	} else if seat != nil {
 		sc.rings[seat.RingID] = true
 	}
 	g.refresh(sc)
@@ -549,29 +576,10 @@ func (g *Server) refresh(sc scope) {
 		conns = append(conns, c)
 	}
 	g.mu.Unlock()
-	var seatRing map[string]string
-	if !sc.all {
-		seatRing = map[string]string{}
-		g.store.Read(context.Background(), func(tx *sql.Tx) error {
-			rows, err := tx.Query("SELECT device, ring_id FROM seats WHERE device<>''")
-			if err != nil {
-				return err
-			}
-			defer rows.Close()
-			for rows.Next() {
-				var device, ring string
-				if rows.Scan(&device, &ring) == nil {
-					seatRing[device] = ring
-				}
-			}
-			return nil
-		})
-	}
-	cache := &viewCache{data: map[string]json.RawMessage{}}
+	cache := g.newViewCache()
 	for _, c := range conns {
-		c.mu.Lock()
-		organizer, public, display, device := c.organizer, c.public, c.display, c.device
-		c.mu.Unlock()
+		p := c.peer()
+		organizer, public, display, device := p.organizer, p.public, p.display, p.device
 		if !sc.all {
 			switch {
 			case organizer:
@@ -585,8 +593,9 @@ func (g *Server) refresh(sc scope) {
 			case device != "":
 				// A seated device follows its ring; a device without a
 				// seat follows any change, since its join and status views
-				// are small.
-				if ring, seated := seatRing[device]; seated && !sc.rings[ring] {
+				// are small. So does every device when the seats could not
+				// be read.
+				if seat := cache.seats[device]; seat != nil && !sc.rings[seat.RingID] {
 					continue
 				}
 			default:
