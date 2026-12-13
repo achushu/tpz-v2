@@ -13,9 +13,9 @@ import (
 	"strings"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"go.yaml.in/yaml/v3"
 	"golang.org/x/text/language"
 	"golang.org/x/text/message"
-	"gopkg.in/yaml.v3"
 )
 
 // Problem is one thing wrong with a document, with where it is.
@@ -161,7 +161,7 @@ func (d *Document) Locate(ps Problems) {
 func yamlProblem(err error) Problem {
 	msg := strings.TrimPrefix(err.Error(), "yaml: ")
 	p := Problem{Message: msg}
-	// yaml.v3 messages start "line N: ..." for syntax errors.
+	// The YAML library's messages start "line N: ..." for syntax errors.
 	if rest, ok := strings.CutPrefix(msg, "line "); ok {
 		if num, after, ok := strings.Cut(rest, ":"); ok {
 			if n, err := strconv.Atoi(num); err == nil {

@@ -53,7 +53,7 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
 
     // ---- the CSV mapping (2.3): recognised headers, the key rule, a competition file ----
     const csv = join(tmpdir(), 'tpz-e2e-roster.csv');
-    writeFileSync(csv, 'First Name,Last Name,Gender,Experience,Event,School\nMei,Chen,Female,Beginner,Beginner Nanquan,Northgate\nLei,Wu,Male,Beginner,Beginner Nanquan,\nMei,Chen,Female,Beginner,Beginner Daoshu,Northgate\n');
+    writeFileSync(csv, 'First Name,Last Name,Gender,Experience,Event,School\nMei,Chen,Female,Beginner,Beginner Nanquan,Northgate\nLei,Wu,Male,Beginner,Beginner Nanquan,\nMei,Chen,Female,Beginner,Beginner Daoshu,Northgate\nAnn,Lee,Female,Beginner,Beginner Daoshu,0x10\n');
     await org.page.getByTestId('import-file').setInputFiles(csv);
     await expect(org.page.getByTestId('csv-mapping')).toBeVisible();
     await expect(org.page.getByTestId('map-0')).toHaveValue('first_name');
@@ -67,6 +67,9 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     await expect(org.page.getByTestId('preview-counts')).toContainText(/create: [5-9]/);
     await org.page.getByTestId('import-apply').click();
     await expect(org.page.getByTestId('import-done')).toBeVisible();
+    // A cell YAML would read as a number is written quoted and arrives as the text it was.
+    await org.page.goto(server.url + '/admin#roster');
+    await expect(org.page.getByTestId('competitor-ann-lee-0x10')).toContainText('0x10');
 
     // ---- setup: name, a setting, labels ----
     await org.page.goto(server.url + '/admin#setup');

@@ -160,11 +160,21 @@ export function toYAML(v: unknown, indent = 0): string {
   return pad + scalar(v);
 }
 
+/**
+ * A scalar as YAML. A string is written plain only when it is certain to be
+ * read back as the same string: it starts with a letter and holds nothing
+ * but letters, digits, spaces and `_ . / -`, which is what names, teams and
+ * keys nearly always are, and it is not a word YAML reads as something else.
+ * Every other string is written as a JSON string, which is a YAML
+ * double-quoted scalar: a list of what must be quoted is never complete (a
+ * line break inside a spreadsheet cell, `0x10`, a date), and a list of what
+ * need not be is short.
+ */
 function scalar(v: unknown): string {
   if (typeof v === 'number' || typeof v === 'boolean') return String(v);
   const s = String(v);
-  if (s === '' || /^[\s#:&*!|>'"%@`\-?,\[\]{}]|[:#]\s|\s$|^(true|false|null|yes|no|on|off|~)$|^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/i.test(s)) {
-    return '"' + s.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
-  }
-  return s;
+  if (/^\p{L}[\p{L}\p{N} _./-]*$/u.test(s) && !s.endsWith(' ') && !/^(true|false|null|yes|no|on|off|y|n)$/i.test(s)) return s;
+  // JSON leaves a few characters as they are that YAML does not allow
+  // unescaped, or reads as a line break.
+  return JSON.stringify(s).replace(/[\u007f-\u009f\u2028\u2029\ufeff]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 }
