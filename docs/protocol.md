@@ -111,6 +111,15 @@ once it is stopped, who stopped it (`start`, `stop`), each as a seat's `kind` an
 the organizer's routine also carries `time_deductions`: the adjustments that are time deductions
 (6.7), each with the adjustment's `id`, its `value`, `which` (`over` or `under`) and `seconds`. The display's carries the result
 queue with each result's publish time, the last result, the standings and the organizer's mode (14.3-14.5).
+Each result carries its `deductions` in the order they occurred in the routine, the head judge's
+after them, and its `adjustments`; its judges' `scores`, of every score panel, where the organizer
+has them listed, each `{panel, value}` with no position and `dropped` when the panel's rule left it
+out of its mean, in a random order unless the organizer has them in panel order; and its `rank`
+(with `tied`) where the rank is shown. Each entry in `current` carries its `timer` only when the organizer has the display show
+the running time, and `live` only when live results are on: `deductions`, the deductions that stand
+so far, and `elements`, the declared elements in performance order, each with its `section`,
+`combination`, `code`, `class` and, once decided, its `outcome` (`confirmed` or `failed`) (14.10,
+14.11). What a setting turns off is not in the view.
 
 Revisions are per connection and per view, consecutive. A client that receives a revision other than the
 next one discards it and requests a snapshot (16.2). Updates are full snapshots (S4). The display works
@@ -190,7 +199,7 @@ All need the session token as `Authorization: Bearer <token>` (21.1) and answer 
 | Endpoint | Purpose |
 |---|---|
 | `GET /api/session` | The signed-in user |
-| `POST /api/import/preview` `{source, options}` | The import preview (2.4): items with action create / change / skip / conflict / error, field changes, reasons, resemblances; `options` = `{Resolutions: {"<kind>/<key>": "same"\|"different"}, ContinueWithErrors, Source}` |
+| `POST /api/import/preview` `{source, options}` | The import preview (2.4): items with action create / change / skip / conflict / error, field changes, reasons, resemblances, and `first: true` when the competition has no ring, competitor, event or entry yet (the organizer application then counts the creates by record type instead of listing them); `options` = `{Resolutions: {"<kind>/<key>": "same"\|"different"}, ContinueWithErrors, Source}` |
 | `POST /api/import/apply` `{source, id, options}` | Applies the preview as one batch, all or none (2.4, 2.6); `id` makes a retried confirmation apply once |
 | `POST /api/check` `{source}` | Validates a file against the open competition without importing (2.14): problems with record, key, path, line and message (2.5) |
 | `GET /api/export/competition-file` | The setup as a competition file (2.12) |

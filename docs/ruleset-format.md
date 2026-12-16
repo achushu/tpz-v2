@@ -252,9 +252,12 @@ presentation:
 
 A hint is keyed by a label category and the labels it applies to; a label has one hint per category. A
 hint's range lies within the score panel's range (`panel` picks one score panel; otherwise all). Display
-`inputs` applies to score panels, `codes` to timed-marks panels, `elements` to checklist panels. `rank`
-in `show` is still accepted, so existing definitions stay valid, but the result screen no longer shows a
-rank (14.3). A panel whose component equals the result itself, or rounds to it, is not repeated beneath it.
+`inputs` applies to score panels, `codes` to timed-marks panels, `elements` to checklist panels. The
+judges' scores of every score panel are listed on the result screen, none of them named and the
+dropped ones struck out, whatever `detail` the panel has: whether they are listed, and whether in a
+random order, is the organizer's setting on the Display page. `rank` in `show` puts the competitor's
+rank at the foot of the result screen, unless the organizer turns the rank off there (14.3, 14.10).
+A panel whose component equals the result itself, or rounds to it, is not repeated beneath it.
 
 ### examples (optional)
 

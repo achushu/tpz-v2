@@ -1,9 +1,12 @@
 package domain
 
 import (
+	"crypto/rand"
+	"crypto/sha256"
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"tpz/internal/engine"
@@ -539,6 +542,30 @@ type DisplayEntry struct {
 	Competitor ViewCompetitor `json:"competitor"`
 	Floor      string         `json:"floor,omitempty"`
 	Timer      *Timer         `json:"timer,omitempty"`
+	// Live is what the panels have decided so far on the routine, where the
+	// organizer has the display show it (14.11).
+	Live *DisplayProgress `json:"live,omitempty"`
+}
+
+// DisplayProgress is a routine on the floor as its panels stand at this moment
+// (14.11): the deductions that stand so far on a timed-marks panel, the
+// judges' agreed ones and the head judge's, and the declared elements of the
+// checklist panel with what is already decided of each. Either is there only
+// when the organizer's setting asks for it.
+type DisplayProgress struct {
+	Deductions []DisplayDeduction `json:"deductions,omitempty"`
+	Elements   []DisplayElement   `json:"elements,omitempty"`
+}
+
+// DisplayElement is one declared element on the display, in performance
+// order: Outcome is "confirmed" or "failed" once the judges still marking can
+// no longer change it, and empty until then.
+type DisplayElement struct {
+	Section     int    `json:"section"`
+	Combination int    `json:"combination"`
+	Code        string `json:"code"`
+	Class       string `json:"class"`
+	Outcome     string `json:"outcome,omitempty"`
 }
 
 // DisplayResult is a queued result with what the display shows of it.
@@ -554,6 +581,25 @@ type DisplayResult struct {
 	// adjustments of the result (14.3), on a ring's display only.
 	Deductions  []DisplayDeduction `json:"deductions,omitempty"`
 	Adjustments []DisplayDeduction `json:"adjustments,omitempty"`
+	// Scores are the judges' scores of every panel that takes scores, unless
+	// the organizer has the display list none, without the positions they
+	// came from: in an order that tells nothing of them, unless the organizer
+	// has them in panel order (14.3, 14.10).
+	Scores []DisplayScore `json:"scores,omitempty"`
+	// Rank is the entry's rank in its event as the standings are now, and Tied
+	// whether it shares it, where the organizer's setting and the ruleset's
+	// display both show a rank (14.3, 14.10); 0 otherwise.
+	Rank int  `json:"rank,omitempty"`
+	Tied bool `json:"tied,omitempty"`
+}
+
+// DisplayScore is one judge's score on a published result, at the places of
+// its panel's increment. Dropped marks a score the panel's rule left out of
+// its mean, a highest or a lowest (10.4).
+type DisplayScore struct {
+	Panel   string `json:"panel"`
+	Value   string `json:"value"`
+	Dropped bool   `json:"dropped,omitempty"`
 }
 
 // DisplayDeduction is one thing that counted against a published result: a
@@ -569,27 +615,54 @@ type DisplayDeduction struct {
 	Reason string `json:"reason,omitempty"`
 }
 
-// displayDeductions lists the deductions that counted on a panel's score of
-// a published result and, apart from them, the head judge's adjustments of
-// the result (14.3). A result does not record them apart from its explanation,
-// so they are computed again from the routine's inputs, which stand as they
-// were published until the routine is reopened: a result that is no longer
-// the routine's official one, or whose value the inputs no longer give, gets
-// none rather than deductions it may not have had.
-func (m *Model) displayDeductions(q DB, rec *ResultRecord) (deductions, adjustments []DisplayDeduction) {
+// publishedCalculation computes again the calculation a published result came
+// from. A result does not record its inputs apart from its explanation, so
+// what a screen lists of them is computed from the routine's inputs, which
+// stand as they were published until the routine is reopened: a result that
+// is no longer the routine's official one, or whose value the inputs no
+// longer give, has none, rather than detail it may not have had.
+func (m *Model) publishedCalculation(q DB, rec *ResultRecord) *Calculation {
 	if rec == nil || rec.Status != ResultOfficial {
-		return nil, nil
+		return nil
 	}
 	if r, _ := GetRoutine(q, rec.EntryID); r == nil || r.State != RoutinePublished {
-		return nil, nil
+		return nil
 	}
 	if latest, _ := LatestResult(q, rec.EntryID); latest == nil || latest.ID != rec.ID {
-		return nil, nil
+		return nil
 	}
 	calc, err := m.Calculate(q, rec.EntryID)
 	if err != nil || calc == nil || calc.Result == nil || calc.Final() != rec.Value {
+		return nil
+	}
+	return calc
+}
+
+// displayDeductions lists the deductions that counted on a panel's score of
+// a published result and, apart from them, the head judge's adjustments of
+// the result (14.3); none for a result publishedCalculation has nothing for.
+func (m *Model) displayDeductions(q DB, rec *ResultRecord) (deductions, adjustments []DisplayDeduction) {
+	calc := m.publishedCalculation(q, rec)
+	if calc == nil {
 		return nil, nil
 	}
+	return panelDeductions(calc), resultAdjustments(calc)
+}
+
+// panelDeductions lists the deductions that count on the timed-marks panels
+// of a calculation as it stands, in the order they occurred: each group of
+// marks that stands by its judges' agreement, by its earliest mark in the
+// engine's own order of marks (design §4.3), whichever panel it is of and
+// whenever its marks arrived. The codes the head judge applied that count on
+// a panel (11.3) belong to no moment of the routine, and follow in the order
+// they were applied.
+func panelDeductions(calc *Calculation) []DisplayDeduction {
+	type standing struct {
+		panel string
+		group engine.MarkGroup
+	}
+	var agreed []standing
+	var head []DisplayDeduction
 	for _, p := range calc.Def.Panels {
 		c := calc.Result.Components[p.ID]
 		if c == nil || c.Marks == nil {
@@ -597,22 +670,164 @@ func (m *Model) displayDeductions(q DB, rec *ResultRecord) (deductions, adjustme
 		}
 		for _, g := range c.Marks.Groups {
 			if g.Stands {
-				deductions = append(deductions, DisplayDeduction{Panel: p.ID, Code: string(g.Code), Value: g.Value.String()})
+				agreed = append(agreed, standing{p.ID, g})
 			}
 		}
 		for _, h := range c.Marks.HeadJudge {
-			deductions = append(deductions, DisplayDeduction{Panel: p.ID, Code: string(h.Code), Value: h.Value.String()})
+			head = append(head, DisplayDeduction{Panel: p.ID, Code: string(h.Code), Value: h.Value.String()})
 		}
 	}
-	// A code that counts on a panel is that panel's deduction, listed above;
-	// what is left is taken off, or added to, the result (11.3).
+	// A panel's groups are in order already; this places two panels' among
+	// one another and leaves one panel's as they are.
+	slices.SortStableFunc(agreed, func(a, b standing) int {
+		switch first, other := a.group.Marks[0], b.group.Marks[0]; {
+		case first.At.Before(other.At):
+			return -1
+		case other.At.Before(first.At):
+			return 1
+		}
+		return 0
+	})
+	var deductions []DisplayDeduction
+	for _, d := range agreed {
+		deductions = append(deductions, DisplayDeduction{Panel: d.panel, Code: string(d.group.Code), Value: d.group.Value.String()})
+	}
+	return append(deductions, head...)
+}
+
+// resultAdjustments lists the head judge's adjustments of the result. A code
+// that counts on a panel is that panel's deduction, which panelDeductions
+// lists; what is left is taken off, or added to, the result (11.3).
+func resultAdjustments(calc *Calculation) []DisplayDeduction {
+	var adjustments []DisplayDeduction
 	for _, a := range calc.Result.Adjustments {
 		if a.Panel != "" {
 			continue
 		}
 		adjustments = append(adjustments, DisplayDeduction{Code: string(a.Code), Value: a.Value.String(), Reason: a.Reason})
 	}
-	return deductions, adjustments
+	return adjustments
+}
+
+// displaySalt keys the order in which a result's scores are listed. It is
+// made when the program starts and kept nowhere, so the order of one result
+// holds from one build of the view to the next, and nobody can work a judge's
+// position out of it from what a display is sent.
+var displaySalt = func() []byte {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return b
+}()
+
+// displayScores lists the judges' scores of every panel that takes scores,
+// in the definition's panel order (14.3), the head judge's own among them
+// (11.11), each marked when the panel's rule dropped it from the mean. In
+// order they follow the panel positions, the head judge's last; shuffled,
+// each result has an order of its own that says nothing of the positions
+// (14.10).
+func displayScores(calc *Calculation, resultID string, shuffle bool) []DisplayScore {
+	type listed struct {
+		engine.Score
+		dropped bool
+	}
+	var out []DisplayScore
+	for i := range calc.Def.Panels {
+		p := &calc.Def.Panels[i]
+		c := calc.Result.Components[p.ID]
+		if p.Input != ruleset.InputScore || c == nil || c.Scores == nil {
+			continue
+		}
+		places := int32(0)
+		if p.Range != nil && p.Range.Increment.Exponent() < 0 {
+			places = -p.Range.Increment.Exponent()
+		}
+		var scores []listed
+		for _, s := range c.Scores.Kept {
+			scores = append(scores, listed{Score: s})
+		}
+		for _, s := range slices.Concat(c.Scores.DroppedLow, c.Scores.DroppedHigh) {
+			scores = append(scores, listed{Score: s, dropped: true})
+		}
+		key := func(s listed) string {
+			h := sha256.New()
+			h.Write(displaySalt)
+			h.Write([]byte(resultID + "\x00" + p.ID + "\x00" + s.Position.String()))
+			return string(h.Sum(nil))
+		}
+		slices.SortFunc(scores, func(a, b listed) int {
+			if shuffle {
+				return strings.Compare(key(a), key(b))
+			}
+			switch {
+			case a.Position.Less(b.Position):
+				return -1
+			case b.Position.Less(a.Position):
+				return 1
+			}
+			return 0
+		})
+		for _, s := range scores {
+			out = append(out, DisplayScore{Panel: p.ID, Value: s.Value.StringFixed(places), Dropped: s.dropped})
+		}
+	}
+	return out
+}
+
+// displayLive says where the panels stand on a routine on the floor, as far
+// as the organizer has the display show it (14.11): nil when there is nothing
+// to show yet.
+func (m *Model) displayLive(q DB, entryID string, opts DisplayOptions) *DisplayProgress {
+	calc, err := m.Calculate(q, entryID)
+	if err != nil || calc == nil || calc.Result == nil {
+		return nil
+	}
+	live := &DisplayProgress{}
+	if opts.LiveDeductions {
+		live.Deductions = panelDeductions(calc)
+	}
+	if opts.LiveDifficulty {
+		live.Elements = liveElements(calc)
+	}
+	if len(live.Deductions) == 0 && len(live.Elements) == 0 {
+		return nil
+	}
+	return live
+}
+
+// liveElements lists the declared elements of a routine with what the
+// checklist panel has decided of each so far, from the checklists submitted
+// and the ones being marked (14.11). The rule is the engine's.
+func liveElements(calc *Calculation) []DisplayElement {
+	decl, p := calc.Result.Declaration, checklistPanel(calc.Def)
+	if decl == nil || p == nil {
+		return nil
+	}
+	size := p.DefaultSize
+	if n, ok := calc.Layout.Sizes[p.ID]; ok {
+		size = n
+	}
+	var submitted, drafts []engine.Checklist
+	for _, cl := range calc.Inputs.Checklists {
+		if cl.Panel == p.ID {
+			submitted = append(submitted, engine.Checklist{Position: parsePosition(cl.Position), Outcomes: cl.Outcomes})
+		}
+	}
+	for _, d := range calc.Inputs.ChecklistDrafts {
+		if d.Panel == p.ID {
+			drafts = append(drafts, engine.Checklist{Position: parsePosition(d.Position), Outcomes: d.Outcomes})
+		}
+	}
+	outcomes, err := engine.LiveElements(p, decl, size, submitted, drafts)
+	if err != nil {
+		return nil
+	}
+	out := make([]DisplayElement, 0, len(decl.Elements))
+	for i, e := range decl.Elements {
+		out = append(out, DisplayElement{Section: e.Section, Combination: e.Combination, Code: string(e.Code), Class: e.Class, Outcome: string(outcomes[i])})
+	}
+	return out
 }
 
 // StandingDeductions is what counted against one entry's result, for the
@@ -671,8 +886,9 @@ func (m *Model) ResultDeductions(q DB) (map[string]StandingDeductions, error) {
 	return out, nil
 }
 
-// SettingDisplayResultSeconds is how long a result shows (14.3).
+// The organizer's settings for the displays (14.10).
 const (
+	// SettingDisplayResultSeconds is how long a result shows (14.3).
 	SettingDisplayResultSeconds = "display_result_seconds"
 	DefaultDisplayResultTime    = 20 * time.Second
 	// SettingDisplayLanguage is the public display's language (20.5).
@@ -680,21 +896,59 @@ const (
 	// SettingDisplayShowTimer puts the running time of the routine on the
 	// floor on the ring's display (6.1). Off unless the organizer sets it.
 	SettingDisplayShowTimer = "display_show_timer"
+	// SettingDisplayShowScores lists a result's judges' scores on the result
+	// screen (14.3). On unless the organizer turns it off.
+	SettingDisplayShowScores = "display_show_scores"
+	// SettingDisplayRandomizeScores lists them in an order that tells nothing
+	// of the positions they came from (14.3). On unless the organizer turns
+	// it off.
+	SettingDisplayRandomizeScores = "display_randomize_scores"
+	// SettingDisplayShowRank puts the competitor's rank on the result screen
+	// (14.3). On unless the organizer turns it off.
+	SettingDisplayShowRank = "display_show_rank"
+	// SettingDisplayLiveDeductions and SettingDisplayLiveDifficulty show, of
+	// the routine on the floor, the deductions that stand so far and the
+	// declared elements as the panel decides them (14.11). Off unless set.
+	SettingDisplayLiveDeductions = "display_live_deductions"
+	SettingDisplayLiveDifficulty = "display_live_difficulty"
 )
 
-// DisplayOptionsOf reads what the ring displays and the venue board share
-// from the competition's settings: the language (20.5), English unless set,
-// and how long a result shows (14.3), DefaultDisplayResultTime unless set to
-// more than nothing.
-func DisplayOptionsOf(s Settings) (language string, resultTime time.Duration) {
-	language, resultTime = "en", DefaultDisplayResultTime
+// DisplayOptions is what the organizer has set for the displays (14.10).
+type DisplayOptions struct {
+	Language        string
+	ResultTime      time.Duration
+	ShowScores      bool
+	RandomizeScores bool
+	ShowRank        bool
+	ShowTimer       bool
+	LiveDeductions  bool
+	LiveDifficulty  bool
+}
+
+// DisplayOptionsOf reads the displays' options from the competition's
+// settings, each with its default where it is not set or not of its kind:
+// the language (20.5), English; how long a result shows (14.3),
+// DefaultDisplayResultTime unless set to more than nothing; the judges'
+// scores, their random order and the rank on the result screen, on; the
+// running time and the live deductions and difficulty, off.
+func DisplayOptionsOf(s Settings) DisplayOptions {
+	o := DisplayOptions{Language: "en", ResultTime: DefaultDisplayResultTime, ShowScores: true, RandomizeScores: true, ShowRank: true}
 	if lang, ok := s[SettingDisplayLanguage].(string); ok && lang != "" {
-		language = lang
+		o.Language = lang
 	}
 	if secs, ok := s[SettingDisplayResultSeconds].(float64); ok && secs > 0 {
-		resultTime = time.Duration(secs * float64(time.Second))
+		o.ResultTime = time.Duration(secs * float64(time.Second))
 	}
-	return language, resultTime
+	for key, option := range map[string]*bool{
+		SettingDisplayShowScores: &o.ShowScores, SettingDisplayRandomizeScores: &o.RandomizeScores,
+		SettingDisplayShowRank: &o.ShowRank, SettingDisplayShowTimer: &o.ShowTimer,
+		SettingDisplayLiveDeductions: &o.LiveDeductions, SettingDisplayLiveDifficulty: &o.LiveDifficulty,
+	} {
+		if b, ok := s[key].(bool); ok {
+			*option = b
+		}
+	}
+	return o
 }
 
 // BuildDisplayView builds a ring's display view.
@@ -707,12 +961,52 @@ func (m *Model) BuildDisplayView(q DB, ringID string) (*DisplayView, error) {
 		return nil, reject(CodeNotFound, "ring", "no such ring")
 	}
 	view := &DisplayView{Ring: *ring, Mode: DisplayLive}
-	view.Language, view.ResultTime = DisplayOptionsOf(nil)
-	showTimer := false
+	opts := DisplayOptionsOf(nil)
 	if comp, _ := GetCompetition(q); comp != nil {
 		view.Competition, view.Theme = comp.Name, comp.Theme
-		showTimer, _ = comp.Settings[SettingDisplayShowTimer].(bool)
-		view.Language, view.ResultTime = DisplayOptionsOf(comp.Settings)
+		opts = DisplayOptionsOf(comp.Settings)
+	}
+	view.Language, view.ResultTime = opts.Language, opts.ResultTime
+	// An event's standings are worked out once, for the rank of each of its
+	// results and for the standings mode.
+	ranked := map[string]*EventStandings{}
+	standingsOf := func(eventID string) (*EventStandings, error) {
+		if es, ok := ranked[eventID]; ok {
+			return es, nil
+		}
+		ev, err := GetEvent(q, eventID)
+		if err != nil || ev == nil {
+			return nil, err
+		}
+		es, err := m.EventStandings(q, ev, nil)
+		if err != nil {
+			return nil, err
+		}
+		ranked[eventID] = es
+		return es, nil
+	}
+	// detail adds to a result what the display shows beside its value.
+	detail := func(dr *DisplayResult, rec *ResultRecord) error {
+		if calc := m.publishedCalculation(q, rec); calc != nil {
+			dr.Deductions, dr.Adjustments = panelDeductions(calc), resultAdjustments(calc)
+			if opts.ShowScores {
+				dr.Scores = displayScores(calc, rec.ID, opts.RandomizeScores)
+			}
+			if opts.ShowRank && slices.Contains(calc.Def.Presentation.Display.Show, ruleset.DisplayRank) {
+				es, err := standingsOf(calc.Event.ID)
+				if err != nil {
+					return err
+				}
+				if es != nil {
+					for _, s := range es.Ranked {
+						if s.Result == rec.ID {
+							dr.Rank, dr.Tied = s.Rank, s.Tied
+						}
+					}
+				}
+			}
+		}
+		return nil
 	}
 	if mode, message, err := DisplayModeOf(q, ringID); err == nil {
 		view.Mode, view.Message = mode, message
@@ -720,7 +1014,9 @@ func (m *Model) BuildDisplayView(q DB, ringID string) (*DisplayView, error) {
 	if last, err := lastRingResult(q, ringID); err == nil && last != "" {
 		if rec, _ := LatestResult(q, last); rec != nil {
 			dr := displayResult(q, rec)
-			dr.Deductions, dr.Adjustments = m.displayDeductions(q, rec)
+			if err := detail(&dr, rec); err != nil {
+				return nil, err
+			}
 			view.LastResult = &dr
 		}
 	}
@@ -742,8 +1038,11 @@ func (m *Model) BuildDisplayView(q DB, ringID string) (*DisplayView, error) {
 		if pair != nil {
 			de.Floor = pair.Position(id)
 		}
-		if showTimer {
+		if opts.ShowTimer {
 			de.Timer, _ = GetTimer(q, id)
+		}
+		if opts.LiveDeductions || opts.LiveDifficulty {
+			de.Live = m.displayLive(q, id, opts)
 		}
 		view.Current = append(view.Current, de)
 		if view.Event == nil {
@@ -769,7 +1068,9 @@ func (m *Model) BuildDisplayView(q DB, ringID string) (*DisplayView, error) {
 		for _, rec := range mustResults(ListResults(q, qr.EntryID)) {
 			if rec.ID == qr.ResultID {
 				dr.Value, dr.Components, dr.Status = rec.Value, rec.Components, rec.Status
-				dr.Deductions, dr.Adjustments = m.displayDeductions(q, &rec)
+				if err := detail(&dr, &rec); err != nil {
+					return nil, err
+				}
 			}
 		}
 		view.Queue = append(view.Queue, dr)
@@ -785,10 +1086,11 @@ func (m *Model) BuildDisplayView(q DB, ringID string) (*DisplayView, error) {
 			}
 		}
 		if eventID != "" {
-			view.Standings, err = m.standings(q, eventID)
+			es, err := standingsOf(eventID)
 			if err != nil {
 				return nil, err
 			}
+			view.Standings = displayStandings(es)
 		}
 	}
 	return view, nil

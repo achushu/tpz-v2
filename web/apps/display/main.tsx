@@ -1,10 +1,13 @@
 // The ring display (task 34; Requirement 14): no login, read-only; the
 // competition and the ring in the heading; the event and the competitor or
-// pair on the floor with floor positions; a published result
-// by the ruleset's display definition for the configured time, each result
-// of a pair in turn; the organizer's modes; self-recovery after any
-// disconnection or server restart; legible from across a gym. Opened with
-// no ring in the address, it lists the rings to go to.
+// pair on the floor with floor positions and, where the organizer has set it
+// so (14.10), the running time and what the panels have decided so far
+// (14.11); a published result by the ruleset's display definition for the
+// configured time, each result of a pair in turn; the organizer's modes;
+// self-recovery after any disconnection or server restart; legible from
+// across a gym. Opened with no ring in the address, it lists the rings to go
+// to. What the organizer's settings turn off never reaches this page: the
+// view does not carry it.
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { Sync } from '../../sync/sync';
@@ -16,7 +19,7 @@ import { Store, usePoll, useStore, useTick } from '../../shared/store';
 import { applyTheme } from '../../shared/theme';
 import { formatClock, timerReading } from '../../shared/time';
 import { ConnectionBadge, floorClass, floorLabel } from '../../shared/ui';
-import type { DisplayResult, DisplayView, JoinInfo, VenueView } from '../../shared/types';
+import type { DisplayElement, DisplayProgress, DisplayResult, DisplayScore, DisplayView, JoinInfo, VenueView } from '../../shared/types';
 
 const ringID = decodeURIComponent(location.pathname.replace(/^\/display\/?/, '')) || new URLSearchParams(location.search).get('ring') || '';
 const view = new Store<DisplayView | null>(null);
@@ -172,8 +175,56 @@ function Floor(props: { v: DisplayView }) {
           <div class="name">{c.floor ? <span class="floor-tag">{floorLabel(c.floor)}</span> : null}{c.competitor.name}</div>
           <div class="sub">{[c.competitor.bib ? '#' + c.competitor.bib : '', c.competitor.team || ''].filter(Boolean).join(' · ')}</div>
           {c.timer && c.timer.start ? <div class="timer-big" data-testid="disp-timer">{formatClock(timerReading(c.timer, now) || 0, false)}</div> : null}
+          {c.live ? <Live live={c.live} /> : null}
         </div>
       ))}
+    </div>
+  );
+}
+
+/**
+ * A declared element as the difficulty line names it: a technique by its
+ * code; a connection by what it adds to the technique before it, a bare plus
+ * where the technique it leads to is named next.
+ */
+function elementLabel(group: DisplayElement[], i: number): string {
+  const e = group[i];
+  if (e.class !== 'connection' || i === 0) return e.code;
+  const tail = e.code.slice(e.code.lastIndexOf('+') + 1);
+  const next = group[i + 1];
+  return next && next.class !== 'connection' && next.code === tail ? '+' : '+' + tail;
+}
+
+/**
+ * What the panels have decided so far on the routine on the floor (14.11):
+ * the declared difficulty, combination by combination, each element marked
+ * once it is confirmed or has failed, and the deductions that stand.
+ */
+function Live(props: { live: DisplayProgress }) {
+  const deductions = props.live.deductions || [];
+  const groups: DisplayElement[][] = [];
+  for (const e of props.live.elements || []) {
+    const last = groups[groups.length - 1];
+    if (last && last[0].section === e.section && last[0].combination === e.combination) last.push(e); else groups.push([e]);
+  }
+  return (
+    <div class="live-results" data-testid="live">
+      {groups.length ? (
+        <div class="live-elements" data-testid="live-elements">
+          <span class="deductions-label">{t('display.difficulty')}:</span>
+          {groups.map((g, n) => (
+            <span class="live-combination" key={n}>
+              {g.map((e, i) => <span class={'live-element ' + (e.outcome || 'open')} key={i} data-outcome={e.outcome || 'open'}>{elementLabel(g, i)}</span>)}
+            </span>
+          ))}
+        </div>
+      ) : null}
+      {deductions.length ? (
+        <div class="deductions" data-testid="live-deductions">
+          <span class="deductions-label">{t('display.deductions')}:</span>
+          {deductions.map((d, i) => <span class="deduction" key={i}>{d.code}</span>)}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -207,27 +258,50 @@ function Result(props: { r: DisplayResult; v: DisplayView; show: string[] }) {
   // The head judge's adjustments of the result, where the ruleset's display shows them.
   const adjustments = props.show.includes('adjustments') ? r.adjustments || [] : [];
   const panels = (def ? def.presentation.display.panels : []).filter((p) => r.components[p.panel] !== undefined && !roundsTo(r.components[p.panel], r.value));
+  // The judges' scores, panel by panel in the order the view gives them, which
+  // names no judge; a score the panel's rule dropped is struck out (14.3). A
+  // result of several panels names the panel each line of scores is of.
+  const scores: { panel: string; scores: DisplayScore[] }[] = [];
+  for (const x of r.scores || []) {
+    const last = scores[scores.length - 1];
+    if (last && last.panel === x.panel) last.scores.push(x); else scores.push({ panel: x.panel, scores: [x] });
+  }
+  const labelled = Object.keys(r.components || {}).length > 1;
+  // A result with many lines beneath it gives them room, so that all of it stays on the screen (14.8).
+  const lines = (panels.length ? 1 : 0) + scores.length + (deductions.length ? 1 : 0) + (adjustments.length ? 1 : 0) + (review ? 1 : 0);
   return (
-    <div class="result" data-testid="result" data-entry={r.entry}>
-      <span class="label">{t('display.result')}{r.event ? ' · ' + r.event : ''}</span>
-      <div class="name">{r.competitor.name}</div>
-      <div class={`value ${review ? 'review' : ''}`} data-testid="result-value">{r.value}</div>
-      {review ? <div class="rank">{t('display.under-review')}</div> : null}
-      <div class="breakdown">
-        {panels.map((p) => <span key={p.panel}>{p.panel}: {r.components[p.panel]}</span>)}
+    <div class="result-screen">
+      <div class={`result ${lines > 3 ? 'dense' : ''}`} data-testid="result" data-entry={r.entry}>
+        <span class="label">{t('display.result')}{r.event ? ' · ' + r.event : ''}</span>
+        <div class="name">{r.competitor.name}</div>
+        <div class={`value ${review ? 'review' : ''}`} data-testid="result-value">{r.value}</div>
+        {review ? <div class="rank">{t('display.under-review')}</div> : null}
+        {panels.length ? (
+          <div class="breakdown">
+            {panels.map((p) => <span key={p.panel}>{p.panel}: {r.components[p.panel]}</span>)}
+          </div>
+        ) : null}
+        {scores.map((g) => (
+          <div class={`result-scores ${labelled ? 'labelled' : ''}`} key={g.panel} data-testid="result-scores" data-panel={g.panel}>
+            {labelled ? <span class="deductions-label">{g.panel}:</span> : null}
+            {g.scores.map((x, i) => <span class={`result-score ${x.dropped ? 'dropped' : ''}`} key={i} data-dropped={x.dropped ? 'true' : 'false'}>{x.value}</span>)}
+          </div>
+        ))}
+        {deductions.length ? (
+          <div class="deductions" data-testid="result-deductions">
+            <span class="deductions-label">{t('display.deductions')}:</span>
+            {deductions.map((d, i) => <span class="deduction" key={i}>{d.code}</span>)}
+          </div>
+        ) : null}
+        {adjustments.length ? (
+          <div class="deductions" data-testid="result-adjustments">
+            <span class="deductions-label">{t('display.adjustments')}:</span>
+            {adjustments.map((a, i) => <span class="deduction" key={i}>{a.code || a.reason || ''} <span class="deduction-value">{signed(a.value)}</span></span>)}
+          </div>
+        ) : null}
       </div>
-      {deductions.length ? (
-        <div class="deductions" data-testid="result-deductions">
-          <span class="deductions-label">{t('display.deductions')}:</span>
-          {deductions.map((d, i) => <span class="deduction" key={i}>{d.code}</span>)}
-        </div>
-      ) : null}
-      {adjustments.length ? (
-        <div class="deductions" data-testid="result-adjustments">
-          <span class="deductions-label">{t('display.adjustments')}:</span>
-          {adjustments.map((a, i) => <span class="deduction" key={i}>{a.code || a.reason || ''} <span class="deduction-value">{signed(a.value)}</span></span>)}
-        </div>
-      ) : null}
+      {/* The rank stands at the foot of the screen, apart from the result (14.3). */}
+      {!review && r.rank ? <div class="rank" data-testid="result-rank">{t(r.tied ? 'display.rank.tied' : 'display.rank', { rank: r.rank })}</div> : null}
     </div>
   );
 }

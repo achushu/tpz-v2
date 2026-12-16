@@ -43,13 +43,20 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     await org.page.getByTestId('import-check').click();
     await expect(org.page.getByTestId('check-result')).toContainText('no problems');
     await org.page.getByTestId('import-preview').click();
-    await expect(org.page.getByTestId('preview-counts')).toContainText(/create: 1[0-9]/);
-    await expect(org.page.getByTestId('item-competitor-c1')).toHaveAttribute('data-action', 'create');
+    // The first import into a competition with no records is counted by
+    // record type; no record it creates has a row of its own.
+    await expect(org.page.getByTestId('preview-created')).toContainText('Scenario Cup');
+    await expect(org.page.getByTestId('created-ring')).toHaveText('Rings: 1');
+    await expect(org.page.getByTestId('created-competitor')).toHaveText('Competitors: 5');
+    await expect(org.page.getByTestId('created-event')).toHaveText('Events: 2');
+    await expect(org.page.getByTestId('created-entry')).toHaveText('Entries: 5');
+    await expect(org.page.locator('[data-testid^="item-"]')).toHaveCount(0);
     await org.page.getByTestId('import-apply').click();
     await expect(org.page.getByTestId('import-done')).toContainText(/1[0-9] created/);
     // A second import of the same file changes nothing (2.6).
     await org.page.getByTestId('import-preview').click();
     await expect(org.page.getByTestId('preview-counts')).toContainText(/create: 0 .*unchanged: 1[0-9]/);
+    await expect(org.page.getByTestId('item-competitor-c1')).toHaveAttribute('data-action', 'skip');
 
     // ---- the CSV mapping (2.3): recognised headers, the key rule, a competition file ----
     const csv = join(tmpdir(), 'tpz-e2e-roster.csv');
@@ -74,9 +81,25 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     // ---- setup: name, a setting, labels ----
     await org.page.goto(server.url + '/admin#setup');
     await expect(org.page.getByTestId('comp-name')).toHaveValue('Scenario Cup');
+    // The displays' settings have a page of their own (14.10): each reads as
+    // it stands until the organizer sets it, and a saved one is set.
+    await org.page.getByTestId('nav-display').click();
+    await expect(org.page.getByTestId('display-settings')).toBeVisible();
+    await expect(org.page.getByTestId('setting-display-seconds')).toHaveValue('20');
+    await expect(org.page.getByTestId('setting-display-scores')).toHaveValue('on');
+    await expect(org.page.getByTestId('setting-display-randomize')).toHaveValue('on');
+    await expect(org.page.getByTestId('setting-display-rank')).toHaveValue('on');
+    await expect(org.page.getByTestId('setting-display-timer')).toHaveValue('off');
+    await expect(org.page.getByTestId('setting-display-live-deductions')).toHaveValue('off');
+    await expect(org.page.getByTestId('setting-display-live-difficulty')).toHaveValue('off');
     await org.page.getByTestId('setting-display-seconds').fill('5');
     await org.page.getByTestId('setting-display-seconds-save').click();
     await expect(org.page.getByTestId('setting-display-seconds-save')).toBeDisabled();
+    await org.page.getByTestId('setting-display-rank').selectOption('off');
+    await org.page.getByTestId('setting-display-rank-save').click();
+    await expect(org.page.getByTestId('setting-display-rank-save')).toBeDisabled();
+    await expect(org.page.getByTestId('setting-display-rank')).toHaveValue('off');
+    await org.page.getByTestId('nav-setup').click();
     // The theme (2.1, 20.6): the page keeps to the competition's, and a saved change shows at once.
     await expect(org.page.locator('html')).toHaveAttribute('data-theme', 'red');
     await org.page.getByTestId('comp-theme').selectOption('blue');
@@ -164,6 +187,11 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     await org.page.getByTestId('ops-tab-readiness').click();
     await expect(org.page.getByTestId('readiness-worst')).toBeVisible();
     await expect(org.page.getByTestId('readiness')).toContainText('Judge 3');
+    // The ring's own items, its display among them, stay when the ring is chosen (19.11).
+    await org.page.getByTestId('readiness-ring').selectOption({ label: 'Ring 1' });
+    const readinessRow = (subject: string) => org.page.getByTestId('readiness').locator('tr').filter({ hasText: 'Ring 1' }).filter({ hasText: subject });
+    await expect(readinessRow('Judge 3')).toHaveCount(1);
+    await expect(readinessRow('Display')).toContainText('connected and good');
     await org.page.getByTestId('ops-tab-alerts').click();
     await expect(org.page.getByTestId('alerts')).toBeVisible();
     await org.page.getByTestId('ops-tab-thresholds').click();

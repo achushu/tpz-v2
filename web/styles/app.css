@@ -380,12 +380,27 @@ body.display { font-size: 2.2vw; overflow: hidden; }
 .disp .names .floor-tag { font-size: 2.2vw; padding: .2vw 1.6vw; border-radius: 99px; color: #fff; display: inline-block; margin-right: 1.5vw; vertical-align: middle; }
 .disp .names .floor-front .floor-tag { background: var(--front); } .disp .names .floor-back .floor-tag { background: var(--back); }
 .disp .timer-big { font-size: 7vw; font-variant-numeric: tabular-nums; text-align: right; color: var(--muted); }
-.disp .result { display: flex; flex-direction: column; align-items: center; justify-content: center; flex: 1; gap: 1vw; }
+.disp .result { display: flex; flex-direction: column; align-items: center; justify-content: center; flex: 1; gap: 1vw; line-height: 1.2; }
 .disp .result .name { font-size: 5.5vw; font-weight: 700; }
 .disp .result .value { font-size: 16vw; font-weight: 800; line-height: 1; color: var(--accent); }
 .disp .result .value.review { color: var(--warn); }
 .disp .result .breakdown { display: flex; gap: 4vw; font-size: 3vw; color: var(--muted); }
 .disp .result .deductions { display: flex; flex-wrap: wrap; justify-content: center; gap: .6vw 2.4vw; max-width: 90vw; font-size: 2.4vw; color: var(--muted); }
+/* The result screen: the result and what is listed under it in the middle, the rank at the foot. A result with many lines under it is a size smaller, to stay on a 1080p screen (14.8). */
+.disp .result-screen { display: flex; flex-direction: column; flex: 1; gap: 1vw; }
+.disp .result-screen > .rank { font-size: 3.4vw; line-height: 1.2; text-align: center; }
+.disp .result.dense .value { font-size: 12vw; }
+.disp .result .result-scores { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: .6vw 3vw; max-width: 90vw; font-size: 3.6vw; font-weight: 700; font-variant-numeric: tabular-nums; }
+.disp .result .result-scores.labelled { gap: .6vw 2.4vw; font-size: 2.4vw; }
+.disp .result .result-scores .deductions-label { font-weight: 400; color: var(--muted); }
+.disp .result .result-score.dropped { font-weight: 400; color: var(--muted); text-decoration: line-through; }
+/* The routine on the floor as its panels stand (14.11): declared elements by combination, and the deductions that stand. */
+.disp .live-results { display: flex; flex-direction: column; gap: .8vw; margin-top: 1vw; font-size: 2.4vw; color: var(--muted); }
+.disp .live-results .deductions, .disp .live-results .live-elements { display: flex; flex-wrap: wrap; align-items: center; gap: .6vw 2.4vw; }
+.disp .live-results .live-combination { display: inline-flex; gap: .5vw; }
+.disp .live-results .live-element { padding: .1vw 1vw; border: .2vw solid var(--line); border-radius: .8vw; font-weight: 700; }
+.disp .live-results .live-element.confirmed { border-color: var(--ok); background: var(--ok); color: #fff; }
+.disp .live-results .live-element.failed { border-color: var(--bad); color: var(--bad); text-decoration: line-through; }
 .disp .result .deductions .deduction-value { color: var(--fg); font-weight: 700; }
 .disp .result .rank { font-size: 3.4vw; }
 .disp .standings table { width: 100%; border-collapse: collapse; font-size: 3vw; }
@@ -466,6 +481,7 @@ body.organizer { font-size: 15px; }
 .count.create { color: var(--ok); } .count.conflict { color: var(--warn); } .count.error { color: var(--bad); }
 .preview-table tr.action-error td { color: var(--bad); } .preview-table tr.action-conflict td { background: #fff6d6; }
 .changes { margin: 0; padding-left: 16px; }
+.first-summary { margin: 4px 0 10px; padding-left: 20px; }
 .mapping td { padding: 3px 8px; }
 .seats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; }
 .seat.rating-degraded { border-color: var(--warn); } .seat.rating-failing { border-color: var(--bad); }

@@ -83,7 +83,10 @@ device. Nothing it does touches a real competition's location.
 3. Create the competition: name, theme, rings; or import a competition file — the host's spreadsheet
    through the CSV mapping, or a converter's output ([competition-file.md](competition-file.md)).
 4. On the **Setup** page set the backup location and interval, the join code if the hall is not
-   controlled, the display time and language, and the all-around options if standings are wanted.
+   controlled, and the all-around options if standings are wanted. On the **Display** page set what
+   the scoreboards show: how long a result is held, the displays' language, and whether they list
+   the judges' scores and in a random order, the rank, the running time, and live deduction and
+   difficulty results while a routine is judged (14.10).
 5. On the **Rings** page set each ring's judge seats and timekeeper seat, and check the panel layout
    proposed for each ruleset the ring runs. Print or show the seat codes: each device joins by scanning
    its own (4.7).
@@ -99,7 +102,9 @@ competition is resumed.
 ## Updating the program
 
 A fix or a new version arrives as the same kind of package the installation was made from: a small zip
-named `tpz-<version>-windows-<arch>.zip`. Used as an **update package** it brings an existing
+named `tpz-<version>-windows-<arch>.zip`. The version is the release and a build number, such as
+`v2.0.2-b101`; of two packages the one with the higher build number is the newer, and any build number
+is newer than a version that ends in a date. Used as an **update package** it brings an existing
 installation to that version, keeps the version the installation had, and never touches the
 competition's data. There are two ways to apply it, and they do the same thing.
 

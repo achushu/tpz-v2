@@ -37,6 +37,8 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     // Auto-advance is on with a delay longer than the scenario, so that the ring never moves by
     // itself here and the head judge's count down to it can be read (5.12).
     display_result_seconds: 4, auto_advance: true, auto_advance_seconds: 900,
+    // The display shows what the panels have decided so far, which it does only when set to (14.11).
+    display_live_deductions: true, display_live_difficulty: true,
     // Results are public and the all-around is on, grouped by experience (15.7, 24.1).
     public_results: true, all_around: true, all_around_count: 2, all_around_minimum: 1, all_around_group_by: ['experience'],
   });
@@ -295,6 +297,12 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     await expect(graph.getByTestId('input-A1')).toHaveAttribute('data-submitted', 'true');
     await expect(graph.getByTestId('marks-done')).toHaveText(byPanel.A.map(() => 'Done'));
     await expect(graph.locator('[data-testid="mark-deduction"][data-code="10"] .mg-bar')).not.toHaveCount(0);
+    // The display lists the deductions that stand so far, by code, as the organizer set it to (14.11).
+    await expect(display.page.getByTestId('live-deductions').locator('.deduction')).toHaveText(['01', '10']);
+    // And the declared difficulty, of which nothing is decided yet.
+    await expect(display.page.getByTestId('live-elements').locator('.live-element').first()).toHaveText('312A');
+    await expect(display.page.getByTestId('live-elements').locator('.live-element[data-outcome="open"]')).not.toHaveCount(0);
+    await expect(display.page.getByTestId('live-elements').locator('.live-element:not([data-outcome="open"])')).toHaveCount(0);
 
     // Panel B has no score yet: no result, and B reads 0 among the components (11.12).
     await expect(head.page.getByTestId('result')).toHaveText('--');
@@ -553,6 +561,17 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     await expect(display.page.getByTestId('result')).toContainText('A: ');
     await expect(display.page.getByTestId('result-deductions')).toBeVisible();
     await expect(display.page.getByTestId('result-deductions')).not.toContainText('0.1');
+    // The rank shows unless the organizer turns it off, at the foot of the screen, below everything
+    // listed under the result; the B panel's scores are listed under its name (14.3, 14.10).
+    await expect(display.page.getByTestId('result-rank')).toHaveText('Rank 1');
+    const rankTop = (await display.page.getByTestId('result-rank').boundingBox())!.y;
+    const resultBox = (await display.page.getByTestId('result').boundingBox())!;
+    expect(rankTop).toBeGreaterThanOrEqual(resultBox.y + resultBox.height);
+    await expect(display.page.getByTestId('result-scores')).toHaveAttribute('data-panel', 'B');
+    await expect(display.page.getByTestId('result-scores')).toContainText('B:');
+    await expect(display.page.getByTestId('result-scores').locator('.result-score')).not.toHaveCount(0);
+    // All of it is on the screen (14.8).
+    expect(await display.page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true);
     // The head judge's adjustments stand apart from the judges' deductions: here the time deduction added above.
     await expect(display.page.getByTestId('result-adjustments')).toContainText('Time: under by');
     // Judges see their own input against the panel result, then a collapsed indicator (7.8).
@@ -939,6 +958,12 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     const first = (await display.page.getByTestId('display').getAttribute('data-showing'))!;
     expect(entries).toContain(first);
     await expect(display.page.getByTestId('result')).toBeVisible();
+    // The judges' scores are listed, none of them named; of the five, the highest and the lowest are
+    // dropped (D1) and struck out (14.3).
+    await expect(display.page.getByTestId('result-scores').locator('.result-score')).toHaveCount(5);
+    await expect(display.page.getByTestId('result-scores').locator('.result-score[data-dropped="true"]')).toHaveCount(2);
+    expect(await display.page.getByTestId('result-scores').locator('.result-score[data-dropped="true"]').first()
+      .evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe('line-through');
     await expect(display.page.getByTestId('display')).toHaveAttribute('data-showing', entries.find((e) => e !== first)!, { timeout: 8000 });
     await expect(display.page.getByTestId('display')).toHaveAttribute('data-showing', '', { timeout: 8000 });
 

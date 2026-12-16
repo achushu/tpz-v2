@@ -140,14 +140,22 @@ export interface JoinSeat { id: string; kind: string; label: string; held: boole
 export interface JoinRing { id: string; name: string; seats: JoinSeat[] }
 export interface JoinInfo { competition: string; theme?: string; join_code_required: boolean; rings: JoinRing[] }
 
-export interface DisplayEntry { entry: string; competitor: Competitor; floor?: string; timer?: Timer | null }
+/** A declared element on the display: outcome is "confirmed" or "failed" once decided, absent while open (14.11). */
+export interface DisplayElement { section: number; combination: number; code: string; class: string; outcome?: string }
+/** What the panels have decided so far on a routine on the floor, where the organizer has the display show it (14.11). */
+export interface DisplayProgress { deductions?: DisplayDeduction[] | null; elements?: DisplayElement[] | null }
+export interface DisplayEntry { entry: string; competitor: Competitor; floor?: string; timer?: Timer | null; live?: DisplayProgress | null }
 export interface DisplayDeduction { panel?: string; code?: string; value: string; reason?: string }
 export interface DisplayResult {
   pos: number; result: string; entry: string; published: string;
   competitor: Competitor; event: string; value: string; components: Record<string, string>; status: string;
   /** The deductions that counted on a panel's score and the head judge's adjustments of the result, on a ring's display (14.3). */
   deductions?: DisplayDeduction[] | null; adjustments?: DisplayDeduction[] | null;
+  /** The judges' scores where the organizer has them listed, in an order that names no judge unless set otherwise, and the rank where it is shown (14.3, 14.10). */
+  scores?: DisplayScore[] | null; rank?: number; tied?: boolean;
 }
+/** One judge's score on a result; dropped when the panel's rule left it out of its mean. */
+export interface DisplayScore { panel: string; value: string; dropped?: boolean }
 export interface Standing { rank: number; tied?: boolean; competitor: Competitor; value: string; status?: string }
 export interface VenueRing {
   ring: Ring; event?: Event; current: DisplayEntry[] | null; last_result?: DisplayResult; published: number; total: number; mode: string; message?: string;

@@ -341,6 +341,15 @@ type Display struct {
 	Panels []DisplayPanel `json:"panels"`
 }
 
+// What a display definition may show: DisplayRank in Show, the competitor's
+// rank on the result screen; DisplayInputs as a panel's Detail, which is for
+// score panels. The judges' scores are listed for every score panel when the
+// organizer has the displays list them (14.10), whatever its Detail.
+const (
+	DisplayRank   = "rank"
+	DisplayInputs = "inputs"
+)
+
 // DisplayPanel says what detail the display shows for one panel.
 type DisplayPanel struct {
 	Panel  string `json:"panel"`

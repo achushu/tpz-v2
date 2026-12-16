@@ -290,9 +290,22 @@ func TestPairPositionAndDisplayOptions(t *testing.T) {
 		{Settings{SettingDisplayLanguage: "zh", SettingDisplayResultSeconds: 12.5}, "zh", 12500 * time.Millisecond},
 		{Settings{SettingDisplayLanguage: 7, SettingDisplayResultSeconds: "12"}, "en", DefaultDisplayResultTime},
 	} {
-		if lang, d := DisplayOptionsOf(c.s); lang != c.lang || d != c.time {
-			t.Errorf("%v: %q %v", c.s, lang, d)
+		if o := DisplayOptionsOf(c.s); o.Language != c.lang || o.ResultTime != c.time {
+			t.Errorf("%v: %q %v", c.s, o.Language, o.ResultTime)
 		}
+	}
+	// 14.10: the scores, their random order and the rank are on, the running
+	// time and the live deductions and difficulty off, until each is set; a
+	// value that is not a yes or no leaves the default.
+	if o := DisplayOptionsOf(nil); !o.ShowScores || !o.RandomizeScores || !o.ShowRank || o.ShowTimer || o.LiveDeductions || o.LiveDifficulty {
+		t.Errorf("defaults %+v", o)
+	}
+	if o := DisplayOptionsOf(Settings{SettingDisplayShowScores: false, SettingDisplayRandomizeScores: false, SettingDisplayShowRank: false, SettingDisplayShowTimer: true,
+		SettingDisplayLiveDeductions: true, SettingDisplayLiveDifficulty: true}); o.ShowScores || o.RandomizeScores || o.ShowRank || !o.ShowTimer || !o.LiveDeductions || !o.LiveDifficulty {
+		t.Errorf("set %+v", o)
+	}
+	if o := DisplayOptionsOf(Settings{SettingDisplayRandomizeScores: "off", SettingDisplayShowRank: 0.0, SettingDisplayLiveDeductions: "on"}); !o.RandomizeScores || !o.ShowRank || o.LiveDeductions {
+		t.Errorf("not a yes or no %+v", o)
 	}
 	if JoinCodeOf(nil) != "" || JoinCodeOf(Settings{SettingJoinCode: "tiger"}) != "tiger" || JoinCodeOf(Settings{SettingJoinCode: 5.0}) != "" {
 		t.Error("join code")
