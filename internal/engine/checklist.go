@@ -381,3 +381,114 @@ func CappedSum(a *ruleset.Aggregation, decl *Declaration, agreed *AgreementResul
 	c.Value = Round(sum, *a.Rounding)
 	return c, nil
 }
+
+// LiveElements says where each declared element stands while a checklist
+// panel's judges are still marking (14.11): Confirmed or Failed once nothing
+// the remaining judges may still set can change it, Untouched while it is
+// open. It is for showing only: nothing here counts in a result, which takes
+// submitted checklists alone (9.3).
+//
+// A submitted checklist is a position's final word, its untouched elements
+// counted as the step says. A draft gives what its judge has set so far, with
+// the connections beside a technique the judge failed failed with it where
+// the panel has that rule (9.2, D3); what it leaves untouched, and everything
+// from a position with neither, is not known yet. The panel's own steps are
+// then run twice, over the best and the worst the unknown findings could turn
+// out to be, so that agreement, dependencies and mismatches are the engine's
+// and are not said a second time here: an element that stands at the worst is
+// confirmed, one that does not stand at the best has failed. A draft that is
+// not one finding per declared element is left out.
+func LiveElements(p *ruleset.Panel, decl *Declaration, size int, submitted, drafts []Checklist) ([]Outcome, error) {
+	if p == nil || p.Input != ruleset.InputChecklist {
+		return nil, errors.New("engine: LiveElements needs a checklist panel")
+	}
+	if decl == nil {
+		return nil, errors.New("engine: no declaration")
+	}
+	var agreement, sum *ruleset.Aggregation
+	for i := range p.Aggregation {
+		switch a := &p.Aggregation[i]; a.Kind {
+		case ruleset.AggElementAgreement:
+			agreement = a
+		case ruleset.AggCappedSum:
+			sum = a
+		}
+	}
+	if agreement == nil || sum == nil {
+		return nil, fmt.Errorf("engine: panel %s has no element-agreement and capped-sum steps", p.ID)
+	}
+	dependent := sum.ConnectionDependsOnTechniques != nil && *sum.ConnectionDependsOnTechniques
+
+	final := map[Position]bool{}
+	for _, cl := range submitted {
+		final[cl.Position] = true
+	}
+	open := map[Position][]Outcome{}
+	for _, d := range drafts {
+		if final[d.Position] || len(d.Outcomes) != len(decl.Elements) {
+			continue
+		}
+		if dependent {
+			open[d.Position] = ForceFailed(decl, d.Outcomes)
+		} else {
+			open[d.Position] = d.Outcomes
+		}
+	}
+	// standing runs the panel's steps with every unknown finding filled in.
+	standing := func(fill func(Element) Outcome) ([]bool, error) {
+		lists := append([]Checklist(nil), submitted...)
+		for n := 1; n <= size; n++ {
+			pos := Pos(n)
+			if final[pos] {
+				continue
+			}
+			outcomes := make([]Outcome, len(decl.Elements))
+			for i, e := range decl.Elements {
+				if set := open[pos]; set != nil && set[i] != Untouched {
+					outcomes[i] = set[i]
+				} else {
+					outcomes[i] = fill(e)
+				}
+			}
+			lists = append(lists, Checklist{Position: pos, Outcomes: outcomes})
+		}
+		agreed, err := ElementAgreement(agreement, decl, size, lists)
+		if err != nil {
+			return nil, err
+		}
+		c, err := CappedSum(sum, decl, agreed)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]bool, len(c.Elements))
+		for i, e := range c.Elements {
+			out[i] = e.Status == StatusConfirmed
+		}
+		return out, nil
+	}
+	best, err := standing(func(Element) Outcome { return Confirmed })
+	if err != nil {
+		return nil, err
+	}
+	// The worst for a technique is its own failure and a mismatch on the
+	// connection attached to it, which voids it (D3).
+	worst, err := standing(func(e Element) Outcome {
+		if e.IsTechnique() {
+			return Failed
+		}
+		return Mismatch
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Outcome, len(decl.Elements))
+	for i := range out {
+		switch {
+		case worst[i]:
+			out[i] = Confirmed
+		case !best[i]:
+			out[i] = Failed
+		}
+	}
+	return out, nil
+}

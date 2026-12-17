@@ -323,14 +323,16 @@ type VenueView struct {
 // BuildVenueView builds the venue board.
 func (m *Model) BuildVenueView(q DB) (*VenueView, error) {
 	view := &VenueView{Rings: []VenueRing{}, Recent: []DisplayResult{}}
-	view.Language, view.ResultTime = DisplayOptionsOf(nil)
+	opts := DisplayOptionsOf(nil)
+	view.Language, view.ResultTime = opts.Language, opts.ResultTime
 	comp, err := GetCompetition(q)
 	if err != nil {
 		return nil, err
 	}
 	if comp != nil {
 		view.Competition, view.Theme = comp.Name, comp.Theme
-		view.Language, view.ResultTime = DisplayOptionsOf(comp.Settings)
+		opts = DisplayOptionsOf(comp.Settings)
+		view.Language, view.ResultTime = opts.Language, opts.ResultTime
 	}
 	rings, err := ListRings(q)
 	if err != nil {

@@ -140,6 +140,11 @@ create entry/beg-cq/reg-1043`
 	if p.Counts[Create] != 12 || p.Counts[Change] != 3 || !p.CanApply(Options{}) {
 		t.Errorf("counts %v", p.Counts)
 	}
+	// The competition has no records yet, which the preview says, so that a
+	// screen counts the creates instead of listing them (2.4).
+	if !p.First {
+		t.Error("the preview of an import into an empty competition is not marked as the first")
+	}
 
 	_, entries := f.apply(src, Options{})
 	if len(entries) != 15 {
@@ -179,6 +184,34 @@ create entry/beg-cq/reg-1043`
 	p2, entries2 := f.apply(src, Options{})
 	if p2.Counts[Skip] != 12 || p2.Counts[Create]+p2.Counts[Change] != 0 || len(entries2) != 0 {
 		t.Errorf("re-import:\n%s", summary(p2))
+	}
+	if p2.First {
+		t.Error("an import into a competition with records is marked as the first")
+	}
+}
+
+// A competition made by hand, with a name and nothing else, is still one a
+// first import fills; one ring or one competitor made by hand and the
+// preview lists every record again, since some may match (2.4, 2.6).
+func TestFirstImportIsOneIntoNoRecords(t *testing.T) {
+	src := readTestdata(t)
+	for _, c := range []struct {
+		name  string
+		cmds  []domain.Command
+		first bool
+	}{
+		{"a competition only", nil, true},
+		{"a ring", []domain.Command{&domain.RingCreate{Name: "Hall A"}}, false},
+		{"a competitor", []domain.Command{&domain.CompetitorCreate{Name: "Someone Else"}}, false},
+	} {
+		f := newFixture(t)
+		f.Do(domaintest.Organizer, &domain.CompetitionCreate{Name: "Made By Hand", Theme: "red"})
+		for _, cmd := range c.cmds {
+			f.Do(domaintest.Organizer, cmd)
+		}
+		if p := f.plan(src, Options{}); p.First != c.first {
+			t.Errorf("%s: first = %v, want %v\n%s", c.name, p.First, c.first, summary(p))
+		}
 	}
 }
 

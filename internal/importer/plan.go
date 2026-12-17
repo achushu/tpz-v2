@@ -92,6 +92,10 @@ type Preview struct {
 	Counts   map[Action]int `json:"counts"`
 	// NewLabels are label values the import will define, per category.
 	NewLabels map[string][]string `json:"new_labels,omitempty"`
+	// First is true when the competition held no ring, competitor, event or
+	// entry when the preview was planned: every valid record of the file is
+	// then a create, which a screen counts by type instead of listing (2.4).
+	First bool `json:"first,omitempty"`
 }
 
 // CanApply reports whether the preview can be applied with the options it
@@ -177,6 +181,9 @@ func (pl *planner) run() error {
 	if pl.labels, err = domain.GetLabels(pl.q); err != nil {
 		return err
 	}
+	if pl.p.First, err = pl.first(); err != nil {
+		return err
+	}
 	if err := pl.competition(); err != nil {
 		return err
 	}
@@ -201,6 +208,18 @@ func (pl *planner) run() error {
 	items = append(items, labels...)
 	pl.p.Items = append(items, pl.p.Items[afterCompetition:]...)
 	return nil
+}
+
+// first reports whether the competition has no records for the file's to
+// match: no ring and no competitor, retired ones included. An event needs a
+// ring and an entry needs both, so there is then none of those either.
+func (pl *planner) first() (bool, error) {
+	rings, err := domain.ListRings(pl.q)
+	if err != nil || len(rings) > 0 {
+		return false, err
+	}
+	competitors, err := domain.ListCompetitors(pl.q)
+	return len(competitors) == 0, err
 }
 
 func (pl *planner) competition() error {

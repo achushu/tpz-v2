@@ -11,10 +11,13 @@ rem stale ones, then runs the packager (tools/package) with -zip.
 rem
 rem The result is dist\tpz-<version>-windows-<arch> and the same name with
 rem .zip. Inside the zip everything is in one folder called tpz-v2, whatever
-rem the version. The packager empties its output folder first, so a second run with the
-rem same version replaces the first.
+rem the version.
 rem
-rem version defaults to v2.0.2-<today>, the packager's own default (release in tools\package\main.go).
+rem The packager works out the version: the release and the next build number,
+rem such as v2.0.2-b101. It keeps the last number in tools\package\BUILD, which
+rem is committed with the changes the package was built from. A version given
+rem here is used as it is and takes no number; the packager empties its output
+rem folder first, so a second run with the same one replaces the first.
 setlocal EnableExtensions
 
 set "RC=1"
@@ -33,23 +36,8 @@ if errorlevel 1 (
 )
 
 set "VERSION=%~1"
-if not defined VERSION for /f %%d in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd"') do set "VERSION=v2.0.2-%%d"
-if not defined VERSION (
-  echo make-package: could not work out today's date; pass the version as the first argument
-  goto :done
-)
-set "ARCH="
-for /f %%a in ('go env GOARCH') do set "ARCH=%%a"
-if not defined ARCH set "ARCH=amd64"
-set "OUT=%DIST%tpz-%VERSION%-windows-%ARCH%"
-
-rem A folder of this name with a toolchain in it is a full install package of
-rem the kind built before there was one package. Leave it alone.
-if exist "%OUT%\toolchain" (
-  echo make-package: %OUT% is an older full install package.
-  echo Pass another version as the first argument, or move that folder away.
-  goto :done
-)
+set "VERSIONARG="
+if defined VERSION set VERSIONARG=-version "%VERSION%"
 
 rem The packager only builds web\dist when it is missing, so build it here.
 if not exist "%ROOT%\tools\node\node.exe" (
@@ -76,16 +64,13 @@ if errorlevel 1 (
   echo make-package: the packager did not build
   goto :done
 )
-"%DIST%tpz-package.exe" -zip -version "%VERSION%" -out "%OUT%"
+"%DIST%tpz-package.exe" -zip %VERSIONARG%
 if errorlevel 1 (
   echo make-package: the packager failed
   goto :done
 )
 
 set "RC=0"
-echo.
-echo Package: %OUT%
-echo     zip: %OUT%.zip
 echo.
 echo On a machine with no installation: unpack the zip and run tpz.exe serve.
 echo.

@@ -216,6 +216,7 @@ The race detector (`go test -race`) is the only thing that needs cgo and a C com
 ```sh
 dist\make-package.bat                # builds the client, then the package and its zip in dist\ (Windows)
 go run ./tools/package -zip          # the same, with web/dist as it stands
+                                     # either takes the next build number: commit tools/package/BUILD
 ```
 
 There is one package, and it carries no toolchain: it is the installation for a new machine and the

@@ -10,6 +10,7 @@ import { EventsPage } from './pages/events';
 import { RingsPage } from './pages/rings';
 import { RulesetsPage } from './pages/rulesets';
 import { OpsPage } from './pages/ops';
+import { DisplayPage } from './pages/display';
 import { AuditPage } from './pages/audit';
 import { TimingPage } from './pages/timing';
 import { ResultsPage } from './pages/results';
@@ -17,7 +18,7 @@ import { ResultsPage } from './pages/results';
 const pages: { id: string; label: string }[] = [
   { id: 'setup', label: 'org.nav.setup' }, { id: 'import', label: 'org.nav.import' }, { id: 'roster', label: 'org.nav.roster' },
   { id: 'events', label: 'org.nav.events' }, { id: 'rings', label: 'org.nav.rings' }, { id: 'rulesets', label: 'org.nav.rulesets' },
-  { id: 'ops', label: 'org.nav.ops' }, { id: 'results', label: 'org.nav.results' }, { id: 'audit', label: 'org.nav.audit' }, { id: 'timing', label: 'org.nav.timing' },
+  { id: 'ops', label: 'org.nav.ops' }, { id: 'display', label: 'org.nav.display' }, { id: 'results', label: 'org.nav.results' }, { id: 'audit', label: 'org.nav.audit' }, { id: 'timing', label: 'org.nav.timing' },
 ];
 
 export function usePage(): [string, (p: string) => void] {
@@ -65,6 +66,7 @@ export function App(props: { user: string; onSignOut: () => void }) {
           page === 'rings' ? <RingsPage /> :
           page === 'rulesets' ? <RulesetsPage /> :
           page === 'ops' ? <OpsPage /> :
+          page === 'display' ? <DisplayPage /> :
           page === 'results' ? <ResultsPage /> :
           page === 'audit' ? <AuditPage /> :
           page === 'timing' ? <TimingPage /> : <SetupPage />}

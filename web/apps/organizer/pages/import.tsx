@@ -1,13 +1,15 @@
 // Import (task 36; 2.3–2.6, 2.8, 2.14): a competition file, or a CSV mapped
 // to fields and turned into one; the check; the preview with field-level
 // changes, errors with their source rows, and conflicts resolved as "same
-// record" or "different record"; nothing changes until confirmed.
+// record" or "different record"; nothing changes until confirmed. The first
+// import into a competition with no records is previewed as counts by record
+// type, not as a row for each record it creates.
 import { useState } from 'preact/hooks';
 import { t } from '../../../shared/i18n';
 import { saveBlob } from '../../../shared/net';
 import { useStore } from '../../../shared/store';
 import { Button } from '../../../shared/ui';
-import type { ImportPreview } from '../../../shared/orgtypes';
+import type { ImportItem, ImportPreview } from '../../../shared/orgtypes';
 import { api, newID, online, slug, state } from '../org';
 import { buildFile, fields, parseCSV, proposeMapping, type Field, type Problem } from '../csv';
 
@@ -144,15 +146,17 @@ export function ImportPage() {
       {preview ? (
         <section class="card" data-testid="preview">
           <h2>{t('org.import.preview.title')}</h2>
-          <p data-testid="preview-counts">
-            {['create', 'change', 'skip', 'conflict', 'error'].map((a) => <span key={a} class={'count ' + a}>{t('org.import.action.' + a)}: {preview.counts[a] || 0} </span>)}
-          </p>
+          {preview.first ? <FirstSummary preview={preview} /> : (
+            <p data-testid="preview-counts">
+              {['create', 'change', 'skip', 'conflict', 'error'].map((a) => <span key={a} class={'count ' + a}>{t('org.import.action.' + a)}: {preview.counts[a] || 0} </span>)}
+            </p>
+          )}
           {preview.problems && preview.problems.length ? <ul class="problems">{preview.problems.map((p, i) => <li key={i}>{p}</li>)}</ul> : null}
           {preview.new_labels && Object.keys(preview.new_labels).length ? <p class="muted">{t('org.import.new_labels')}: {Object.keys(preview.new_labels).map((k) => `${k}: ${preview.new_labels![k].join(', ')}`).join('; ')}</p> : null}
-          <table class="preview-table">
+          {listed(preview).length ? <table class="preview-table">
             <thead><tr><th>{t('org.import.col.kind')}</th><th>{t('org.import.col.key')}</th><th>{t('org.import.col.name')}</th><th>{t('org.import.col.action')}</th><th>{t('org.import.col.detail')}</th></tr></thead>
             <tbody>
-              {(preview.items || []).map((it) => (
+              {listed(preview).map((it) => (
                 <tr key={it.kind + it.key} class={'action-' + it.action} data-testid={'item-' + it.kind + '-' + it.key} data-action={it.action}>
                   <td>{it.kind}</td><td>{it.key}</td><td>{it.name}</td>
                   <td>{t('org.import.action.' + it.action)}</td>
@@ -173,7 +177,7 @@ export function ImportPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table> : null}
           <div class="row-fields">
             <label><input type="checkbox" checked={cont} onChange={(e) => setCont((e.target as HTMLInputElement).checked)} data-testid="import-continue" /> {t('org.import.continue')}</label>
             <Button onClick={() => void plan()} disabled={busy} testid="import-replan">{t('org.import.replan')}</Button>
@@ -181,6 +185,37 @@ export function ImportPage() {
           </div>
         </section>
       ) : null}
+    </div>
+  );
+}
+
+// listed is the records the preview's table names one by one. A first
+// import, into a competition with no rings, competitors, events or entries,
+// only creates: the table then has what needs the admin's eye (errors, and a
+// competition made by hand that the file renames) and the creates are
+// counted by FirstSummary. The label values are in the line above the table.
+function listed(p: ImportPreview): ImportItem[] {
+  const items = p.items || [];
+  if (!p.first) return items;
+  return items.filter((it) => it.action !== 'create' && it.action !== 'skip' && it.kind !== 'labels');
+}
+
+// FirstSummary says what a first import will create: the competition by
+// name, and the number of records of each type (2.4).
+function FirstSummary({ preview }: { preview: ImportPreview }) {
+  const created = (preview.items || []).filter((it) => it.action === 'create');
+  const competition = created.filter((it) => it.kind === 'competition')[0];
+  const errors = preview.counts.error || 0;
+  return (
+    <div data-testid="preview-first">
+      <p>{t('org.import.first.text')}</p>
+      <ul class="first-summary" data-testid="preview-created">
+        {competition ? <li>{t('org.import.first.competition', { name: competition.name })}</li> : null}
+        {['ring', 'competitor', 'event', 'entry'].map((kind) => (
+          <li key={kind} data-testid={'created-' + kind}>{t('org.import.kind.' + kind)}: {created.filter((it) => it.kind === kind).length}</li>
+        ))}
+      </ul>
+      {errors ? <p class="count error" data-testid="preview-first-errors">{t('org.import.first.errors', { count: errors })}</p> : null}
     </div>
   );
 }

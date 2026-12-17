@@ -777,7 +777,7 @@ func (c *checker) presentation() {
 			c.add(path+".panel", "no panel is called %q", dp.Panel)
 			continue
 		}
-		want := map[string]string{"inputs": InputScore, "codes": InputTimedMarks, "elements": InputChecklist}
+		want := map[string]string{DisplayInputs: InputScore, "codes": InputTimedMarks, "elements": InputChecklist}
 		if kind, ok := want[dp.Detail]; ok && p.Input != kind {
 			c.add(path+".detail", "%s is shown for %s panels; %q is a %s panel", dp.Detail, kind, dp.Panel, p.Input)
 		}

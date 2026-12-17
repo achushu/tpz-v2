@@ -81,7 +81,7 @@ export interface ImportItem {
   kind: string; key: string; name: string; action: string; changes?: { field: string; from: string; to: string }[]; reason?: string;
   resembles?: { key: string; name: string };
 }
-export interface ImportPreview { items: ImportItem[] | null; problems?: string[]; counts: Record<string, number>; new_labels?: Record<string, string[]> }
+export interface ImportPreview { items: ImportItem[] | null; problems?: string[]; counts: Record<string, number>; new_labels?: Record<string, string[]>; first?: boolean }
 
 export interface AuditEntry { seq: number; wall: string; actor: { Kind: string; ID: string }; device?: string; kind: string; target?: string; payload: unknown }
 

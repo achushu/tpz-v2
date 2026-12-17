@@ -265,22 +265,17 @@ func displayResult(q DB, rec *ResultRecord) DisplayResult {
 	return dr
 }
 
-// standings lists an event's standings for the display (14.3, 14.5): the
-// ranking of 15.1 with shared ranks marked tied.
-func (m *Model) standings(q DB, eventID string) ([]DisplayStanding, error) {
-	ev, err := GetEvent(q, eventID)
-	if err != nil || ev == nil {
-		return nil, err
-	}
-	es, err := m.EventStandings(q, ev, nil)
-	if err != nil {
-		return nil, err
+// displayStandings lists an event's standings for the display (14.5): the
+// ranking of 15.1 with shared ranks marked tied. Nil standings give none.
+func displayStandings(es *EventStandings) []DisplayStanding {
+	if es == nil {
+		return nil
 	}
 	out := make([]DisplayStanding, 0, len(es.Ranked))
 	for _, s := range es.Ranked {
 		out = append(out, DisplayStanding{Rank: s.Rank, Tied: s.Tied, Competitor: s.Competitor, Value: s.Value, Status: s.Status})
 	}
-	return out, nil
+	return out
 }
 
 var _ = json.Marshal

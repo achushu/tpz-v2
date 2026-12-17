@@ -627,3 +627,67 @@ func TestChecklistPermutationInvariant(t *testing.T) {
 		}
 	})
 }
+
+// 14.11: where each element stands while the panel is still marking. An
+// element is confirmed or failed only once nothing left to set can change it.
+func TestLiveElements(t *testing.T) {
+	panel := &ruleset.Panel{ID: "C", Input: ruleset.InputChecklist,
+		Aggregation: []ruleset.Aggregation{*agreementStep("confirmed"), *cappedStep(true, true, true)}}
+	// 312A, 312A+312B, 312B, 312B+323C, 323C
+	decl := declare(t, "312A+312B+323C", "")
+	live := func(submitted, drafts []Checklist) string {
+		t.Helper()
+		outcomes, err := LiveElements(panel, decl, 3, submitted, drafts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var b strings.Builder
+		for _, o := range outcomes {
+			switch o {
+			case Confirmed:
+				b.WriteByte('c')
+			case Failed:
+				b.WriteByte('f')
+			case Untouched:
+				b.WriteByte('.')
+			default:
+				t.Fatalf("outcome %q", o)
+			}
+		}
+		return b.String()
+	}
+	for _, c := range []struct {
+		name              string
+		submitted, drafts []Checklist
+		want              string
+	}{
+		{"nothing marked", nil, nil, "....."},
+		{"one judge is not agreement", nil, []Checklist{list(1, "ccccc")}, "....."},
+		// 312A stands once two judges have also said its connection was as
+		// registered; the connection waits for 312B, the other technique it joins.
+		{"two confirm the first technique and its connection", nil, []Checklist{list(1, "cc..."), list(2, "cc...")}, "c...."},
+		{"and the second technique", nil, []Checklist{list(1, "ccc.."), list(2, "ccc..")}, "cc..."},
+		// A technique two judges failed has failed, and the connections beside it with it (D3).
+		{"two fail a technique", nil, []Checklist{list(2, "..f.."), list(3, "..f..")}, ".fff."},
+		// Two failures leave one judge, who cannot confirm alone; one failure leaves two.
+		{"one failure decides nothing", nil, []Checklist{list(1, "f....")}, "....."},
+		// A submitted checklist's untouched elements count as the step says.
+		{"a submitted checklist and a draft", []Checklist{list(1, ".....")}, []Checklist{list(3, "ccccc")}, "ccccc"},
+		{"a submitted checklist outranks the position's draft", []Checklist{list(1, "fffff"), list(2, "fffff")}, []Checklist{list(1, "ccccc"), list(3, "ccccc")}, "fffff"},
+		{"a draft against another declaration is left out", nil, []Checklist{list(1, "cc"), list(2, "cc...")}, "....."},
+		// A mismatch two judges gave voids the technique the connection is attached to.
+		{"a mismatched connection", nil, []Checklist{list(1, "cmccc"), list(2, "cmccc")}, "ffccc"},
+	} {
+		if got := live(c.submitted, c.drafts); got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
+	}
+	// With every position submitted it is the result's own account.
+	lists := []Checklist{list(1, "ccfcc"), list(2, "ccfcc"), list(3, "ccccc")}
+	if got := live(lists, nil); got != "cfffc" {
+		t.Errorf("all submitted: %s", got)
+	}
+	if _, err := LiveElements(&ruleset.Panel{ID: "B", Input: ruleset.InputScore}, decl, 3, nil, nil); err == nil {
+		t.Error("a score panel has no elements to follow")
+	}
+}

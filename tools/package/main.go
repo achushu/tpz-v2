@@ -8,6 +8,10 @@
 // installs nothing system-wide, and it carries nothing to build with: a
 // venue machine runs the program and does not build it.
 //
+// Every package gets a build number of its own, one more than the last, from
+// the file BUILD beside this one, which is committed with the changes the
+// package was built from. The version is the release and that number.
+//
 //	go run ./tools/package [-out <folder>] [-version <v>] [-zip]
 package main
 
@@ -25,16 +29,24 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	"tpz/internal/store"
 )
 
-// release is the program's release. A build's version is the release and the
-// day it was built, unless -version names another; dist/make-package.bat
-// names its output folder the same way and must be kept in step.
+// release is the program's release. A package's version is the release and
+// its build number, v2.0.2-b101, unless -version names another. Two packages
+// must never share a version: a device reloads after an update only when the
+// version it runs is not the one the server serves (1.9, design §6.7).
 const release = "v2.0.2"
+
+// buildFile holds the number of the last package built. It goes up by one
+// with every package and does not start again with a new release, so that the
+// number alone names a package. A package given its version by -version takes
+// no number.
+const buildFile = "tools/package/BUILD"
 
 // zipFolder is the one folder inside a package's zip. The zip's own name
 // carries the version; the folder's does not, so that an installation's
@@ -53,7 +65,7 @@ type options struct {
 func main() {
 	var o options
 	flag.StringVar(&o.out, "out", "", "the package folder (default dist/tpz-<version>-<os>-<arch>)")
-	flag.StringVar(&o.version, "version", "", "the version stamped into the binary (default "+release+"-<date>)")
+	flag.StringVar(&o.version, "version", "", "the version stamped into the binary (default "+release+"-b<the next build number>)")
 	flag.BoolVar(&o.zip, "zip", false, "also write <out>.zip")
 	flag.Parse()
 	root, err := repoRoot()
@@ -69,6 +81,12 @@ func main() {
 		os.Exit(1)
 	}
 	fmt.Printf("package %s: %d files, %d MB\n", m.Out, len(m.Files), m.Bytes>>20)
+	if o.zip {
+		fmt.Printf("    zip %s.zip\n", m.Out)
+	}
+	if m.Build != 0 {
+		fmt.Printf("build %d: commit %s with the changes in this package\n", m.Build, buildFile)
+	}
 }
 
 // repoRoot finds the repository: the folder holding go.mod.
@@ -92,10 +110,16 @@ func repoRoot() (string, error) {
 // manifest describes the package. StoreFormat is the store format the
 // packaged program writes: updating an installation (internal/update) reads
 // it to tell whether the program can open a competition and whether it will
-// convert one (1.10).
+// convert one (1.10). Build is the build number, absent when -version named
+// the version. Commit is the commit checked out when the package was built and
+// Modified says that the tree held changes beyond it; both are absent when the
+// source is not a git checkout.
 type manifest struct {
 	Name        string            `json:"name"`
 	Version     string            `json:"version"`
+	Build       int               `json:"build,omitempty"`
+	Commit      string            `json:"commit,omitempty"`
+	Modified    bool              `json:"modified,omitempty"`
 	OS          string            `json:"os"`
 	Arch        string            `json:"arch"`
 	Built       time.Time         `json:"built"`
@@ -110,9 +134,59 @@ type manifest struct {
 // software inside it, at the root of the repository.
 var licenceFiles = []string{"LICENSE", "THIRD-PARTY-NOTICES.txt"}
 
+// nextBuild takes the next build number: it raises the number in buildFile
+// and returns it. A build that then fails leaves a gap, and no number is
+// given twice.
+func nextBuild(root string) (int, error) {
+	name := filepath.Join(root, filepath.FromSlash(buildFile))
+	b, err := os.ReadFile(name)
+	if err != nil {
+		return 0, fmt.Errorf("the last build number: %w", err)
+	}
+	last, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil || last < 0 {
+		return 0, fmt.Errorf("%s must hold the last build number and nothing else (after a merge, keep the higher one)", buildFile)
+	}
+	if err := os.WriteFile(name, []byte(strconv.Itoa(last+1)+"\n"), 0o644); err != nil {
+		return 0, fmt.Errorf("the build number: %w", err)
+	}
+	return last + 1, nil
+}
+
+// checkout returns the commit checked out at root and whether the tree holds
+// changes beyond it, files not yet added included. The build number's own
+// file does not count, since building a package changes it. The commit is ""
+// when root is not the top of a git checkout or git is not installed.
+func checkout(root string) (commit string, modified bool) {
+	git := func(args ...string) (string, error) {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = root
+		out, err := cmd.Output()
+		return strings.TrimSpace(string(out)), err
+	}
+	// The prefix is the path from the top of the checkout: a package's source
+	// unpacked somewhere inside another repository is not that repository.
+	if prefix, err := git("rev-parse", "--show-prefix"); err != nil || prefix != "" {
+		return "", false
+	}
+	commit, err := git("rev-parse", "HEAD")
+	if err != nil {
+		return "", false
+	}
+	changes, err := git("status", "--porcelain", "--", ".", ":(exclude)"+buildFile)
+	return commit, err != nil || changes != ""
+}
+
 func build(o options) (*manifest, error) {
+	// The number is taken before anything is copied, so that the source in
+	// the package holds the number the package has.
+	number := 0
 	if o.version == "" {
-		o.version = release + "-" + time.Now().Format("20060102")
+		var err error
+		if number, err = nextBuild(o.root); err != nil {
+			return nil, err
+		}
+		o.version = fmt.Sprintf("%s-b%d", release, number)
 	}
 	if o.out == "" {
 		o.out = filepath.Join(o.root, "dist", fmt.Sprintf("tpz-%s-%s-%s", o.version, runtime.GOOS, runtime.GOARCH))
@@ -120,13 +194,19 @@ func build(o options) (*manifest, error) {
 	if o.log == nil {
 		o.log = func(string, ...any) {}
 	}
+	// The full install packages built before there was one package (task 55)
+	// are kept as a record: never empty one.
+	if _, err := os.Stat(filepath.Join(o.out, "toolchain")); err == nil {
+		return nil, fmt.Errorf("%s is an older full install package: name another version or folder, or move it away", o.out)
+	}
 	if err := os.RemoveAll(o.out); err != nil {
 		return nil, err
 	}
 	if err := os.MkdirAll(o.out, 0o755); err != nil {
 		return nil, err
 	}
-	m := &manifest{Name: "Ten Point Zero", Version: o.version, OS: runtime.GOOS, Arch: runtime.GOARCH, Built: time.Now().UTC().Round(time.Second), Go: runtime.Version(), StoreFormat: store.FormatVersion, Out: o.out, Files: map[string]string{}}
+	commit, modified := checkout(o.root)
+	m := &manifest{Name: "Ten Point Zero", Version: o.version, Build: number, Commit: commit, Modified: modified, OS: runtime.GOOS, Arch: runtime.GOARCH, Built: time.Now().UTC().Round(time.Second), Go: runtime.Version(), StoreFormat: store.FormatVersion, Out: o.out, Files: map[string]string{}}
 	exe := "tpz"
 	if runtime.GOOS == "windows" {
 		exe += ".exe"

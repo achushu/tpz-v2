@@ -1,15 +1,17 @@
 // Setup (2.1, 1.4): the competition's name, theme and labels; the settings
-// that steer the day (join code, auto-advance, display time and language,
-// head judge abandonment, timing defaults); pause and resume (19.10);
+// that steer the day (join code, auto-advance, head judge abandonment,
+// timing defaults; the displays' own are on the Display page); pause and
+// resume (19.10);
 // exports (2.12, 17.5); the program's own update (1.9); the reset to before
 // any event was judged (13.10).
 import { useEffect, useState } from 'preact/hooks';
 import { t } from '../../../shared/i18n';
-import { useDraft, usePoll, useStore } from '../../../shared/store';
+import { usePoll, useStore } from '../../../shared/store';
 import { bearer } from '../../../shared/net';
 import { themes } from '../../../shared/theme';
 import { Button, Confirm } from '../../../shared/ui';
 import { api, command, download, state, token } from '../org';
+import { Setting } from '../setting';
 
 interface BackupStatus {
   config: { location: string; interval: number; keep: number };
@@ -73,9 +75,6 @@ export function SetupPage() {
           <Setting label={t('org.setting.join_code')} value={String(settings.join_code || '')} onSave={(v) => setSetting('join_code', v)} testid="setting-join-code" />
           <Setting label={t('org.setting.auto_advance')} value={settings.auto_advance === false ? 'off' : 'on'} kind="toggle" onSave={(v) => setSetting('auto_advance', v === 'on')} testid="setting-auto-advance" />
           <Setting label={t('org.setting.auto_advance_seconds')} value={String(settings.auto_advance_seconds ?? 8)} kind="number" onSave={(v) => setSetting('auto_advance_seconds', Number(v))} testid="setting-auto-advance-seconds" />
-          <Setting label={t('org.setting.display_result_seconds')} value={String(settings.display_result_seconds ?? 20)} kind="number" onSave={(v) => setSetting('display_result_seconds', Number(v))} testid="setting-display-seconds" />
-          <Setting label={t('org.setting.display_language')} value={String(settings.display_language || 'en')} kind="lang" onSave={(v) => setSetting('display_language', v)} testid="setting-display-language" />
-          <Setting label={t('org.setting.display_show_timer')} value={settings.display_show_timer === true ? 'on' : 'off'} kind="toggle" onSave={(v) => setSetting('display_show_timer', v === 'on')} testid="setting-display-timer" />
           <Setting label={t('org.setting.head_judge_abandon_seconds')} value={String(settings.head_judge_abandon_seconds ?? 120)} kind="number" onSave={(v) => setSetting('head_judge_abandon_seconds', Number(v))} testid="setting-abandon" />
           <Setting label={t('org.setting.default_cycle_seconds')} value={String(settings.default_cycle_seconds ?? 150)} kind="number" onSave={(v) => setSetting('default_cycle_seconds', Number(v))} testid="setting-cycle" />
           <Setting label={t('org.setting.timing_outlier_seconds')} value={String(settings.timing_outlier_seconds ?? 900)} kind="number" onSave={(v) => setSetting('timing_outlier_seconds', Number(v))} testid="setting-outlier" />
@@ -286,23 +285,5 @@ function AddressCard() {
         </div>
       </div>
     </section>
-  );
-}
-
-function Setting(props: { label: string; value: string; kind?: 'text' | 'number' | 'toggle' | 'lang'; onSave: (v: string) => void; testid: string }) {
-  const [v, setV] = useDraft(props.value);
-  return (
-    <div class="row-fields setting">
-      <label class="field"><span>{props.label}</span>
-        {props.kind === 'toggle' ? (
-          <select value={v} onChange={(e) => setV((e.target as HTMLSelectElement).value)} data-testid={props.testid}><option value="on">on</option><option value="off">off</option></select>
-        ) : props.kind === 'lang' ? (
-          <select value={v} onChange={(e) => setV((e.target as HTMLSelectElement).value)} data-testid={props.testid}><option value="en">English</option><option value="zh">中文</option></select>
-        ) : (
-          <input type={props.kind === 'number' ? 'number' : 'text'} value={v} onInput={(e) => setV((e.target as HTMLInputElement).value)} data-testid={props.testid} />
-        )}
-      </label>
-      <Button disabled={v === props.value} onClick={() => props.onSave(v)} testid={props.testid + '-save'}>{t('org.setup.save')}</Button>
-    </div>
   );
 }

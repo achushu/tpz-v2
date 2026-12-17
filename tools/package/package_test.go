@@ -33,15 +33,23 @@ func TestPackageRunsWithNothingElse(t *testing.T) {
 		t.Skip("not a checkout: no docs beside go.mod")
 	}
 	out := filepath.Join(t.TempDir(), "pkg")
+	counted, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(buildFile)))
+	if err != nil {
+		t.Fatal(err)
+	}
 	m, err := build(options{root: root, out: out, version: "v2.0.2-test", zip: true, log: t.Logf})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// A package given its version takes no build number (task 64).
+	if b, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(buildFile))); m.Build != 0 || string(b) != string(counted) {
+		t.Errorf("a package given its version took build %d; %s went from %q to %q", m.Build, buildFile, counted, b)
 	}
 	exe := "tpz"
 	if runtime.GOOS == "windows" {
 		exe += ".exe"
 	}
-	for _, f := range []string{exe, "README.txt", "LICENSE", "THIRD-PARTY-NOTICES.txt", "src/LICENSE", "src/tools/notices/main.go", "manifest.json", "install.ps1", "install.sh", "update.bat", "update.sh",
+	for _, f := range []string{exe, "README.txt", "LICENSE", "THIRD-PARTY-NOTICES.txt", "src/LICENSE", "src/tools/notices/main.go", "src/tools/package/BUILD", "manifest.json", "install.ps1", "install.sh", "update.bat", "update.sh",
 		"sample.ps1", "sample.sh", "examples/sample-competition.yaml", "docs/sample-competition.md",
 		"docs/competition-setup.md", "docs/operator-guide.md", "docs/backup-and-swap.md", "docs/relay-host.md",
 		"rulesets/uswu-ten-point.yaml", "src/go.mod", "src/cmd/tpz/main.go", "src/web/build.mjs", "src/web/text/zh.json"} {

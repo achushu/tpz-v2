@@ -146,10 +146,15 @@ func TestUSWUStandingsSpreadTieBreakSharedRankAndManualResolution(t *testing.T) 
 	}
 	// The display's standings carry the same ranks and ties.
 	r.read(func(tx *sql.Tx) error {
-		ds, err := r.m.standings(tx, us)
+		ev, err := GetEvent(tx, us)
 		if err != nil {
 			return err
 		}
+		es, err := r.m.EventStandings(tx, ev, nil)
+		if err != nil {
+			return err
+		}
+		ds := displayStandings(es)
 		if len(ds) != 4 || ds[0].Rank != 1 || !ds[1].Tied || ds[3].Rank != 4 {
 			t.Errorf("display standings %+v", ds)
 		}
