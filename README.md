@@ -211,13 +211,15 @@ node_modules/.bin/playwright test -c e2e/playwright.config.ts   # runs tools/tpz
 
 The load tests, a venue day with 120 devices and 2,000 entries and a relay with 500 viewers, are skipped
 unless `TPZ_LOAD` is set. They are for a release candidate, on a machine doing nothing else, because what
-they measure depends on it (PowerShell: `$env:TPZ_LOAD = "full"` first, and remove it afterwards):
+they measure depends on it (PowerShell: `$env:TPZ_LOAD = "1"` first, and remove it afterwards):
 
 ```sh
-TPZ_LOAD=full go test -count=1 -p 1 -timeout 60m ./internal/gateway ./internal/relay -run "TestCapacityDay|TestRelayServesFiveHundredViewers"
+TPZ_LOAD=1 go test -count=1 -p 1 -timeout 60m ./internal/gateway ./internal/relay -run "TestCapacityDay|TestRelayServesFiveHundredViewers"
 ```
 
-`TPZ_LOAD=1` samples the venue day instead of judging every entry.
+They take about six minutes. The venue day has its devices judge the end of the first event and the end
+of the last, and writes the results between straight to the store. `TPZ_LOAD=full` has them judge every
+routine, which takes about half an hour, for a major release.
 
 The race detector (`go test -race`) is the only thing that needs cgo and a C compiler.
 
