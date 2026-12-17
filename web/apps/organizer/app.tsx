@@ -26,6 +26,7 @@ export function usePage(): [string, (p: string) => void] {
   useEffect(() => {
     const on = () => setPage(location.hash.replace('#', '') || 'setup');
     window.addEventListener('hashchange', on);
+    on(); // the address may have changed since the page was drawn, before this listened
     return () => window.removeEventListener('hashchange', on);
   }, []);
   return [page, (p) => { location.hash = p; }];

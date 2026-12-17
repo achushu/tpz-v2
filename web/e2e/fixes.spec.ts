@@ -554,3 +554,33 @@ test('a code typed again before the server has caught up', async ({ browser }) =
     await server.dispose();
   }
 });
+
+// The address can change between the organizer's page being drawn and its listening for that, as
+// when a link is followed the moment it appears. The page must show what the address says.
+test('an address changed while the organizer page opens is followed', async ({ browser }) => {
+  const server = new Server(18135);
+  const context = await browser.newContext({ viewport: laptop });
+  try {
+    server.setup(resolve(root, 'examples', 'sample-competition.yaml'), [{ key: 'ring-1', judges: 10 }], {});
+    await server.start();
+    const page = await context.newPage();
+    await page.addInitScript(() => {
+      // Runs as soon as the page is in the document, before any of its effects.
+      const drawn = new MutationObserver(() => {
+        if (!document.querySelector('[data-testid="organizer"]')) return;
+        drawn.disconnect();
+        location.hash = 'roster';
+      });
+      drawn.observe(document, { childList: true, subtree: true });
+    });
+    await page.goto(server.url + '/admin');
+    await page.getByTestId('signin-name').fill('organizer');
+    await page.getByTestId('signin-password').fill('correct horse battery');
+    await page.getByTestId('signin-submit').click();
+    await expect(page).toHaveURL(/#roster$/);
+    await expect(page.getByTestId('competitors')).toBeVisible();
+  } finally {
+    await context.close();
+    await server.dispose();
+  }
+});
