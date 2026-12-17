@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -341,14 +342,17 @@ func (f auditFilter) matches(e store.Entry) bool {
 		Ring  string `json:"ring"`
 		Seat  string `json:"seat"`
 		Both  *struct{ Entry string }
-		To    string `json:"to"`
-		Move  *struct {
+		// The routines a start of a pair's timer started (23.6).
+		Entries []string `json:"entries"`
+		To      string   `json:"to"`
+		Move    *struct {
 			To string `json:"to"`
 		} `json:"move"`
 	}
 	json.Unmarshal(e.Payload, &p)
 	if f.entries != nil {
-		if f.entries[e.Target] || f.entries[p.Entry] || f.entries[p.ID] || f.entries[p.To] || (p.Both != nil && f.entries[p.Both.Entry]) || (p.Move != nil && f.entries[p.Move.To]) {
+		if f.entries[e.Target] || f.entries[p.Entry] || f.entries[p.ID] || f.entries[p.To] || (p.Both != nil && f.entries[p.Both.Entry]) || (p.Move != nil && f.entries[p.Move.To]) ||
+			slices.ContainsFunc(p.Entries, func(id string) bool { return f.entries[id] }) {
 			return true
 		}
 	}

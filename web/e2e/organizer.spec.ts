@@ -129,6 +129,25 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     await ring1.getByTestId('judge-name').first().fill('Judge Zhang');
     await ring1.getByTestId('judge-name-save').first().click();
     await expect(ring1.getByTestId('judge-name').first()).toHaveValue('Judge Zhang');
+    // The seat codes (4.7) are the signed-in organizer's: one on screen, a ring's to print.
+    const drawn = (img: Element) => (img as HTMLImageElement).naturalWidth > 0;
+    await ring1.getByTestId('seat-code').first().click();
+    const shown = org.page.getByTestId('seat-code-dialog').locator('img');
+    await expect(shown).toBeVisible();
+    await expect.poll(() => shown.evaluate(drawn)).toBe(true);
+    await org.page.getByTestId('seat-code-close').click();
+    await expect(org.page.getByTestId('seat-code-dialog')).toHaveCount(0);
+    // A code that cannot be fetched says so and nothing is printed, until it is tried again.
+    await org.page.route('**/api/seat-code/*', (r) => r.abort(), { times: 1 });
+    await ring1.getByTestId('seat-codes').click();
+    await expect(org.page.getByTestId('seat-code-error')).toBeVisible();
+    await expect(org.page.getByTestId('print-go')).toBeDisabled();
+    await org.page.getByTestId('seat-code-retry').click();
+    await expect(org.page.getByTestId('print-codes').locator('img')).toHaveCount(12);
+    await expect(org.page.getByTestId('print-go')).toBeEnabled();
+    await org.page.getByTestId('print-close').click();
+    const seat = (await joinInfo(server.url)).rings[0].seats[0];
+    expect((await fetch(`${server.url}/api/seat-code/${seat.id}`)).status).toBe(401);
 
     // ---- devices: a head judge and a judge join; the organizer sees them (19.1) ----
     const info = await joinInfo(server.url);
@@ -292,11 +311,15 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     await org.page.getByTestId('key-issue').click();
     const relayKey = (await org.page.getByTestId('key-value').textContent())!.trim();
     expect(relayKey).toMatch(/^rk_/);
+    // The list of relays, open all the while, gains the new key and follows the relay's fetches.
+    const relayRow = org.page.getByTestId('relay-keys').locator('tbody tr', { hasText: 'Guest Wi-Fi' });
+    await expect(relayRow).toContainText('never');
     expect((await fetch(server.feedURL, { headers: { Authorization: 'Bearer ' + relayKey } })).status).toBe(404);
     await org.page.getByTestId('public-feed').check();
     await expect.poll(async () => (await fetch(server.feedURL, { headers: { Authorization: 'Bearer ' + relayKey } })).status).toBe(200);
     const feed = (await (await fetch(server.feedURL, { headers: { Authorization: 'Bearer ' + relayKey } })).json()) as { format: string; revision: number; competition: { name: string } };
     expect(feed.format).toBe('tpz-feed');
+    await expect(relayRow).not.toContainText('never', { timeout: 15_000 });
     expect(feed.competition.name).toBe('Scenario Cup');
     expect((await fetch(server.feedURL, { headers: { Authorization: 'Bearer nope' } })).status).toBe(401);
     // A relay serves the public page from its copy and says when it was updated (25.8, 25.11).

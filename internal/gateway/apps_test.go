@@ -58,6 +58,22 @@ func TestDeviceStatusViewAndReplacedNotice(t *testing.T) {
 	if me.Seat != nil {
 		t.Errorf("replaced device still shows a seat: %+v", me)
 	}
+	// The organizer gives the replaced device another seat: it is not replaced
+	// any more, and losing that seat later is a release, not a replacement (4.5).
+	org := dial(t, ts)
+	org.helloSession(ts.organizerToken())
+	if ans := org.command("seat.assign", "", domain.SeatAssign{Seat: ts.seats["Judge 2"].ID, Device: me.Device}); !ans.Accepted {
+		t.Fatalf("assign %+v", ans)
+	}
+	d1.waitView(ViewMe, func(d json.RawMessage) bool {
+		return strings.Contains(string(d), `"seat":{`) && !strings.Contains(string(d), `"replaced"`)
+	})
+	if ans := org.command("seat.release", "", domain.SeatRelease{Seat: ts.seats["Judge 2"].ID}); !ans.Accepted {
+		t.Fatalf("release %+v", ans)
+	}
+	d1.waitView(ViewMe, func(d json.RawMessage) bool {
+		return !strings.Contains(string(d), `"seat":{`) && !strings.Contains(string(d), `"replaced"`)
+	})
 	// The organizer and a display have no status view.
 	disp := dial(t, ts)
 	disp.send(Inbound{Type: MsgHello, Display: ts.ring})

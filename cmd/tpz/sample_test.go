@@ -47,6 +47,7 @@ func TestSampleCompetitionLoadsAndCanRun(t *testing.T) {
 		// and a setting can go back to an earlier value.
 		{"import", "-location", loc, file},
 		{"seats", "-location", loc, "-ring", "ring-1", "-judges", "10"},
+		{"setting", "-location", loc, "join_code", "4821"},
 		{"setting", "-location", loc, "all_around", "false"},
 		{"setting", "-location", loc, "all_around", "true"},
 	}
@@ -73,6 +74,10 @@ func TestSampleCompetitionLoadsAndCanRun(t *testing.T) {
 		}
 		if comp == nil || comp.Name != "Sample Wushu Open" || !domain.AllAroundConfigOf(comp.Settings).Enabled || !domain.PublicOptionsOf(comp.Settings).Results {
 			t.Errorf("competition %+v", comp)
+		}
+		// A join code of digits alone is a code like any other (4.14).
+		if code := domain.JoinCodeOf(comp.Settings); code != "4821" {
+			t.Errorf("join code %q", code)
 		}
 		rings, err := domain.ListRings(tx)
 		if err != nil {

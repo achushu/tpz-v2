@@ -125,9 +125,11 @@ func requireTimable(p *prep, entryID string) (*Entry, error) {
 
 // TimerStart starts a routine's timer at the tap's instant (6.1, 6.2). For a
 // pair it starts both routines (23.6); Entries lists what it started. A
-// timer already started refuses the tap as stale, so that two seats tapping
-// at nearly the same moment produce one start, recorded with whoever was
-// first (6.3).
+// partner that was timed already, because only this routine's timing was
+// reset (6.4), or that is published keeps its time, and this one starts
+// alone. A timer already started refuses the tap as stale, so that two seats
+// tapping at nearly the same moment produce one start, recorded with whoever
+// was first (6.3).
 type TimerStart struct {
 	Entry   string      `json:"entry"`
 	At      Instant     `json:"at"`
@@ -146,15 +148,27 @@ func (c *TimerStart) prepare(p *prep) error {
 	if err != nil {
 		return err
 	}
-	c.Entries, err = pairedEntries(p.tx, entry)
+	paired, err := pairedEntries(p.tx, entry)
 	if err != nil {
 		return err
 	}
-	for _, id := range c.Entries {
+	c.Entries = nil
+	for _, id := range paired {
 		t, err := GetTimer(p.tx, id)
 		if err != nil {
 			return err
 		}
+		if id != entry.ID {
+			r, err := GetRoutine(p.tx, id)
+			if err != nil {
+				return err
+			}
+			if t == nil && r != nil && r.State != RoutinePublished {
+				c.Entries = append(c.Entries, id)
+			}
+			continue
+		}
+		c.Entries = append(c.Entries, id)
 		if t != nil {
 			return &Rejection{Code: CodeStale, Field: "entry", Message: fmt.Sprintf("the timer was already started by the %s at %s; this tap is not recorded", actorName(t.StartedBy), t.Start.Wall.Format("15:04:05.000")), Details: t}
 		}

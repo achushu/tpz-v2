@@ -5,11 +5,7 @@ import { t } from '../../../shared/i18n';
 import { useStore } from '../../../shared/store';
 import { Button, Confirm, Modal } from '../../../shared/ui';
 import type { CompetitorRecord as Competitor } from '../../../shared/orgtypes';
-import { command, newID, slug, state } from '../org';
-
-const categories: { key: 'gender' | 'age_group' | 'experience'; field: string }[] = [
-  { key: 'gender', field: 'gender' }, { key: 'age_group', field: 'age_group' }, { key: 'experience', field: 'experience' },
-];
+import { command, labelCategories, newID, slug, state } from '../org';
 
 export function RosterPage() {
   const s = useStore(state);
@@ -32,13 +28,13 @@ export function RosterPage() {
           <Button kind="primary" onClick={() => setAdding(true)} testid="competitor-add">{t('org.roster.add')}</Button>
         </div>
         <table class="board" data-testid="competitors">
-          <thead><tr><th>{t('org.roster.name')}</th><th>{t('org.roster.bib')}</th><th>{t('org.roster.team')}</th>{categories.map((c) => <th key={c.key}>{t('org.label.' + c.key)}</th>)}<th>{t('org.roster.entries')}</th><th /></tr></thead>
+          <thead><tr><th>{t('org.roster.name')}</th><th>{t('org.roster.bib')}</th><th>{t('org.roster.team')}</th>{labelCategories.map((c) => <th key={c.key}>{t('org.label.' + c.field)}</th>)}<th>{t('org.roster.entries')}</th><th /></tr></thead>
           <tbody>
             {shown.map((c) => (
               <tr key={c.id} data-testid={'competitor-' + c.key} class={c.status !== 'active' ? 'retired' : ''}>
                 <td>{c.name} {c.status !== 'active' ? <small class="muted">({c.status})</small> : null}</td>
                 <td>{c.bib}</td><td>{c.team}</td>
-                {categories.map((cat) => <td key={cat.key}>{(c as unknown as Record<string, string>)[cat.field]}</td>)}
+                {labelCategories.map((cat) => <td key={cat.key}>{c[cat.field]}</td>)}
                 <td class="muted">{entriesOf(c.id).join(', ')}</td>
                 <td>
                   <Button onClick={() => setEditing(c)} testid={'edit-' + c.key}>{t('org.edit')}</Button>
@@ -91,7 +87,7 @@ function CompetitorForm(props: { competitor: Competitor | null; labels: Record<s
     }
   };
   const labelSelect = (cat: string, field: string) => (
-    <label class="field" key={field}><span>{t('org.label.' + cat)}</span>
+    <label class="field" key={field}><span>{t('org.label.' + field)}</span>
       <select value={v[field]} onChange={(e) => set(field, (e.target as HTMLSelectElement).value)} data-testid={'form-' + field}>
         <option value="">—</option>
         {(props.labels[cat] || []).map((l) => <option key={l} value={l}>{l}</option>)}
@@ -105,7 +101,7 @@ function CompetitorForm(props: { competitor: Competitor | null; labels: Record<s
         <label class="field"><span>{t('org.roster.key')}</span><input type="text" value={v.key} onInput={(e) => set('key', (e.target as HTMLInputElement).value)} data-testid="form-key" placeholder={t('org.roster.key.auto')} /></label>
         <label class="field"><span>{t('org.roster.bib')}</span><input type="text" value={v.bib} onInput={(e) => set('bib', (e.target as HTMLInputElement).value)} data-testid="form-bib" /></label>
         <label class="field"><span>{t('org.roster.team')}</span><input type="text" value={v.team} onInput={(e) => set('team', (e.target as HTMLInputElement).value)} data-testid="form-team" /></label>
-        {labelSelect('gender', 'gender')}{labelSelect('age_group', 'age_group')}{labelSelect('experience', 'experience')}
+        {labelCategories.map((x) => labelSelect(x.key, x.field))}
         <label class="field"><span>{t('org.roster.contact')}</span><input type="text" value={v.contact} onInput={(e) => set('contact', (e.target as HTMLInputElement).value)} data-testid="form-contact" /></label>
         <label><input type="checkbox" checked={publicBibOnly} onChange={(e) => setPublicBibOnly((e.target as HTMLInputElement).checked)} /> {t('org.roster.public_bib_only')}</label>
       </div>

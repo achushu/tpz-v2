@@ -148,7 +148,7 @@ type JoinInfo struct {
 
 // GetJoinInfo builds the join screen's data.
 func GetJoinInfo(q DB, rulesets *Rulesets) (*JoinInfo, error) {
-	info := &JoinInfo{}
+	info := &JoinInfo{Rings: []JoinRing{}}
 	comp, err := GetCompetition(q)
 	if err != nil {
 		return nil, err
@@ -165,7 +165,7 @@ func GetJoinInfo(q DB, rulesets *Rulesets) (*JoinInfo, error) {
 		if r.Status != StatusActive {
 			continue
 		}
-		jr := JoinRing{ID: r.ID, Name: r.Name}
+		jr := JoinRing{ID: r.ID, Name: r.Name, Seats: []JoinSeat{}}
 		seats, err := ListSeats(q, r.ID)
 		if err != nil {
 			return nil, err

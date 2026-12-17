@@ -127,14 +127,14 @@ function Display() {
   useViewLanguage(v ? v.language : undefined);
   if (!v) return <div class="disp"><p class="message">{t('display.offline')}</p></div>;
 
-  const now = sync.clock.now();
+  // Through a network gap the clock runs on from the estimate held, so a result keeps its time.
+  const now = sync.reading();
   const showing = v.mode === 'live' && now ? whatShows(v, new Date(now.wall).getTime()) : null;
-  const def = v.event ? definition(v.event.ruleset) : null;
   let body: preact.ComponentChildren;
   if (v.mode === 'blank') body = <p class="message" data-testid="blank">{v.message || ''}</p>;
   else if (v.mode === 'standings') body = <Standings v={v} />;
-  else if (v.mode === 'last-result') body = v.last_result ? <Result r={v.last_result} v={v} show={def ? def.presentation.display.show : ['final']} /> : <p class="message">{t('display.waiting')}</p>;
-  else if (showing) body = <Result r={showing} v={v} show={def ? def.presentation.display.show : ['final']} />;
+  else if (v.mode === 'last-result') body = v.last_result ? <Result r={v.last_result} /> : <p class="message">{t('display.waiting')}</p>;
+  else if (showing) body = <Result r={showing} />;
   else body = <Floor v={v} />;
 
   return (
@@ -165,7 +165,7 @@ function whatShows(v: DisplayView, nowMs: number): DisplayResult | null {
 
 function Floor(props: { v: DisplayView }) {
   const current = props.v.current || [];
-  const now = sync.clock.now();
+  const now = sync.reading();
   if (!current.length) return <p class="message" data-testid="waiting">{t('display.waiting')}</p>;
   return (
     <div class="names" data-testid="floor">
@@ -174,7 +174,7 @@ function Floor(props: { v: DisplayView }) {
         <div class={floorClass(c)} key={c.entry} data-testid={'floor-' + c.entry}>
           <div class="name">{c.floor ? <span class="floor-tag">{floorLabel(c.floor)}</span> : null}{c.competitor.name}</div>
           <div class="sub">{[c.competitor.bib ? '#' + c.competitor.bib : '', c.competitor.team || ''].filter(Boolean).join(' · ')}</div>
-          {c.timer && c.timer.start ? <div class="timer-big" data-testid="disp-timer">{formatClock(timerReading(c.timer, now) || 0, false)}</div> : null}
+          {c.timer && c.timer.start ? <div class="timer-big" data-testid="disp-timer">{clockText(timerReading(c.timer, now))}</div> : null}
           {c.live ? <Live live={c.live} /> : null}
         </div>
       ))}
@@ -248,15 +248,20 @@ function signed(value: string): string {
   return value.charAt(0) === '-' ? '+' + value.slice(1) : '\u2212' + value;
 }
 
-function Result(props: { r: DisplayResult; v: DisplayView; show: string[] }) {
-  const { r, v } = props;
+/** The running time, or a blank clock while there is no telling it: never 0:00 for a routine under way. */
+function clockText(ms: number | null): string { return ms === null ? '–:––' : formatClock(ms, false); }
+
+/** A result, as the ruleset it was published under has it shown: the event on the floor may be another by now. */
+function Result(props: { r: DisplayResult }) {
+  const { r } = props;
   const review = r.status === 'review' || r.status === 'under-review';
-  const def = v.event ? definition(v.event.ruleset) : null;
+  const def = definition(r.ruleset);
+  const show = def ? def.presentation.display.show : ['final'];
   // A panel whose component is the result itself (the one score panel of a
   // ten-point ruleset, with no adjustment) would only repeat the value above.
   const deductions = r.deductions || [];
   // The head judge's adjustments of the result, where the ruleset's display shows them.
-  const adjustments = props.show.includes('adjustments') ? r.adjustments || [] : [];
+  const adjustments = show.includes('adjustments') ? r.adjustments || [] : [];
   const panels = (def ? def.presentation.display.panels : []).filter((p) => r.components[p.panel] !== undefined && !roundsTo(r.components[p.panel], r.value));
   // The judges' scores, panel by panel in the order the view gives them, which
   // names no judge; a score the panel's rule dropped is struck out (14.3). A

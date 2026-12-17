@@ -224,6 +224,7 @@ func (g *Server) serveFeedKeyIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	g.Logf("relay key %q issued by %v", body.Name, r.Context().Value(userKey{}))
+	g.refreshOrganizers()
 	writeJSON(w, http.StatusOK, map[string]string{"id": id, "name": body.Name, "key": plain})
 }
 
@@ -241,6 +242,7 @@ func (g *Server) serveFeedKeyRevoke(w http.ResponseWriter, r *http.Request) {
 	if g.monitor != nil {
 		g.monitor.Clear("relay:"+id, "relay")
 	}
+	g.refreshOrganizers()
 	writeJSON(w, http.StatusOK, map[string]string{"revoked": id})
 }
 

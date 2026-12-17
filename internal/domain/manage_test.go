@@ -38,6 +38,38 @@ func TestCompetitorMerge(t *testing.T) {
 	r.verify()
 }
 
+// In an event both competitors are entered in, the merge waits until the
+// source's entry is withdrawn, and then leaves that entry where it is.
+func TestCompetitorMergeOfTwoEnteredInOneEvent(t *testing.T) {
+	r := newRing(t)
+	competitor := func(letter string) string {
+		var e *Entry
+		r.read(func(tx *sql.Tx) error { e, _ = GetEntry(tx, r.entries[letter]); return nil })
+		return e.CompetitorID
+	}
+	into, from := competitor("a"), competitor("b")
+	other := r.do(&EntryCreate{Key: "us/b", Event: r.us, Competitor: from})
+	r.refuse(&CompetitorMerge{Into: into, From: from}, CodeInUse, `withdraw the entry of "Competitor B"`)
+	// The other way about, the withdrawn entry would hide the one that counts.
+	withdrawn := StatusWithdrawn
+	r.do(&EntryUpdate{ID: r.entries["b"], Status: &withdrawn, Confirm: Confirmed})
+	r.refuse(&CompetitorMerge{Into: from, From: into}, CodeInUse, `merge "Competitor B" into "Competitor A" instead`)
+	r.do(&CompetitorMerge{Into: into, From: from})
+	if competitor("b") != from {
+		t.Error("the withdrawn entry was moved")
+	}
+	r.read(func(tx *sql.Tx) error {
+		if e, _ := GetEntry(tx, other); e.CompetitorID != into {
+			t.Errorf("the entry in another event was not moved: %+v", e)
+		}
+		if c, _ := GetCompetitor(tx, from); c.Status != StatusRetired {
+			t.Errorf("source not retired: %+v", c)
+		}
+		return nil
+	})
+	r.verify()
+}
+
 func TestRingBreaks(t *testing.T) {
 	r := newRing(t)
 	from := time.Date(2026, 11, 7, 12, 0, 0, 0, time.UTC)

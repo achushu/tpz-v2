@@ -382,6 +382,24 @@ func TestFullScriptedCompetition(t *testing.T) {
 	if code != 200 || !strings.Contains(string(body), "wrong competitor") {
 		t.Errorf("audit %d %s", code, body)
 	}
+	// The second routine of a pair has in its trail the one start and the one
+	// publish of both, and its own result among its replays (18.2, 18.3, 23.7).
+	var trail struct{ Entries []AuditEntry }
+	org.getJSON("/api/audit?routine="+b1, &trail)
+	kinds := map[string]int{}
+	for _, e := range trail.Entries {
+		kinds[e.Kind]++
+	}
+	if kinds["timer.start"] != 1 || kinds["publish"] != 1 {
+		t.Errorf("the partner's trail %v", kinds)
+	}
+	var replay struct {
+		Result domain.ResultRecord `json:"result"`
+		Inputs []AuditEntry        `json:"inputs"`
+	}
+	if code := org.getJSON("/api/audit/result/"+b1+"/1", &replay); code != 200 || replay.Result.EntryID != b1 || replay.Result.Value != "8.20" || len(replay.Inputs) == 0 {
+		t.Errorf("the partner's replay %d %+v", code, replay.Result)
+	}
 	_ = store.ActorSeat
 }
 

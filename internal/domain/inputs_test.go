@@ -377,6 +377,10 @@ func TestIWUFMarksChecklistsAndPublish(t *testing.T) {
 			t.Fatalf("display view %+v", v)
 		}
 		for _, dr := range []DisplayResult{*v.LastResult, v.Queue[0]} {
+			// The result says which ruleset it is shown by: the event on the floor may be another (14.3).
+			if dr.Ruleset.ID != "iwuf-2024" || dr.Ruleset.Version != 1 {
+				t.Errorf("display result's ruleset %+v", dr.Ruleset)
+			}
 			ds, as := dr.Deductions, dr.Adjustments
 			if len(ds) != 1 || ds[0].Panel != "A" || ds[0].Code != "80" || len(as) != 1 || as[0].Code != "" || as[0].Value != "0.2" || as[0].Reason == "" {
 				t.Errorf("display deductions %+v adjustments %+v", ds, as)

@@ -4,7 +4,9 @@
 // mark's own line; marks are editable while the
 // routine is unpublished; Done (the Submit button) only when every mark has
 // a code (or none were made), showing the uncoded count while disabled, and
-// pending again after a later change. Marking goes on through a network gap:
+// pending again after a later change. A code deleted or changed to one the
+// ruleset does not have is cleared on the server too, so that what counts is
+// never a code the judge no longer sees (8.8). Marking goes on through a network gap:
 // the mark takes its instant from the held clock estimate and is queued
 // until the connection returns. The space bar marks from anywhere on the
 // screen (8.1, one key); a valid code moves on to the next mark without one.
@@ -50,8 +52,10 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
   }, [done]);
   const lastTap = useRef(0);
   const [failed, setFailed] = useState<Record<string, string>>({});
+  // The code last sent for each mark, which the server's view may not show yet.
+  const sentCodes = useRef<Record<string, string>>({});
 
-  useEffect(() => { setLocal({}); setCodes({}); setDoneStatus(''); setFailed({}); setWasDone(false); setReopened(false); changedSinceDone.current = false; }, [routine.entry]);
+  useEffect(() => { sentCodes.current = {}; setLocal({}); setCodes({}); setDoneStatus(''); setFailed({}); setWasDone(false); setReopened(false); changedSinceDone.current = false; }, [routine.entry]);
   // Acknowledged marks leave the local list.
   useEffect(() => {
     const ids = new Set(serverMarks.map((m) => m.id));
@@ -87,13 +91,17 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
     // Codes are taken in either case and kept as the ruleset writes them (70a → 70A).
     const found = def ? findCode(def, panel.codes || '', code) : null;
     setCodes((c) => ({ ...c, [m.id]: found ? String(found.code) : code }));
-    if (!found) return;
+    if (!def) return;
+    const next = found ? String(found.code) : '';
+    // Nothing to clear while a first code is being typed.
+    if (!next && !(sentCodes.current[m.id] ?? m.code)) return;
     // A complete code moves on; one a longer code starts with waits for Enter.
-    if (def && !codeHasLonger(def, panel.codes || '', code)) focusNext(m.id);
+    if (next && !codeHasLonger(def, panel.codes || '', code)) focusNext(m.id);
     const markID = m.id.split('/').pop()!;
     changedSinceDone.current = true;
-    const a = await s.command('mark.code', routine.entry, { entry: routine.entry, mark: markID, code: String(found.code) });
-    if (!a.accepted) setFailed((f) => ({ ...f, [m.id]: rejection(a) }));
+    sentCodes.current[m.id] = next;
+    const a = await s.command('mark.code', routine.entry, { entry: routine.entry, mark: markID, code: next });
+    if (!a.accepted) { delete sentCodes.current[m.id]; setFailed((f) => ({ ...f, [m.id]: rejection(a) })); }
     else setFailed((f) => { const o = { ...f }; delete o[m.id]; return o; });
   };
 
@@ -114,7 +122,14 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
   const all: { mark: Mark; local?: { status: 'sending' | 'failed'; reason?: string } }[] = serverMarks.map((m) => ({ mark: m }));
   for (const k of Object.keys(local)) if (!serverMarks.some((m) => m.id === k)) all.push({ mark: local[k].mark, local: local[k] });
   all.sort((a, b) => a.mark.at.mono - b.mark.at.mono || a.mark.at.wall.localeCompare(b.mark.at.wall));
-  const uncoded = serverMarks.filter((m) => !m.code).length + Object.keys(local).length;
+  // A mark has its code when the server has one and the box does not say otherwise: it shows
+  // that code, or another valid one that is on its way and was not refused.
+  const coded = (m: Mark): boolean => {
+    const shown = codes[m.id];
+    if (!m.code) return false;
+    return shown === undefined || shown === m.code || (!!def && !!findCode(def, panel.codes || '', shown) && !failed[m.id]);
+  };
+  const uncoded = serverMarks.filter((m) => !coded(m)).length + Object.keys(local).length;
 
   const valueOf = (m: Mark) => (codes[m.id] !== undefined ? codes[m.id] : (m.code || ''));
   // Moves the cursor to the next mark that still needs a code, looking down
@@ -197,7 +212,7 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
           const entry = def && code ? findCode(def, panel.codes || '', code) : null;
           const desc = entry ? nameOf(codeHint(entry, styleGroup)) : '';
           return (
-            <div class={`mark ${m.code ? '' : 'uncoded'}`} key={m.id} data-testid="mark-row" data-coded={m.code ? 'true' : 'false'} onClick={focusCode}>
+            <div class={`mark ${coded(m) ? '' : 'uncoded'}`} key={m.id} data-testid="mark-row" data-coded={coded(m) ? 'true' : 'false'} onClick={focusCode}>
               <span class="n">{i + 1}</span>
               <span class="at">{t('marks.at', { time: wallTime(m.at) })}{x.local ? ' · ' + (x.local.status === 'failed' ? t('marks.failed', { reason: x.local.reason || '' }) : t('marks.unsent')) : ''}</span>
               <span class={`hint ${entry ? '' : 'unknown'}`} data-testid={code ? 'mark-desc' : undefined}>{code ? (entry ? desc : t('marks.code.unknown')) : ''}</span>

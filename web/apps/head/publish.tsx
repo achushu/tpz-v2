@@ -3,7 +3,8 @@
 // carries the result the head judge confirmed; the server rejects it as
 // stale if inputs changed it meanwhile (16.7). The problems are the ring
 // view's, so they stay current while the dialog is open: a judge who codes
-// the last mark or gives Done meanwhile leaves the list (11.2, 11.5). A tap
+// the last mark or gives Done meanwhile leaves the list (11.2, 11.5). An
+// adjustment typed but not added is known only here and is listed with them. A tap
 // outside the dialog, or Escape, is Cancel: nothing is published without the
 // confirmation.
 import { useEffect, useState } from 'preact/hooks';
@@ -12,6 +13,7 @@ import { sync } from '../../shared/device';
 import { Button, Modal } from '../../shared/ui';
 import type { Confirmation, Routine } from '../../shared/types';
 import { rejection } from '../../sync/sync';
+import { useTyped } from './typed';
 
 export interface PublishRequest { entry: string; both?: string }
 
@@ -70,16 +72,18 @@ function One(props: { c: Confirmation; live?: Routine }) {
   // The routine's problems as the latest view has them; the confirmation's own are those of the
   // moment the dialog opened, used only while the routine is not in the view.
   const problems = (props.live ? props.live.problems : c.problems) || [];
+  const typed = useTyped(c.entry);
   return (
     <div data-testid="publish-one">
       <div class="big-name" data-testid="publish-competitor">{c.competitor}</div>
       <div class="big-result" data-testid="publish-result">{c.result}</div>
       <div class="components">{Object.keys(c.components || {}).sort().map((k) => <span key={k}>{k}: {c.components[k]}</span>)}</div>
-      {problems.length ? (
+      {problems.length || typed.length ? (
         <div>
           <h3>{t('head.publish.problems')}</h3>
           <ul class="problems" data-testid="publish-problems">
             {problems.map((p, i) => <li key={i}>{p.position}{p.seat ? ` (${p.seat})` : ''}: {p.message}</li>)}
+            {typed.map((x, i) => <li key={'typed' + i} data-testid="publish-typed">{t('head.adjust.typed')}: {x}</li>)}
           </ul>
         </div>
       ) : null}

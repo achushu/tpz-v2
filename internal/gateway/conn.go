@@ -616,7 +616,16 @@ func (c *conn) compute(view string, cache *viewCache) (json.RawMessage, error) {
 			c.mu.Lock()
 			replaced := c.replaced
 			c.mu.Unlock()
-			v, err = c.g.meView(tx, p.device, replaced)
+			var me *MeView
+			if me, err = c.g.meView(tx, p.device, replaced); err == nil && replaced && me.Seat != nil {
+				// The organizer gave the device a seat again (4.5). The flag was
+				// read inside this read, so the seat is later than the loss.
+				me.Replaced = false
+				c.mu.Lock()
+				c.replaced = false
+				c.mu.Unlock()
+			}
+			v = me
 		case view == ViewOps:
 			if !organizer {
 				return errors.New("the operations view is the organizer's")

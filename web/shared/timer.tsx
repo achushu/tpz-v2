@@ -13,7 +13,7 @@
 // wide as the screen, where Start (one for all the routines) stood.
 //
 // The head judge's is compact: one routine's timer beside its result, where
-// `pair` says its start starts both. There the limits are the caller's to
+// `pair` says its start starts both, as it does while neither is started. There the limits are the caller's to
 // show (beside the panel's title), the under or over stands under the time,
 // on a line kept when there is nothing to say yet so that the panel does not
 // change height (a ruleset without limits has no such line), what the caller
@@ -35,7 +35,8 @@ export function TimerPanel(props: { routines: Routine[]; sync: Sync; limits?: st
   const sync = props.sync;
   const [resetting, setResetting] = useState<Routine | null>(null);
   const [late, setLate] = useState<string>('');
-  const now = sync.instant();
+  // What the clock shows runs on through a network gap; only a tap needs a fresh estimate (design §6.4).
+  const now = sync.reading();
   const anyRunning = props.routines.some((r) => r.timer && r.timer.start && !r.timer.stop);
   useTick(100, anyRunning);
   const ready = sync.ready();
@@ -46,13 +47,14 @@ export function TimerPanel(props: { routines: Routine[]; sync: Sync; limits?: st
   const first = props.routines[0];
   if (!first) return null;
   const limited = !!(props.limits && props.limits.length);
-  const allUnpublished = props.routines.every((r) => r.state !== 'published');
-  const started = props.routines.some((r) => r.timer && r.timer.start);
+  // Not started and not published: one of a pair alone once only its own timing was reset (6.4).
+  const startable = props.routines.filter((r) => !(r.timer && r.timer.start) && r.state !== 'published');
+  const together = startable.length === props.routines.length;
 
-  const start = async () => {
+  const start = async (r: Routine) => {
     const at = sync.instant();
     if (!at) return;
-    const a = await sync.command('timer.start', first.entry, { entry: first.entry, at });
+    const a = await sync.command('timer.start', r.entry, { entry: r.entry, at });
     if (!a.accepted) setLate(rejection(a));
   };
   // A second press on a routine's Stop within this long of the last is the same press (a double
@@ -88,17 +90,22 @@ export function TimerPanel(props: { routines: Routine[]; sync: Sync; limits?: st
   const clock = (r: Routine) => {
     const ms = timerReading(r.timer, now);
     const cls = r.timer && r.timer.start && !r.timer.stop ? 'running' : r.time && r.time.Over > 0 ? 'over' : r.time && r.time.Under > 0 ? 'under' : '';
-    return <div class={`clock ${cls}`} data-testid="clock">{ms === null ? '0:00.0' : formatClock(ms)}</div>;
+    return <div class={`clock ${cls}`} data-testid="clock">{ms !== null ? formatClock(ms) : r.timer && r.timer.start ? '–:––.–' : '0:00.0'}</div>;
   };
   const who = (r: Routine) => props.routines.length > 1 ? <div class="muted">{r.competitor.name}{r.floor ? ' · ' + r.floor : ''}</div> : null;
-  // The timer's buttons: Start (for all the routines here) before any is started, Stop for a
-  // routine from its start on, and Reset, which waits for something to reset.
-  const stopButton = (r: Routine) => r.timer && r.timer.start && allUnpublished
+  // The timer's buttons: Start (for all the routines here while none is started, otherwise for the
+  // one that is not), Stop for a
+  // routine from its start on, and Reset, which waits for something to reset. Each routine of a
+  // pair keeps its Stop until it is itself published: one may be published while the other runs
+  // (23.6, 23.7).
+  const stopButton = (r: Routine) => r.timer && r.timer.start && r.state !== 'published'
     ? <Button key={'stop-' + r.entry} kind="danger" disabled={!ready} onClick={() => void stop(r)} testid={'stop-' + r.entry}>{t('timer.stop')}</Button> : null;
   const resetButton = (r: Routine) => r.state !== 'published'
     ? <Button key={'reset-' + r.entry} disabled={!(r.timer && r.timer.start)} onClick={() => setResetting(r)} testid={'reset-' + r.entry}>{t('timer.reset')}</Button> : null;
-  const startButton = !started && allUnpublished
-    ? <Button kind="primary" disabled={!ready} onClick={() => void start()} testid="start">{props.routines.length > 1 || props.pair ? t('timer.pair.start') : t('timer.start')}</Button> : null;
+  const startButton = together
+    ? <Button kind="primary" disabled={!ready} onClick={() => void start(first)} testid="start">{props.routines.length > 1 || props.pair ? t('timer.pair.start') : t('timer.start')}</Button> : null;
+  const startOne = (r: Routine) => !together && startable.includes(r)
+    ? <Button key={'start-' + r.entry} kind="primary" disabled={!ready} onClick={() => void start(r)} testid={'start-' + r.entry}>{t('timer.start')}</Button> : null;
 
   return (
     <div class={`timer ${props.big ? 'big' : ''} ${props.compact ? 'compact' : ''}`} data-testid="timer">
@@ -112,12 +119,12 @@ export function TimerPanel(props: { routines: Routine[]; sync: Sync; limits?: st
             {props.routines.map((r) => assessment(r, limited))}
             {props.children}
           </div>
-          <div class="timer-side">{started ? props.routines.map(stopButton) : startButton}</div>
+          <div class="timer-side">{startButton || props.routines.map((r) => stopButton(r) || startOne(r))}</div>
         </div>
       ) : null}
       {!props.compact ? props.routines.map((r) => {
         const ms = timerReading(r.timer, now);
-        const stopping = stopButton(r);
+        const own = stopButton(r) || startOne(r);
         // Who the line names (6.1), by seat: whoever stopped a stopped timer, whoever started a running one.
         const by = r.timer && r.timer.start && r.timed_by ? (r.timer.stop ? r.timed_by.stop : r.timed_by.start) : undefined;
         return (
@@ -129,7 +136,7 @@ export function TimerPanel(props: { routines: Routine[]; sync: Sync; limits?: st
             </div>
             {resetButton(r)}
             {clock(r)}
-            {stopping ? <div class="controls">{stopping}</div> : null}
+            {own ? <div class="controls">{own}</div> : null}
           </div>
         );
       }) : null}

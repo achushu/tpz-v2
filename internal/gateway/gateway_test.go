@@ -379,24 +379,27 @@ func TestFaultsStayWithTheirConnection(t *testing.T) {
 
 func TestSeatCodeAndJoinEndpoints(t *testing.T) {
 	ts := newTestServer(t)
-	resp, err := http.Get(ts.http.URL + "/api/seat-code/" + ts.seats["Judge 2"].ID + "?format=text")
-	if err != nil {
-		t.Fatal(err)
+	path := "/api/seat-code/" + ts.seats["Judge 2"].ID
+	org := &httpClient{t: t, base: ts.http.URL, token: ts.organizerToken()}
+	if code, b := org.do("GET", path+"?format=text", ""); code != 200 || !strings.Contains(string(b), "/join?ring="+ts.ring+"&seat="+ts.seats["Judge 2"].ID) {
+		t.Errorf("seat code %d %q", code, b)
 	}
-	var sb strings.Builder
-	buf := make([]byte, 1024)
-	n, _ := resp.Body.Read(buf)
-	sb.Write(buf[:n])
-	resp.Body.Close()
-	if !strings.Contains(sb.String(), "/join?ring="+ts.ring+"&seat="+ts.seats["Judge 2"].ID) {
-		t.Errorf("seat code %q", sb.String())
+	if code, b := org.do("GET", path, ""); code != 200 || http.DetectContentType(b) != "image/png" {
+		t.Errorf("png %d %s", code, http.DetectContentType(b))
 	}
-	resp, err = http.Get(ts.http.URL + "/api/seat-code/" + ts.seats["Judge 2"].ID)
-	if err != nil || resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "image/png" {
-		t.Errorf("png %v %v", resp.StatusCode, err)
+	// A seat code carries the join code, which is therefore the signed-in
+	// organizer's to see and nobody else's (4.14).
+	ts.Do(organizer, &domain.CompetitionUpdate{Settings: domain.Settings{domain.SettingJoinCode: "4821"}})
+	if code, b := org.do("GET", path+"?format=text", ""); code != 200 || !strings.Contains(string(b), "code=4821") {
+		t.Errorf("seat code with a join code %d %q", code, b)
 	}
-	resp.Body.Close()
-	resp, _ = http.Get(ts.http.URL + "/api/join")
+	anyone := &httpClient{t: t, base: ts.http.URL}
+	for _, p := range []string{path, path + "?format=text", "/api/join"} {
+		if code, b := anyone.do("GET", p, ""); strings.Contains(string(b), "4821") || (p != "/api/join" && code != 401) {
+			t.Errorf("%s without a session: %d %q", p, code, b)
+		}
+	}
+	resp, _ := http.Get(ts.http.URL + "/api/join")
 	var info domain.JoinInfo
 	json.NewDecoder(resp.Body).Decode(&info)
 	resp.Body.Close()

@@ -363,6 +363,10 @@ func (m *Model) BuildRingView(q DB, ringID string, v Viewer) (*RingView, error) 
 	i := indexOf(order, cur.EntryID)
 	// The current entry can take a partner while pairing is open to this
 	// viewer and its own routine is unpublished (23.1).
+	skip, err := passedOver(q, cur)
+	if err != nil {
+		return nil, err
+	}
 	pairing := view.Pairing && i >= 0 && stateIn(states, cur.EntryID) != RoutinePublished
 	for j, o := range order {
 		state := stateIn(states, o.Entry.ID)
@@ -372,7 +376,7 @@ func (m *Model) BuildRingView(q DB, ringID string, v Viewer) (*RingView, error) 
 		}
 		vo.Pairable = pairing && j != i && state != RoutinePublished && pairableEvents(order[i].Event, o.Event)
 		view.RunningOrder = append(view.RunningOrder, vo)
-		if j > i && !view.HasNext && state != RoutinePublished {
+		if j > i && !view.HasNext && state != RoutinePublished && !skip[o.Entry.ID] {
 			view.HasNext = true
 			if event != nil && o.Event.ID != event.ID {
 				view.NextEvent = viewEvent(&o.Event)
@@ -571,8 +575,11 @@ type DisplayElement struct {
 // DisplayResult is a queued result with what the display shows of it.
 type DisplayResult struct {
 	QueuedResult
-	Competitor ViewCompetitor    `json:"competitor"`
-	Event      string            `json:"event"`
+	Competitor ViewCompetitor `json:"competitor"`
+	Event      string         `json:"event"`
+	// Ruleset is the one the result was published under, which says how it is
+	// shown: the routine on the floor can by then be of another event (14.3).
+	Ruleset    RulesetRef        `json:"ruleset"`
 	Value      string            `json:"value"`
 	Components map[string]string `json:"components"`
 	Status     string            `json:"status"`
@@ -1067,7 +1074,7 @@ func (m *Model) BuildDisplayView(q DB, ringID string) (*DisplayView, error) {
 		}
 		for _, rec := range mustResults(ListResults(q, qr.EntryID)) {
 			if rec.ID == qr.ResultID {
-				dr.Value, dr.Components, dr.Status = rec.Value, rec.Components, rec.Status
+				dr.Ruleset, dr.Value, dr.Components, dr.Status = rec.Ruleset, rec.Value, rec.Components, rec.Status
 				if err := detail(&dr, &rec); err != nil {
 					return nil, err
 				}
@@ -1115,6 +1122,10 @@ type OpsRing struct {
 	Standby   []Device      `json:"standby,omitempty"`
 	Layouts   []*Layout     `json:"layouts,omitempty"`
 	Pending   []PendingMove `json:"pending_moves,omitempty"`
+	// DisplayMode and DisplayMessage are what the ring's display was set to
+	// show (14.5).
+	DisplayMode    string `json:"display_mode"`
+	DisplayMessage string `json:"display_message,omitempty"`
 }
 
 // OpsView is the organizer's operations view: every ring at a glance (19.1).
@@ -1142,6 +1153,9 @@ func (m *Model) BuildOpsView(q DB) (*OpsView, error) {
 			continue
 		}
 		or := OpsRing{Ring: r}
+		if or.DisplayMode, or.DisplayMessage, err = DisplayModeOf(q, r.ID); err != nil {
+			return nil, err
+		}
 		cur, _ := GetCursor(q, r.ID)
 		or.Pair = cur.PairID != ""
 		current, _ := CurrentEntries(q, r.ID)

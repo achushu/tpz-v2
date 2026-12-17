@@ -9,9 +9,9 @@ import { Button, Modal } from '../../../shared/ui';
 import { ExportBar, ResultsBody } from '../../../shared/results';
 import type { AllAroundGroup, EventStandings, ResultsView, RoutineDetail, StandingDeductions } from '../../../shared/results';
 import type { RelayStatus } from '../../../shared/orgtypes';
-import { api, command, state, token } from '../org';
+import { api, command, labelCategories, showError, state, token } from '../org';
+import { numberFrom } from '../setting';
 
-const categories = ['age-group', 'gender', 'experience'];
 const nameFormats = ['full', 'first-initial', 'bib'];
 
 async function loadDetail(entry: string): Promise<RoutineDetail | null> {
@@ -90,7 +90,9 @@ function TieTools(props: { scope: string; pending: boolean; tied: { id: string; 
   const [order, setOrder] = useState<string[]>([]);
   const [reason, setReason] = useState('');
   const group = props.tied[0] || [];
-  const ordered = order.length === group.length ? order : group.map((x) => x.id);
+  // The order chosen counts only for the competitors it was chosen for: a result published,
+  // reopened or withdrawn meanwhile can tie others, as many as before.
+  const ordered = order.length === group.length && group.every((x) => order.includes(x.id)) ? order : group.map((x) => x.id);
   const move = (i: number, d: number) => { const next = ordered.slice(); const j = i + d; if (j < 0 || j >= next.length) return; [next[i], next[j]] = [next[j], next[i]]; setOrder(next); };
   const save = async () => {
     const a = await command('tie.resolve', props.scope, { scope: props.scope, entries: ordered, reason }, undefined);
@@ -104,8 +106,8 @@ function TieTools(props: { scope: string; pending: boolean; tied: { id: string; 
           <Button onClick={() => void command('tie.resolve.remove', props.scope, { scope: props.scope, id: r.id })} testid="resolution-remove">×</Button>
         </span>
       ))}
-      {props.pending && group.length ? <Button kind="primary" onClick={() => setOpen(!open)} testid="resolve-tie">{t('results.resolve')}</Button> : null}
-      {open ? (
+      {props.pending && group.length ? <Button kind="primary" onClick={() => { setOrder([]); setOpen(!open); }} testid="resolve-tie">{t('results.resolve')}</Button> : null}
+      {open && group.length ? (
         <Modal onClose={() => setOpen(false)} testid="resolve-dialog">
           <h3>{t('results.resolve.title')}</h3>
           <ol class="resolve-order">
@@ -128,7 +130,9 @@ function AllAroundTab(props: { data: ResultsView; settings: Record<string, unkno
   const count = Number(st.all_around_count ?? 4);
   const minimum = Number(st.all_around_minimum ?? count);
   const groupBy = (st.all_around_group_by as string[] | undefined) ?? ['age-group', 'gender'];
-  const counted = (st.all_around_events as string[] | undefined) ?? [];
+  const listed = (st.all_around_events as string[] | undefined) ?? [];
+  // No list counts every event, so the last one ticked cannot be unticked: an empty list would count them all.
+  const counted = props.events.map((x) => x.event.id).filter((id) => !listed.length || listed.includes(id));
   const [c, setC] = useDraft(String(count));
   const [mn, setMn] = useDraft(String(minimum));
   return (
@@ -139,16 +143,17 @@ function AllAroundTab(props: { data: ResultsView; settings: Record<string, unkno
           <label><input type="checkbox" checked={enabled} onChange={(e) => props.setSetting({ all_around: (e.target as HTMLInputElement).checked })} data-testid="aa-enabled" /> {t('results.aa.enabled')}</label>
           <label class="field inline"><span>{t('results.aa.count')}</span><input type="number" min={1} value={c} onInput={(e) => setC((e.target as HTMLInputElement).value)} data-testid="aa-count" /></label>
           <label class="field inline"><span>{t('results.aa.minimum')}</span><input type="number" min={1} value={mn} onInput={(e) => setMn((e.target as HTMLInputElement).value)} data-testid="aa-minimum" /></label>
-          <Button disabled={c === String(count) && mn === String(minimum)} onClick={() => props.setSetting({ all_around_count: Number(c), all_around_minimum: Number(mn) })} testid="aa-save">{t('org.setup.save')}</Button>
+          <Button disabled={(c === String(count) && mn === String(minimum)) || !numberFrom(c, 1) || !numberFrom(mn, 1)} onClick={() => props.setSetting({ all_around_count: Number(c), all_around_minimum: Number(mn) })} testid="aa-save">{t('org.setup.save')}</Button>
         </div>
         <div class="row-fields">
           <span>{t('results.aa.group_by')}:</span>
-          {categories.map((cat) => <label key={cat}><input type="checkbox" checked={groupBy.includes(cat)} onChange={(e) => { const on = (e.target as HTMLInputElement).checked; props.setSetting({ all_around_group_by: on ? groupBy.concat(cat) : groupBy.filter((x) => x !== cat) }); }} data-testid={'aa-group-' + cat} /> {t('org.label.' + cat.replace('-', '_'))}</label>)}
+          {labelCategories.map(({ key: cat, field }) => <label key={cat}><input type="checkbox" checked={groupBy.includes(cat)} onChange={(e) => { const on = (e.target as HTMLInputElement).checked; props.setSetting({ all_around_group_by: on ? groupBy.concat(cat) : groupBy.filter((x) => x !== cat) }); }} data-testid={'aa-group-' + cat} /> {t('org.label.' + field)}</label>)}
         </div>
         <div class="row-fields">
           <span>{t('results.aa.events')}:</span>
-          <label><input type="checkbox" checked={!counted.length} onChange={(e) => { if ((e.target as HTMLInputElement).checked) props.setSetting({ all_around_events: null }); }} data-testid="aa-events-all" /> {t('results.aa.events_all')}</label>
-          {props.events.map((es) => <label key={es.event.id}><input type="checkbox" checked={!counted.length || counted.includes(es.event.id)} onChange={(e) => { const on = (e.target as HTMLInputElement).checked; const base = counted.length ? counted : props.events.map((x) => x.event.id); props.setSetting({ all_around_events: on ? base.concat(es.event.id) : base.filter((x) => x !== es.event.id) }); }} data-testid={'aa-event-' + es.key} /> {es.event.name}</label>)}
+          <label><input type="checkbox" checked={!listed.length} onChange={(e) => { if ((e.target as HTMLInputElement).checked) props.setSetting({ all_around_events: null }); }} data-testid="aa-events-all" /> {t('results.aa.events_all')}</label>
+          {props.events.map((es) => <label key={es.event.id}><input type="checkbox" checked={counted.includes(es.event.id)} disabled={counted.length === 1 && counted[0] === es.event.id} onChange={(e) => { const on = (e.target as HTMLInputElement).checked; props.setSetting({ all_around_events: on ? counted.concat(es.event.id) : counted.filter((x) => x !== es.event.id) }); }} data-testid={'aa-event-' + es.key} /> {es.event.name}</label>)}
+          {counted.length === 1 ? <span class="muted small" data-testid="aa-events-one">{t('results.aa.events_one')}</span> : null}
         </div>
       </section>
       {props.data.all_around ? <ResultsBody data={{ ...props.data, rings: [], recent: [] }} organizer groupTools={(g) => <TieTools scope={'all-around:' + g.key} pending={!!g.pending_tie} tied={tiedCompetitors(g)} resolutions={g.resolutions || []} />} /> : <p class="muted">{t('results.aa.off')}</p>}
@@ -160,15 +165,16 @@ function PublicTab(props: { data: ResultsView; settings: Record<string, unknown>
   const st = props.settings;
   const [name, setName] = useState('');
   const [issued, setIssued] = useState<{ name: string; key: string } | null>(null);
-  const [keys, setKeys] = useState<RelayStatus[] | null>(null);
-  const load = async () => { const r = await api<{ keys: RelayStatus[] }>('GET', '/api/feed/keys'); if (r.ok) setKeys(r.data.keys || []); };
-  useEffect(() => { void load(); }, [props.relays.length]);
+  // The relays are the operations view's, which the server keeps current: a key issued or revoked
+  // shows at once, and each relay's last fetch as it goes on.
   const issue = async () => {
-    const r = await api<{ name: string; key: string }>('POST', '/api/feed/keys', { name });
-    if (r.ok) { setIssued(r.data); setName(''); void load(); }
+    const r = await api<{ name: string; key: string; error?: string }>('POST', '/api/feed/keys', { name });
+    if (r.ok) { setIssued(r.data); setName(''); } else showError(r.data.error || '');
   };
-  const revoke = async (id: string) => { await api('POST', '/api/feed/keys/' + id + '/revoke'); void load(); };
-  const list = keys || props.relays;
+  const revoke = async (id: string) => {
+    const r = await api<{ error?: string }>('POST', '/api/feed/keys/' + id + '/revoke');
+    if (!r.ok) showError(r.data.error || '');
+  };
   return (
     <div class="page">
       <section class="card" data-testid="public-settings">
@@ -199,7 +205,7 @@ function PublicTab(props: { data: ResultsView; settings: Record<string, unknown>
         <table class="board small">
           <thead><tr><th>{t('results.relays.name')}</th><th>{t('results.relays.last_fetch')}</th><th>{t('results.relays.behind')}</th><th></th></tr></thead>
           <tbody>
-            {list.map((k) => (
+            {props.relays.map((k) => (
               <tr key={k.id} data-testid={'relay-' + k.id} class={k.revoked ? 'retired' : ''}>
                 <td>{k.name}{k.revoked ? ' · ' + t('results.relays.revoked') : ''}{k.stopped ? <span class="mark review"> {t('results.relays.stopped')}</span> : null}</td>
                 <td>{k.last_fetch ? new Date(k.last_fetch).toLocaleTimeString() : t('results.relays.never')}</td>

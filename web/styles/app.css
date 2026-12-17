@@ -501,6 +501,9 @@ body.organizer { font-size: 15px; }
 .print-codes .codes { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
 .print-codes figure { margin: 0; text-align: center; page-break-inside: avoid; }
 .print-codes img { width: 240px; height: 240px; }
+.dialog.seat-code { max-width: 420px; text-align: center; }
+.dialog.seat-code .picture { height: 320px; }
+.dialog.seat-code img { width: 320px; height: 320px; max-width: 100%; }
 @media print { .no-print, .org-head, .notices, .results-head .export-bar, .results-head .conn, .results-head select, .language, .tie-tools { display: none !important; } body { background: #fff; } .card { break-inside: avoid; box-shadow: none; border: 1px solid #ccc; } }
 
 /* results application and the organizer's results page (15, 24) */

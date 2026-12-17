@@ -88,6 +88,7 @@ function onMe(me: MeView): void {
   // Views follow the seat: the ring once seated, the join screen otherwise.
   instance!.setViews(seat ? ['me', 'ring'] : ['me', 'join']);
   if (seat && !leaving) remember(seat);
+  instance!.seated(seat && !me.replaced ? seat : '');
   state.update((s) => ({ ...s, me, ring: seat ? s.ring : null }));
   if (seat && me.seat && prev.me && prev.me.seat && prev.me.seat.ring !== me.seat.ring) {
     instance!.notice({ id: 'ring-change', source: 'organizer', severity: 'info', lifetime: 'until-read',

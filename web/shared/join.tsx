@@ -12,6 +12,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { t } from './i18n';
 import { Button, Confirm, ConnectionBadge, LanguageSwitch } from './ui';
+import { usePoll } from './store';
 import type { Connection } from '../sync/sync';
 import type { JoinInfo, JoinRing, JoinSeat } from './types';
 import { connectionInfo, forgetSeat, sync } from './device';
@@ -26,6 +27,16 @@ export function Join(props: { info: JoinInfo | null; connection: Connection; uns
   const [error, setError] = useState<string>('');
   const [busy, setBusy] = useState(false);
   const info = props.info;
+  // Before there is a competition the server registers no device and so sends no join view; asked
+  // directly it says that there is none. The page goes on by itself once there is one.
+  const [none, setNone] = useState(false);
+  usePoll(async () => {
+    if (props.info) return;
+    try {
+      const r = await fetch('/api/join', { cache: 'no-store' });
+      if (r.ok) setNone(!((await r.json()) as JoinInfo).competition);
+    } catch { /* the connection's badge says so */ }
+  }, 3000);
   const ring: JoinRing | undefined = info ? info.rings.find((r) => r.id === ringID) : undefined;
 
   const claim = async (seat: JoinSeat, confirm: boolean) => {
@@ -70,7 +81,7 @@ export function Join(props: { info: JoinInfo | null; connection: Connection; uns
                 <div class="choices">
                   {rings.map((r) => <Button key={r.id} kind="big" onClick={() => setRing(r.id)} testid={'ring-' + r.id}>{r.name}</Button>)}
                 </div>
-              ) : <p data-testid="home-no-rings">{t(info ? 'join.nothing' : 'join.opening')}</p>}
+              ) : <p data-testid="home-no-rings">{t(info ? (info.competition ? 'join.no-rings' : 'join.nothing') : none ? 'join.nothing' : 'join.opening')}</p>}
             </section>
             <section class="home-section" data-testid="home-display">
               <div class="home-section-head"><h2>{t('home.display')}</h2></div>
@@ -80,7 +91,7 @@ export function Join(props: { info: JoinInfo | null; connection: Connection; uns
                   {rings.map((r) => <a key={r.id} class="btn big" href={'/display/' + encodeURIComponent(r.id)} data-testid={'home-display-' + r.id}>{r.name}</a>)}
                   <a class="btn big venue-link" href="/display/venue" data-testid="home-display-venue">{t('display.venue.board')}</a>
                 </div>
-              ) : <p>{t(info ? 'display.no-rings' : 'join.opening')}</p>}
+              ) : <p>{t(info || none ? 'display.no-rings' : 'join.opening')}</p>}
             </section>
             {/* Always offered: the results page says so itself when results are not public (15.7). */}
             <section class="home-section" data-testid="home-results">
@@ -111,6 +122,7 @@ export function Join(props: { info: JoinInfo | null; connection: Connection; uns
                 <small>{t('join.code.required')}</small>
               </label>
             ) : null}
+            {!ring.seats.length ? <p data-testid="join-no-seats">{t('join.no-seats')}</p> : null}
             <div class="choices seats">
               {ring.seats.map((s) => (
                 <Button key={s.id} kind="big" disabled={busy} onClick={() => void claim(s, false)} testid={'seat-' + s.id} class={s.held ? 'held' : 'free'}>

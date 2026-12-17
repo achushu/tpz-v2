@@ -88,6 +88,13 @@ func (c *CompetitionUpdate) prepare(p *prep) error {
 			return err
 		}
 	}
+	// JoinCodeOf takes only text for a code, so a number would be stored and
+	// shown and ask nothing of a device (4.14).
+	if code, set := c.Settings[SettingJoinCode]; set && code != nil {
+		if _, text := code.(string); !text {
+			return reject(CodeInvalid, "settings."+SettingJoinCode, "the join code must be text")
+		}
+	}
 	return nil
 }
 

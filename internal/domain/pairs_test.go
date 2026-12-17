@@ -249,6 +249,78 @@ func TestUnpairKeepsInputsAndSkipsThePartnerOnce(t *testing.T) {
 	r.verify()
 }
 
+// Next is offered where it would be accepted: the routines left after the
+// cursor are the partner of the pair on the floor or the one just left, which
+// "next" passes over (23.9).
+func TestNextIsOfferedAsItIsAccepted(t *testing.T) {
+	r, _ := pairRing(t)
+	d, e, f := r.entries["d"], r.entries["e"], r.entries["f"]
+	check := func(when, expect string, want bool) {
+		t.Helper()
+		r.read(func(tx *sql.Tx) error {
+			v, err := r.m.BuildRingView(tx, r.ring, Viewer{Organizer: true})
+			if err != nil {
+				return err
+			}
+			if v.HasNext != want || (v.NextEvent != nil && !want) {
+				t.Errorf("%s: next offered %v (event %v), want %v", when, v.HasNext, v.NextEvent, want)
+			}
+			return nil
+		})
+		if !want {
+			err := r.as(r.head, "", &RingNext{cursorCommon: cursorCommon{Ring: r.ring, Expect: expect, Confirm: Confirmed}})
+			rejectedWith(t, err, CodeWrongState, "no unpublished entries left")
+		}
+	}
+	r.goTo(e)
+	check("f is left", e, true)
+	r.must(r.as(r.head, "", &PairForm{Ring: r.ring, Partner: f, Expect: e}))
+	check("paired with the last", e, false)
+	r.must(r.as(r.head, "", &PairUnpair{Ring: r.ring, Pair: r.pair().ID, Keep: e}))
+	check("the partner just left", e, false)
+	r.goTo(d)
+	check("called again, both are left", d, true)
+	r.verify()
+}
+
+// Once only one routine's timing of a pair is discarded, starting it starts
+// that one alone and the partner keeps its time (6.4, 23.6).
+func TestStartAfterResettingOneOfAPair(t *testing.T) {
+	r, _ := pairRing(t)
+	d, e := r.entries["d"], r.entries["e"]
+	r.goTo(d)
+	r.must(r.as(r.head, "", &PairForm{Ring: r.ring, Partner: e, Expect: d}))
+	starts := func() (sd, se *Timer) {
+		r.read(func(tx *sql.Tx) error { sd, _ = GetTimer(tx, d); se, _ = GetTimer(tx, e); return nil })
+		return
+	}
+	r.must(r.as(r.tk, "", &TimerStart{Entry: d, At: at(10)}))
+	r.must(r.as(r.tk, "", &TimerStop{Entry: d, At: at(70)}))
+	r.must(r.as(r.tk, "", &TimerReset{Entry: e, Confirm: Confirmed}))
+	rejectedWith(t, r.as(r.tk, "", &TimerStart{Entry: d, At: at(80)}), CodeStale, "already started")
+	r.must(r.as(r.tk, "", &TimerStart{Entry: e, At: at(90)}))
+	sd, se := starts()
+	if sd == nil || sd.Stop == nil || sd.Start.Mono != at(10).Mono || se == nil || se.Start.Mono != at(90).Mono {
+		t.Errorf("timers after the restart: %+v %+v", sd, se)
+	}
+	// With both discarded one start is both's again; a published partner is never started.
+	r.must(r.as(r.tk, "", &TimerReset{Entry: d, Confirm: Confirmed}))
+	r.must(r.as(r.tk, "", &TimerReset{Entry: e, Confirm: Confirmed}))
+	r.must(r.as(r.tk, "", &TimerStart{Entry: e, At: at(100)}))
+	if sd, se = starts(); sd == nil || se == nil {
+		t.Errorf("one start left one of the pair: %+v %+v", sd, se)
+	}
+	r.must(r.as(r.tk, "", &TimerReset{Entry: d, Confirm: Confirmed}))
+	r.must(r.as(r.tk, "", &TimerReset{Entry: e, Confirm: Confirmed}))
+	r.scoreAll(d, "8.0")
+	r.publish(d)
+	r.must(r.as(r.tk, "", &TimerStart{Entry: e, At: at(120)}))
+	if sd, se = starts(); sd != nil || se == nil {
+		t.Errorf("beside a published partner: %+v %+v", sd, se)
+	}
+	r.verify()
+}
+
 func TestPairingSwitchPerEvent(t *testing.T) {
 	r, us2 := pairRing(t)
 	d, f := r.entries["d"], r.entries["f"]

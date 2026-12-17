@@ -42,7 +42,8 @@ moves, `state`/`result` on publish), so a stale retry is rejected rather than ap
 
 The timer's commands come from the head judge's or the timekeeper's seat (6.1–6.4): `timer.start`
 and `timer.stop` with `entry` and `at`, the tap's instant in server time, and `timer.reset` with
-`entry` and `confirm`. A start or a stop that finds the timer already started or stopped is `stale`,
+`entry` and `confirm`. A start of one routine of a pair starts the other too, unless that one has been
+timed already or is published (23.6). A start or a stop that finds the timer already started or stopped is `stale`,
 and its `details` carry the timer as it stands. `timer.stop` with `again: true` is a stop pressed on
 a timer the device showed as stopped: it replaces the stop instant where its own is the later, and is
 `stale` where it is not. `adjustment.add` takes `value` with a `reason`, or a `code` alone, or — for
@@ -111,7 +112,7 @@ once it is stopped, who stopped it (`start`, `stop`), each as a seat's `kind` an
 the organizer's routine also carries `time_deductions`: the adjustments that are time deductions
 (6.7), each with the adjustment's `id`, its `value`, `which` (`over` or `under`) and `seconds`. The display's carries the result
 queue with each result's publish time, the last result, the standings and the organizer's mode (14.3-14.5).
-Each result carries its `deductions` in the order they occurred in the routine, the head judge's
+Each result carries the `ruleset` it was published under, by which it is shown, its `deductions` in the order they occurred in the routine, the head judge's
 after them, and its `adjustments`; its judges' `scores`, of every score panel, where the organizer
 has them listed, each `{panel, value}` with no position and `dropped` when the panel's rule left it
 out of its mean, in a random order unless the organizer has them in panel order; and its `rank`
@@ -178,7 +179,6 @@ affects no other connection (16.11). A connection that cannot keep up with its o
 | Endpoint | Purpose |
 |---|---|
 | `GET /api/join` | Rings and seats for the join screen (4.7) |
-| `GET /api/seat-code/{seat}` | The seat's scannable code as PNG; `?format=text` gives the URL it encodes |
 | `GET /api/first-start`, `POST /api/first-start` | Whether the organizer credential is set; set it (21.3) |
 | `POST /api/restore` (body: a competition log file) | Restores the file into this server's location at first start only — no organizer account and no log entries yet (17.6, 2.12); 409 otherwise. The state is rebuilt from the file's log and checked before the empty store is replaced; the health history comes with it |
 | `GET /api/address`, `GET /api/address.png` | The address clients open, the server version, and the address as a scannable code (1.3) |
@@ -199,6 +199,7 @@ All need the session token as `Authorization: Bearer <token>` (21.1) and answer 
 | Endpoint | Purpose |
 |---|---|
 | `GET /api/session` | The signed-in user |
+| `GET /api/seat-code/{seat}` | The seat's scannable code as PNG (4.7); `?format=text` gives the URL it encodes. It carries the join code where one is set (4.14) |
 | `POST /api/import/preview` `{source, options}` | The import preview (2.4): items with action create / change / skip / conflict / error, field changes, reasons, resemblances, and `first: true` when the competition has no ring, competitor, event or entry yet (the organizer application then counts the creates by record type instead of listing them); `options` = `{Resolutions: {"<kind>/<key>": "same"\|"different"}, ContinueWithErrors, Source}` |
 | `POST /api/import/apply` `{source, id, options}` | Applies the preview as one batch, all or none (2.4, 2.6); `id` makes a retried confirmation apply once |
 | `POST /api/check` `{source}` | Validates a file against the open competition without importing (2.14): problems with record, key, path, line and message (2.5) |

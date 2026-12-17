@@ -1,12 +1,14 @@
 // The audit trail (task 42; 18.1–18.3): the log for a routine, event, ring
 // or seat, exported as CSV, and how a published result was calculated from
 // the inputs as they stood.
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { t } from '../../../shared/i18n';
 import { useStore } from '../../../shared/store';
 import { Button, seatLabel } from '../../../shared/ui';
 import type { AuditEntry } from '../../../shared/orgtypes';
-import { api, download, state } from '../org';
+import { api, download, showError, state } from '../org';
+
+interface Published { seq: number; value: string }
 
 export function AuditPage() {
   const s = useStore(state);
@@ -17,28 +19,45 @@ export function AuditPage() {
   const [replay, setReplay] = useState<{ result: { value: string; explanation: string[]; components: Record<string, string>; seq: number; published: string }; inputs: AuditEntry[]; published_seq: number } | null>(null);
   const [expanded, setExpanded] = useState<number | null>(null);
   const query = () => kind + '=' + encodeURIComponent(id);
+  // What is shown belongs to what is chosen: another choice clears it, and an answer still on its
+  // way for the choice before is left out.
+  const asked = useRef('');
+  const choose = (k: typeof kind, to: string) => { asked.current = ''; setKind(k); setID(to); setEntries(null); setReplay(null); setExpanded(null); };
   const load = async () => {
-    const r = await api<{ entries: AuditEntry[] }>('GET', '/api/audit?' + query());
-    if (r.ok) setEntries(r.data.entries || []);
+    const q = asked.current = query();
+    setReplay(null);
+    const r = await api<{ entries: AuditEntry[]; error?: string }>('GET', '/api/audit?' + q);
+    if (asked.current !== q) return;
+    if (r.ok) setEntries(r.data.entries || []); else showError(r.data.error || '');
   };
   const loadReplay = async (entry: string, seq: number) => {
-    const r = await api<{ result: { value: string; explanation: string[]; components: Record<string, string>; seq: number; published: string }; inputs: AuditEntry[]; published_seq: number }>('GET', `/api/audit/result/${entry}/${seq}`);
-    if (r.ok) setReplay(r.data);
+    const q = asked.current;
+    const r = await api<{ result: { value: string; explanation: string[]; components: Record<string, string>; seq: number; published: string }; inputs: AuditEntry[]; published_seq: number; error?: string }>('GET', `/api/audit/result/${entry}/${seq}`);
+    if (asked.current !== q) return;
+    if (r.ok) setReplay(r.data); else showError(r.data.error || '');
   };
   const options = kind === 'ring' ? (m.rings || []).map((r) => ({ id: r.id, label: r.name }))
     : kind === 'event' ? (m.events || []).map((e) => ({ id: e.id, label: e.name }))
     : kind === 'routine' ? (m.events || []).flatMap((e) => (e.entries || []).map((x) => ({ id: x.id, label: `${e.name} · ${x.competitor_record.name}` })))
     : (m.rings || []).flatMap((r) => (r.seats || []).map((x) => ({ id: x.id, label: `${r.name} · ${seatLabel(x)}` })));
-  const publishes = (entries || []).filter((e) => e.kind === 'publish');
+  // The results these entries published, of the routines chosen: a pair published together is one
+  // command with a result for each (23.7).
+  const chosen = kind === 'routine' ? [id] : kind === 'event' ? ((m.events || []).find((e) => e.id === id)?.entries || []).map((x) => x.id) : null;
+  const names: Record<string, string> = {};
+  for (const e of m.events || []) for (const x of e.entries || []) names[x.id] = x.competitor_record.name;
+  const publishes = (entries || []).filter((e) => e.kind === 'publish').flatMap((e) => {
+    const p = e.payload as { entry: string; record?: Published; both?: { entry: string }; both_record?: Published };
+    return [{ log: e.seq, entry: p.entry, record: p.record }, { log: e.seq, entry: p.both ? p.both.entry : '', record: p.both_record }];
+  }).filter((p) => p.record && (!chosen || chosen.includes(p.entry)));
   return (
     <div class="page audit" data-testid="audit">
       <section class="card">
         <div class="row-fields">
           <h2>{t('org.audit.title')}</h2>
-          <select value={kind} onChange={(e) => { setKind((e.target as HTMLSelectElement).value as typeof kind); setID(''); setEntries(null); }} data-testid="audit-kind">
+          <select value={kind} onChange={(e) => choose((e.target as HTMLSelectElement).value as typeof kind, '')} data-testid="audit-kind">
             {(['routine', 'event', 'ring', 'seat'] as const).map((k) => <option key={k} value={k}>{t('org.audit.' + k)}</option>)}
           </select>
-          <select value={id} onChange={(e) => setID((e.target as HTMLSelectElement).value)} data-testid="audit-id">
+          <select value={id} onChange={(e) => choose(kind, (e.target as HTMLSelectElement).value)} data-testid="audit-id">
             <option value="">—</option>{options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
           </select>
           <Button kind="primary" disabled={!id} onClick={() => void load()} testid="audit-load">{t('org.audit.show')}</Button>
@@ -64,10 +83,7 @@ export function AuditPage() {
         <section class="card" data-testid="replays">
           <h2>{t('org.audit.replay')}</h2>
           <div class="row-fields">
-            {publishes.map((p) => {
-              const pl = p.payload as { entry: string; record?: { seq: number; value: string } };
-              return pl.record ? <Button key={p.seq} onClick={() => void loadReplay(pl.entry, pl.record!.seq)} testid={'replay-' + p.seq}>#{p.seq} · {pl.record.value}</Button> : null;
-            })}
+            {publishes.map((p) => <Button key={p.log + p.entry} onClick={() => void loadReplay(p.entry, p.record!.seq)} testid={'replay-' + p.entry}>#{p.log} · {names[p.entry] ? names[p.entry] + ' · ' : ''}{p.record!.value}</Button>)}
           </div>
           {replay ? (
             <div data-testid="replay">

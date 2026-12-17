@@ -128,7 +128,7 @@ func (g *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", g.serveWS)
 	mux.HandleFunc("GET /api/join", g.serveJoin)
-	mux.HandleFunc("GET /api/seat-code/{seat}", g.serveSeatCode)
+	mux.HandleFunc("GET /api/seat-code/{seat}", g.auth(g.serveSeatCode))
 	mux.HandleFunc("GET /api/address", g.serveAddress)
 	mux.HandleFunc("GET /api/address.png", g.serveAddressCode)
 	mux.HandleFunc("GET /api/first-start", g.serveFirstStart)
@@ -239,8 +239,11 @@ func (g *Server) serveAddressCode(w http.ResponseWriter, r *http.Request) {
 }
 
 // serveSeatCode renders the seat's scannable code (4.7): address, ring,
-// seat, and the join code where one is set.
+// seat, and the join code where one is set. It is the organizer's: answered
+// to anyone, it would give the join code to the devices the code is there to
+// keep out (4.14). For the same reason no copy of it is kept.
 func (g *Server) serveSeatCode(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	seatID := r.PathValue("seat")
 	var target string
 	err := g.store.Read(r.Context(), func(tx *sql.Tx) error {

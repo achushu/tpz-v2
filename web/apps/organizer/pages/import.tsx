@@ -57,11 +57,13 @@ export function ImportPage() {
   };
 
   const options = () => ({ resolutions, continue_with_errors: cont, source: fileName });
+  // A check that could not be made is an error, never a file without problems.
   const check = async () => {
-    setBusy(true);
-    const r = await api<{ problems: { Record: string; Key: string; Path: string; Message: string; Line: number }[] }>('POST', '/api/check', { source });
+    setBusy(true); setError(''); setCheckProblems(null);
+    const r = await api<{ problems: { Record: string; Key: string; Path: string; Message: string; Line: number }[]; error?: string }>('POST', '/api/check', { source });
     setBusy(false);
-    setCheckProblems(r.ok ? r.data.problems || [] : []);
+    if (!r.ok) { setError(r.data.error || 'refused'); return; }
+    setCheckProblems(r.data.problems || []);
   };
   const plan = async () => {
     setBusy(true); setError('');

@@ -253,7 +253,7 @@ func (m *Model) comparisonFor(q DB, ringID string, seat *Seat) (*Comparison, err
 // displayResult renders a result record for the display.
 func displayResult(q DB, rec *ResultRecord) DisplayResult {
 	dr := DisplayResult{QueuedResult: QueuedResult{ResultID: rec.ID, EntryID: rec.EntryID, Published: rec.PublishedWall},
-		Value: rec.Value, Components: rec.Components, Status: rec.Status}
+		Ruleset: rec.Ruleset, Value: rec.Value, Components: rec.Components, Status: rec.Status}
 	if entry, _ := GetEntry(q, rec.EntryID); entry != nil {
 		if comp, _ := GetCompetitor(q, entry.CompetitorID); comp != nil {
 			dr.Competitor = viewCompetitor(comp)

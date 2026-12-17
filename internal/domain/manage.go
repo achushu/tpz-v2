@@ -26,10 +26,10 @@ func init() {
 // ---- competitor merge (13.1) ----
 
 // CompetitorMerge folds one competitor into another: the source's entries
-// move to the target and the source is retired. An entry in an event the
-// target already has is kept on the source, so the merge is refused with the
-// events named until the organizer withdraws one of them. Nothing with
-// history is removed (design §7).
+// move to the target and the source is retired. A competitor has one entry in
+// an event, so in an event both are entered in the merge is refused, with the
+// events named, until the organizer withdraws the source's entry; withdrawn,
+// it stays on the source. Nothing with history is removed (design §7).
 type CompetitorMerge struct {
 	Into string `json:"into"`
 	From string `json:"from"`
@@ -58,30 +58,40 @@ func (c *CompetitorMerge) prepare(p *prep) error {
 	if from.Status == StatusRetired {
 		return reject(CodeWrongState, "from", "%q was already merged or retired", from.Name)
 	}
-	rows, err := p.tx.Query("SELECT e.id, e.event_id, ev.name FROM entries e JOIN events ev ON ev.id=e.event_id WHERE e.competitor_id=? ORDER BY ev.ord, e.ord", c.From)
+	rows, err := p.tx.Query("SELECT e.id, e.event_id, ev.name, e.status FROM entries e JOIN events ev ON ev.id=e.event_id WHERE e.competitor_id=? ORDER BY ev.ord, e.ord", c.From)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	c.Moved = nil
-	var clashes []string
+	var clashes, withdrawn []string
 	for rows.Next() {
-		var id, event, name string
-		if err := rows.Scan(&id, &event, &name); err != nil {
+		var id, event, name, status string
+		if err := rows.Scan(&id, &event, &name, &status); err != nil {
 			return err
 		}
-		n, err := count(p.tx, "SELECT count(*) FROM entries WHERE event_id=? AND competitor_id=?", event, c.Into)
-		if err != nil {
+		var other string
+		switch err := p.tx.QueryRow("SELECT status FROM entries WHERE event_id=? AND competitor_id=?", event, c.Into).Scan(&other); {
+		case errors.Is(err, sql.ErrNoRows):
+			c.Moved = append(c.Moved, id)
+		case err != nil:
 			return err
-		}
-		if n > 0 {
+		case status == StatusWithdrawn:
+			// The target's entry is the one that counts; this one stays here.
+		case other == StatusWithdrawn:
+			withdrawn = append(withdrawn, name)
+		default:
 			clashes = append(clashes, name)
-			continue
 		}
-		c.Moved = append(c.Moved, id)
+	}
+	if err := rows.Err(); err != nil {
+		return err
 	}
 	if len(clashes) > 0 {
-		return reject(CodeInUse, "from", "both competitors are entered in %s; withdraw one entry first", strings.Join(clashes, ", "))
+		return reject(CodeInUse, "from", "both competitors are entered in %s; withdraw the entry of %q there first", strings.Join(clashes, ", "), from.Name)
+	}
+	if len(withdrawn) > 0 {
+		return reject(CodeInUse, "from", "%q has a withdrawn entry in %s; merge %q into %q instead", into.Name, strings.Join(withdrawn, ", "), into.Name, from.Name)
 	}
 	return nil
 }

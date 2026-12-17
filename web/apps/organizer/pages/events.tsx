@@ -12,9 +12,11 @@ import { t } from '../../../shared/i18n';
 import { useDraft, useStore } from '../../../shared/store';
 import { Button, Confirm, Modal } from '../../../shared/ui';
 import type { CompetitorRecord, ManageEntry, ManageEvent, ManageRing } from '../../../shared/orgtypes';
-import { command, newID, slug, state } from '../org';
+import { rejection } from '../../../sync/sync';
+import type { Answer } from '../../../sync/sync';
+import { command, labelCategories, newID, showError, slug, state } from '../org';
 
-type Pending = { text: string; yes: string; run: (confirm: string) => Promise<unknown>; options?: { label: string; confirm: string }[] };
+type Pending = { text: string; yes: string; run: (confirm: string) => Promise<unknown>; cancel: () => void; options?: { label: string; confirm: string }[] };
 
 export function EventsPage() {
   const s = useStore(state);
@@ -29,17 +31,21 @@ export function EventsPage() {
   const [showRetired, setShowRetired] = useState(false);
 
   // A command that may need one confirmation (5.4-style, 13.4, 13.6, 3.6).
-  const guarded = async (kind: string, target: string, payload: Record<string, unknown>, undo?: { label: string; kind: string; target: string; payload: unknown }) => {
+  // It answers once the organizer has: with the confirmed command's answer, or
+  // with the question itself when they cancelled. `agreed` collects what was
+  // confirmed, by the field the question is about, so that one of many like
+  // commands asks for all of them.
+  const guarded: Guarded = async (kind, target, payload, undo, agreed) => {
     const a = await command(kind, target, payload, undo);
-    if (a.code === 'needs-confirmation') {
-      const d = (a.details || {}) as Record<string, unknown>;
+    if (a.code !== 'needs-confirmation') return a;
+    const about = a.field || '';
+    if (agreed && agreed.has(about)) return command(kind, target, { ...payload, confirm: 'confirmed' }, undo);
+    return new Promise<Answer>((resolve) => {
       const options = a.field === 'ruleset' && String(a.message).includes('keep') ? [{ label: t('org.events.ruleset.keep'), confirm: 'keep' }, { label: t('org.events.ruleset.discard'), confirm: 'discard' }]
         : a.field === 'ruleset' ? [{ label: t('org.events.ruleset.discard'), confirm: 'discard' }] : undefined;
-      setPending({ text: a.message || '', yes: t('head.confirm'), options,
-        run: (confirm) => command(kind, target, { ...payload, confirm }, undo) });
-      void d;
-    }
-    return a;
+      setPending({ text: a.message || '', yes: t('head.confirm'), options, cancel: () => resolve(a),
+        run: async (confirm) => { if (agreed) agreed.add(about); resolve(await command(kind, target, { ...payload, confirm }, undo)); } });
+    });
   };
   // One step: "confirmed", or for a ruleset change the chosen handling of
   // the inputs, "keep" or "discard" (3.6).
@@ -88,7 +94,7 @@ export function EventsPage() {
         </Modal>
       ) : null}
       {pending ? (
-        <Confirm text={pending.text} yes={pending.options ? pending.options[pending.options.length - 1].label : pending.yes} danger testid="guard-confirm" onNo={() => setPending(null)}
+        <Confirm text={pending.text} yes={pending.options ? pending.options[pending.options.length - 1].label : pending.yes} danger testid="guard-confirm" onNo={() => { pending.cancel(); setPending(null); }}
           onYes={() => void confirmWith(pending.options ? pending.options[pending.options.length - 1].confirm : 'confirmed')}>
           {pending.options && pending.options.length > 1 ? <div class="actions">{pending.options.slice(0, -1).map((o) => <Button key={o.confirm} kind="danger" onClick={() => void confirmWith(o.confirm)} testid={'confirm-' + o.confirm}>{o.label}</Button>)}</div> : null}
         </Confirm>
@@ -97,7 +103,7 @@ export function EventsPage() {
   );
 }
 
-type Guarded = (kind: string, target: string, payload: Record<string, unknown>, undo?: { label: string; kind: string; target: string; payload: unknown }) => Promise<unknown>;
+type Guarded = (kind: string, target: string, payload: Record<string, unknown>, undo?: { label: string; kind: string; target: string; payload: unknown }, agreed?: Set<string>) => Promise<Answer>;
 
 function RingBlock(props: { ring: ManageRing; events: ManageEvent[]; allRings: ManageRing[]; rulesets: { id: string; version: number; name: string }[]; first: boolean; last: boolean; prev: ManageRing | null; next: ManageRing | null; onNewEvent: () => void; selected: string; onSelect: (e: ManageEvent) => void; detail: (e: ManageEvent) => ComponentChildren; guarded: Guarded }) {
   const r = props.ring;
@@ -138,8 +144,8 @@ function RingBlock(props: { ring: ManageRing; events: ManageEvent[]; allRings: M
 
 function EventDetail(props: { event: ManageEvent; rings: ManageRing[]; rulesets: { id: string; version: number; name: string; pairing: boolean }[]; labels: Record<string, string[]>; competitors: CompetitorRecord[]; events: ManageEvent[]; guarded: Guarded; onClose: () => void }) {
   const e = props.event;
-  const [name, setName] = useState(e.name);
-  const [style, setStyle] = useState(e.style || '');
+  const [name, setName] = useDraft(e.name);
+  const [style, setStyle] = useDraft(e.style || '');
   const [addCompetitor, setAddCompetitor] = useState('');
   const [declaring, setDeclaring] = useState<ManageEntry | null>(null);
   const [split, setSplit] = useState<{ name: string; entries: Set<string> } | null>(null);
@@ -151,19 +157,44 @@ function EventDetail(props: { event: ManageEvent; rings: ManageRing[]; rulesets:
     props.guarded('event.update', e.id, { id: e.id, ...payload }, undo ? { label: label || t('org.undo.edit', { name: e.name }), kind: 'event.update', target: e.id, payload: { id: e.id, ...undo } } : undefined);
   const entryUpdate = (x: ManageEntry, payload: Record<string, unknown>, undo?: Record<string, unknown>, label?: string) =>
     props.guarded('entry.update', x.id, { id: x.id, ...payload }, undo ? { label: label || t('org.undo.edit', { name: x.competitor_record.name }), kind: 'entry.update', target: x.id, payload: { id: x.id, ...undo } } : undefined);
+  // Moves entries to another event in order, and stops at the first that does not move, saying why
+  // and how far it got. A confirmation is asked once for all the entries it is true of.
+  const moveAll = async (list: ManageEntry[], event: string): Promise<boolean> => {
+    const agreed = new Set<string>();
+    for (const [n, x] of list.entries()) {
+      const a = await props.guarded('entry.update', x.id, { id: x.id, event }, undefined, agreed);
+      if (a.accepted) continue;
+      const why = a.code === 'needs-confirmation' ? '' : x.competitor_record.name + ': ' + rejection(a);
+      showError([why, n ? t('org.events.move_stopped', { n, total: list.length }) : ''].filter(Boolean).join(' '));
+      return false;
+    }
+    return true;
+  };
+  // An entry's key is its event's and its competitor's, as in a competition file. One already used,
+  // by an entry since moved elsewhere, is left to the server to replace.
+  const entryKey = (competitor: CompetitorRecord): string => {
+    const key = e.key + '/' + competitor.key;
+    return props.events.some((o) => (o.entries || []).some((x) => x.key === key)) ? '' : key;
+  };
   const doSplit = async () => {
     if (!split || !split.name.trim() || !split.entries.size) return;
     const a = await command('event.create', '', { key: slug(split.name), name: split.name.trim(), ring: e.ring, ruleset: e.ruleset, style: e.style || '', labels: e.labels || {}, place: { after: e.id } });
     // The server assigns the identifier and answers with it as the target.
     const id = a.accepted && a.details ? (a.details as { target?: string }).target || '' : '';
     if (!id) return;
-    for (const x of entries) if (split.entries.has(x.id)) await props.guarded('entry.update', x.id, { id: x.id, event: id });
     setSplit(null);
+    await moveAll(entries.filter((x) => split.entries.has(x.id)), id);
   };
   const doMerge = async () => {
-    if (!mergeInto) return;
-    for (const x of active) await props.guarded('entry.update', x.id, { id: x.id, event: mergeInto });
-    await props.guarded('event.update', e.id, { id: e.id, status: 'retired' });
+    const into = props.events.find((o) => o.id === mergeInto);
+    if (!into) return;
+    // A competitor has one entry in an event, so these could not move: nothing is moved before it is settled.
+    const there = new Set((into.entries || []).map((x) => x.competitor));
+    const both = active.filter((x) => there.has(x.competitor));
+    if (both.length) { showError(t('org.events.merge_both', { event: into.name, names: both.map((x) => x.competitor_record.name).join(', ') })); return; }
+    if (!(await moveAll(active, into.id))) return;
+    const a = await props.guarded('event.update', e.id, { id: e.id, status: 'retired' });
+    if (!a.accepted) return;
     setMergeInto('');
     props.onClose();
   };
@@ -187,9 +218,9 @@ function EventDetail(props: { event: ManageEvent; rings: ManageRing[]; rulesets:
             {props.rulesets.map((r) => <option key={r.id + r.version} value={r.id + '/' + r.version}>{r.name} v{r.version}</option>)}
           </select></label>
         {rs && rs.pairing ? <label><input type="checkbox" checked={e.pairing_allowed} onChange={(ev) => void update({ pairing_allowed: (ev.target as HTMLInputElement).checked }, { pairing_allowed: e.pairing_allowed })} data-testid="detail-pairing" /> {t('org.events.pairing')}</label> : null}
-        {(['gender', 'age_group', 'experience'] as const).map((cat) => (
-          <label class="field" key={cat}><span>{t('org.label.' + cat)}</span>
-            <select value={(e.labels || {})[cat] || ''} onChange={(ev) => { const labels = { ...(e.labels || {}) }; const v = (ev.target as HTMLSelectElement).value; if (v) labels[cat] = v; else delete labels[cat]; void update({ labels }, { labels: e.labels || {} }); }} data-testid={'detail-label-' + cat}>
+        {labelCategories.map(({ key: cat, field }) => (
+          <label class="field" key={cat}><span>{t('org.label.' + field)}</span>
+            <select value={(e.labels || {})[cat] || ''} onChange={(ev) => { const labels = { ...(e.labels || {}) }; const v = (ev.target as HTMLSelectElement).value; if (v) labels[cat] = v; else delete labels[cat]; void update({ labels }, { labels: e.labels || {} }); }} data-testid={'detail-label-' + field}>
               <option value="">—</option>{(props.labels[cat] || []).map((l) => <option key={l} value={l}>{l}</option>)}
             </select></label>
         ))}
@@ -226,7 +257,7 @@ function EventDetail(props: { event: ManageEvent; rings: ManageRing[]; rulesets:
           <option value="">{t('org.events.add_entry')}</option>
           {props.competitors.filter((c) => c.status === 'active' && !entries.some((x) => x.competitor === c.id)).map((c) => <option key={c.id} value={c.id}>{c.name}{c.bib ? ' #' + c.bib : ''}</option>)}
         </select>
-        <Button kind="primary" disabled={!addCompetitor} testid="entry-add" onClick={() => { const id = newID('n'); const comp = props.competitors.find((c) => c.id === addCompetitor)!; void command('entry.create', id, { id, key: e.key + '/' + (comp.bib || slug(comp.name)), event: e.id, competitor: addCompetitor }); setAddCompetitor(''); }}>{t('org.events.add')}</Button>
+        <Button kind="primary" disabled={!addCompetitor} testid="entry-add" onClick={() => { const id = newID('n'); const comp = props.competitors.find((c) => c.id === addCompetitor)!; void command('entry.create', id, { id, key: entryKey(comp), event: e.id, competitor: addCompetitor }); setAddCompetitor(''); }}>{t('org.events.add')}</Button>
         <span class="spacer" />
         <Button onClick={() => setSplit({ name: e.name + ' B', entries: new Set() })} testid="event-split">{t('org.events.split')}</Button>
         <select value={mergeInto} onChange={(ev) => setMergeInto((ev.target as HTMLSelectElement).value)} data-testid="event-merge-into">

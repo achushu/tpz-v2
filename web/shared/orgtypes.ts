@@ -57,6 +57,8 @@ export interface OpsOrder { entry: string; event: string; competitor: string; st
 export interface OpsRing {
   ring: Ring; event?: Event; current?: OpsOrder[]; pair?: boolean; published: number; total: number; seats: ViewSeat[] | null;
   standby?: Device[]; layouts?: Layout[]; pending_moves?: { device: string; seat: string; ring: string }[];
+  /** What the ring's display was set to show (14.5). */
+  display_mode: string; display_message?: string;
 }
 
 export interface RelayStatus {

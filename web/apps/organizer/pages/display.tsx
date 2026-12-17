@@ -26,7 +26,7 @@ export function DisplayPage() {
       <section class="card">
         <h2>{t('org.display.result')}</h2>
         <p class="muted">{t('org.display.result.text')}</p>
-        <Setting label={t('org.setting.display_result_seconds')} value={String(settings.display_result_seconds ?? 20)} kind="number" onSave={(v) => set('display_result_seconds', Number(v))} testid="setting-display-seconds" />
+        <Setting label={t('org.setting.display_result_seconds')} value={String(settings.display_result_seconds ?? 20)} kind="number" min={1} onSave={(v) => set('display_result_seconds', Number(v))} testid="setting-display-seconds" />
         {toggle('display_show_scores', true, 'setting-display-scores')}
         {toggle('display_randomize_scores', true, 'setting-display-randomize')}
         {toggle('display_show_rank', true, 'setting-display-rank')}

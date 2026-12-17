@@ -216,6 +216,14 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
       await expect(codes.nth(1)).toHaveValue('70A');
       await expect(j.page.getByTestId('mark-desc').nth(1)).toHaveText('Torso sways');
       await codes.nth(1).fill('10');
+      // A code deleted, or cut short of a valid one, counts no more: Submit waits for a code (8.8).
+      await expect(j.page.getByTestId('done')).toBeEnabled();
+      for (const gone of ['', '7']) {
+        await codes.nth(1).fill(gone);
+        await expect(j.page.getByTestId('done')).toBeDisabled();
+        await expect(j.page.getByTestId('marks-count')).toContainText('1 without a code');
+      }
+      await codes.nth(1).fill('10');
       await expect(j.page.getByTestId('done')).toBeEnabled();
       await expect(j.page.getByTestId('done')).toHaveText('Submit');
       await j.page.getByTestId('done').click();

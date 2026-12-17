@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import { language, t } from '../../shared/i18n';
 import { useStore } from '../../shared/store';
-import { Button, ConnectionBadge, LanguageSwitch, NoticeArea } from '../../shared/ui';
-import { api, clearError, online, state, sync, undoLast } from './org';
+import { Button, Confirm, ConnectionBadge, LanguageSwitch, NoticeArea } from '../../shared/ui';
+import { api, clearError, keepChange, online, state, sync, undoLast } from './org';
 import { SetupPage } from './pages/setup';
 import { ImportPage } from './pages/import';
 import { RosterPage } from './pages/roster';
@@ -71,6 +71,10 @@ export function App(props: { user: string; onSignOut: () => void }) {
           page === 'audit' ? <AuditPage /> :
           page === 'timing' ? <TimingPage /> : <SetupPage />}
       </main>
+      {s.undoAsks && s.undo.length ? (
+        <Confirm title={t('org.undo', { what: s.undo[s.undo.length - 1].label })} text={s.undoAsks} yes={t('head.confirm')} danger testid="undo-confirm"
+          onYes={() => void undoLast('confirmed')} onNo={keepChange} />
+      ) : null}
       <NoticeArea notices={s.notices} dismiss={(id) => sync().dismiss(id)} />
     </div>
   );

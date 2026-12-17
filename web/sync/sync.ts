@@ -263,6 +263,7 @@ export class Sync {
   private lastPing: { ms: number; at: number } | null = null;
   private unanswered = 0;
   private wakeLock: { release(): Promise<void> } | null = null;
+  private acquiring = false;
   private loadedAt = performance.now();
   private firstBeat = true;
   private stopped = false;
@@ -381,6 +382,7 @@ export class Sync {
           if (replaced) await this.identityReplaced();
         }
         this.welcomed = true;
+        this.clearNotice('refused');
         this.backoffMs = 500;
         this.actor = m.actor || null;
         this.seat = m.seat || '';
@@ -434,7 +436,8 @@ export class Sync {
       }
       case 'error': {
         this.errors++;
-        this.notice({ id: 'err' + this.seq++, source: 'system', severity: 'error', lifetime: 'until-read', text: m.message || 'The server refused a message.' });
+        // A connection refused is tried again every few seconds: one notice says so, and goes once it is let in.
+        this.notice({ id: this.welcomed ? 'err' + this.seq++ : 'refused', source: 'system', severity: 'error', lifetime: 'until-read', text: m.message || 'The server refused a message.' });
         break;
       }
     }
@@ -553,6 +556,26 @@ export class Sync {
   ready(): boolean { return this.state === 'connected' && this.clock.ready(); }
 
   /**
+   * Server time for what is only shown, a running clock or how long a result
+   * has been up: the estimate, or the one held through a network gap; null
+   * when there is none, as just after the device slept.
+   */
+  reading(): Instant | null { return this.clock.heldNow(); }
+
+  /**
+   * The seat the device holds now ('' for none), as its status view says:
+   * one taken or given during a connection, which the welcome did not name.
+   * A seated device keeps its screen on (20.7), and one that was replaced in
+   * its seat and given another is not replaced any more (4.5, 20.10).
+   */
+  seated(seat: string): void {
+    this.seat = seat;
+    if (!seat) { if (this.wakeLock) void this.wakeLock.release().catch(() => undefined); return; }
+    if (this.state === 'replaced') this.setState(this.clock.ready() ? 'connected' : 'not-ready');
+    void this.acquireWakeLock();
+  }
+
+  /**
    * The server time instant for a timed mark, or null when there is no
    * estimate to give one. Unlike instant() it does not need the connection:
    * through a network gap the last estimate carries on, and the mark is
@@ -631,13 +654,16 @@ export class Sync {
   /** The screen wake lock, where the browser offers one (20.7); never required. */
   private async acquireWakeLock(): Promise<void> {
     const nav = navigator as Navigator & { wakeLock?: { request(type: 'screen'): Promise<{ release(): Promise<void>; addEventListener(t: string, f: () => void): void }> } };
-    if (!nav.wakeLock || this.opts.role !== 'device' || !this.seat) return;
+    if (!nav.wakeLock || this.opts.role !== 'device' || !this.seat || this.wakeLock || this.acquiring) return;
+    this.acquiring = true;
     try {
       const lock = await nav.wakeLock.request('screen');
       lock.addEventListener('release', () => { this.wakeLock = null; });
       this.wakeLock = lock;
+      if (!this.seat) await lock.release(); // the seat was left meanwhile
     } catch {
       this.wakeLock = null; // unencrypted connection or unsupported: device settings keep it awake
     }
+    this.acquiring = false;
   }
 }

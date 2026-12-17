@@ -149,6 +149,8 @@ export interface DisplayDeduction { panel?: string; code?: string; value: string
 export interface DisplayResult {
   pos: number; result: string; entry: string; published: string;
   competitor: Competitor; event: string; value: string; components: Record<string, string>; status: string;
+  /** The ruleset the result was published under, which says how it is shown. */
+  ruleset: RulesetRef;
   /** The deductions that counted on a panel's score and the head judge's adjustments of the result, on a ring's display (14.3). */
   deductions?: DisplayDeduction[] | null; adjustments?: DisplayDeduction[] | null;
   /** The judges' scores where the organizer has them listed, in an order that names no judge unless set otherwise, and the rank where it is shown (14.3, 14.10). */

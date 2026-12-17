@@ -11,7 +11,8 @@ import (
 )
 
 // setting changes one competition setting from the command line (1.4): the
-// value is JSON (true, 8, "red"), or text when it is not valid JSON. The
+// value is JSON (true, 8, "red"), or text when it is not valid JSON. A join
+// code is always text, so 4821 is the code "4821"; null removes it. The
 // organizer's settings screen (Phase 6) does the same through the browser.
 func setting(args []string) int {
 	fs := flag.NewFlagSet("setting", flag.ContinueOnError)
@@ -26,6 +27,9 @@ func setting(args []string) int {
 	key, raw := fs.Arg(0), fs.Arg(1)
 	var value any
 	if err := json.Unmarshal([]byte(raw), &value); err != nil {
+		value = raw
+	}
+	if _, text := value.(string); key == domain.SettingJoinCode && value != nil && !text {
 		value = raw
 	}
 	ctx := context.Background()

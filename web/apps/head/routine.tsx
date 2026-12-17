@@ -33,6 +33,7 @@ import { ChecklistMatrix } from './checkmatrix';
 import { SeatDot, SeatWho, seatWho } from './seat';
 import { MarkGraph } from '../../shared/markgraph';
 import type { PublishRequest } from './publish';
+import { useTypedForm } from './typed';
 import { rejection } from '../../sync/sync';
 
 /**
@@ -145,7 +146,7 @@ export function RoutineCard(props: { ring: RingView; routine: Routine; onPublish
             <h3 data-testid="timer-title">{t('timer.title')}</h3>
             {ring.time_limits && ring.time_limits.length ? <span class="muted" data-testid="limits">{t('timer.limits', { limits: ring.time_limits.join('; ') })}</span> : null}
           </div>
-          <TimerPanel routines={[routine]} sync={s} limits={ring.time_limits} compact pair={!!ring.pair}>
+          <TimerPanel routines={[routine]} sync={s} limits={ring.time_limits} compact pair={(ring.current || []).length > 1 && (ring.current || []).every((x) => !(x.timer && x.timer.start) && x.state !== 'published')}>
             {/* Once a time deduction is added it stands here as a badge, in the button's place; its x
                 removes it, and the button is back (6.7). */}
             {timeDeductions.map((d) => (
@@ -394,6 +395,7 @@ function AddDeduction(props: { routine: Routine }) {
   const def = definition(routine.event.ruleset);
   const styleGroup = def ? styleGroupOf(def, routine.event.style) : '';
   const typed = code.trim();
+  useTypedForm(routine.entry, typed);
   const found = def && typed ? findDeduction(def, typed) : null;
   const add = async () => {
     if (!found || busy) return;
@@ -544,6 +546,7 @@ function Adjustments(props: { ring: RingView; routine: Routine }) {
   };
   const submit = () => void add(byCode ? { code: String(coded!.code) } : { value: amount.trim(), reason: reason.trim() });
   const typed = amount.trim() !== '' || reason.trim() !== '';
+  useTypedForm(routine.entry, (amount.trim() + ' ' + reason.trim()).trim());
   return (
     <div class="adjustments" data-testid="adjustments">
       <div class="panel-head">

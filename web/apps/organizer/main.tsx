@@ -83,7 +83,8 @@ function Root() {
       if (token()) {
         const s = await api<{ user: string }>('GET', '/api/session');
         if (s.ok) { setUser(s.data.user); start(s.data.user); setPhase('app'); return; }
-        setToken('');
+        // Only a session the server refused is forgotten, not one it could not be asked about.
+        if (s.status === 401) setToken('');
       }
       setPhase('signin');
     })();

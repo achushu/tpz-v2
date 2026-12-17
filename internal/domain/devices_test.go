@@ -2,6 +2,7 @@ package domain
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -75,7 +76,9 @@ func TestDeviceIdentityAndJoinFlow(t *testing.T) {
 		}
 		return nil
 	})
-	// A join code, once set, is required and never logged (4.14, 21.6).
+	// A join code is text: a number, which would ask nothing of a device, is
+	// refused. Once set it is required and never logged (4.14, 21.6).
+	f.refuse(&CompetitionUpdate{Settings: Settings{SettingJoinCode: 4242.0}}, CodeInvalid, "must be text")
 	f.do(&CompetitionUpdate{Settings: Settings{SettingJoinCode: "4242"}})
 	err := f.as(actB, devB, &SeatClaim{Seat: seats["Judge 2"].ID})
 	rejectedWith(t, err, "not-entitled", "join code is wrong or missing")
@@ -259,6 +262,32 @@ func TestReassignmentNowOrAtNextEvent(t *testing.T) {
 		return nil
 	})
 	r.verify()
+}
+
+// A competition being set up has no rings, then rings without seats: the join
+// information lists nothing, never null, which the join screen could not read.
+func TestJoinInfoBeforeRingsAndSeats(t *testing.T) {
+	f := newFixture(t)
+	read := func() string {
+		var b []byte
+		f.read(func(tx *sql.Tx) error {
+			info, err := GetJoinInfo(tx, f.m.Rulesets())
+			if err != nil {
+				return err
+			}
+			b, err = json.Marshal(info)
+			return err
+		})
+		return string(b)
+	}
+	if s := read(); !strings.Contains(s, `"rings":[]`) {
+		t.Errorf("before any ring: %s", s)
+	}
+	f.do(&CompetitionCreate{Name: "New Cup", Theme: "red"})
+	f.do(&RingCreate{Key: "r1", Name: "Ring 1"})
+	if s := read(); !strings.Contains(s, `"seats":[`) {
+		t.Errorf("a ring without seats: %s", s)
+	}
 }
 
 func TestJoinURL(t *testing.T) {

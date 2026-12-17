@@ -311,6 +311,24 @@ type RingNext struct {
 	Auto bool `json:"auto,omitempty"`
 }
 
+// passedOver is what "next" leaves out beside the published routines: the
+// partner just left when a pair ended, and the routines of a pair still
+// current, whose partner stays unpublished in its place (23.9). The ring view
+// offers Next by the same rule, so that what is offered is accepted.
+func passedOver(q DB, cur *Cursor) (map[string]bool, error) {
+	skip := map[string]bool{cur.Skip: true}
+	if cur.PairID != "" {
+		pair, err := GetPair(q, cur.PairID)
+		if err != nil {
+			return nil, err
+		}
+		if pair != nil {
+			skip[pair.EntryA], skip[pair.EntryB] = true, true
+		}
+	}
+	return skip, nil
+}
+
 func (c *RingNext) Kind() string   { return "ring.next" }
 func (c *RingNext) Target() string { return c.Ring }
 
@@ -319,12 +337,9 @@ func (c *RingNext) prepare(p *prep) error {
 	if err != nil {
 		return err
 	}
-	skip := map[string]bool{cur.Skip: true}
-	if cur.PairID != "" {
-		// Leaving an active pair: the partner stays unpublished in place.
-		if pair, _ := GetPair(p.tx, cur.PairID); pair != nil {
-			skip[pair.EntryA], skip[pair.EntryB] = true, true
-		}
+	skip, err := passedOver(p.tx, cur)
+	if err != nil {
+		return err
 	}
 	for j := i + 1; j < len(order); j++ {
 		o := order[j]

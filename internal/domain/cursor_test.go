@@ -410,6 +410,9 @@ func TestRunningOrderStatesAndNamesMatchTheRecords(t *testing.T) {
 		if err != nil {
 			return err
 		}
+		if ops.Rings[0].DisplayMode != DisplayLive {
+			t.Errorf("a display never set reads %q", ops.Rings[0].DisplayMode)
+		}
 		venue, err := r.m.BuildVenueView(tx)
 		if err != nil {
 			return err

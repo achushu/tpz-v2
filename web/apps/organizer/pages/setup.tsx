@@ -10,7 +10,7 @@ import { usePoll, useStore } from '../../../shared/store';
 import { bearer } from '../../../shared/net';
 import { themes } from '../../../shared/theme';
 import { Button, Confirm } from '../../../shared/ui';
-import { api, command, download, state, token } from '../org';
+import { api, command, download, labelCategories, state, token } from '../org';
 import { Setting } from '../setting';
 
 interface BackupStatus {
@@ -18,8 +18,6 @@ interface BackupStatus {
   last?: { path: string; at: string; last_seq: number; size: number; scheduled: boolean };
   last_error?: string; next_due?: string; kept: number; running: boolean;
 }
-
-const categories = ['gender', 'age_group', 'experience'];
 
 export function SetupPage() {
   const s = useStore(state);
@@ -60,11 +58,11 @@ export function SetupPage() {
         <section class="card">
           <h2>{t('org.setup.labels')}</h2>
           <p class="muted">{t('org.setup.labels.text')}</p>
-          {categories.map((c) => (
+          {labelCategories.map(({ key: c, field }) => (
             <div class="row-fields" key={c}>
-              <label class="field"><span>{t('org.label.' + c)}</span>
-                <input type="text" value={labelText[c] !== undefined ? labelText[c] : (m.labels[c] || []).join(', ')} onInput={(e) => setLabelText({ ...labelText, [c]: (e.target as HTMLInputElement).value })} data-testid={'labels-' + c} /></label>
-              <Button onClick={() => { const values = (labelText[c] !== undefined ? labelText[c] : (m.labels[c] || []).join(', ')).split(',').map((x) => x.trim()).filter(Boolean); void command('labels.set', 'labels/' + c, { category: c, values }); }} testid={'labels-save-' + c}>{t('org.setup.save')}</Button>
+              <label class="field"><span>{t('org.label.' + field)}</span>
+                <input type="text" value={labelText[c] !== undefined ? labelText[c] : (m.labels[c] || []).join(', ')} onInput={(e) => setLabelText({ ...labelText, [c]: (e.target as HTMLInputElement).value })} data-testid={'labels-' + field} /></label>
+              <Button onClick={() => { const values = (labelText[c] !== undefined ? labelText[c] : (m.labels[c] || []).join(', ')).split(',').map((x) => x.trim()).filter(Boolean); void command('labels.set', 'labels/' + c, { category: c, values }); }} testid={'labels-save-' + field}>{t('org.setup.save')}</Button>
             </div>
           ))}
         </section>
@@ -76,8 +74,8 @@ export function SetupPage() {
           <Setting label={t('org.setting.auto_advance')} value={settings.auto_advance === false ? 'off' : 'on'} kind="toggle" onSave={(v) => setSetting('auto_advance', v === 'on')} testid="setting-auto-advance" />
           <Setting label={t('org.setting.auto_advance_seconds')} value={String(settings.auto_advance_seconds ?? 8)} kind="number" onSave={(v) => setSetting('auto_advance_seconds', Number(v))} testid="setting-auto-advance-seconds" />
           <Setting label={t('org.setting.head_judge_abandon_seconds')} value={String(settings.head_judge_abandon_seconds ?? 120)} kind="number" onSave={(v) => setSetting('head_judge_abandon_seconds', Number(v))} testid="setting-abandon" />
-          <Setting label={t('org.setting.default_cycle_seconds')} value={String(settings.default_cycle_seconds ?? 150)} kind="number" onSave={(v) => setSetting('default_cycle_seconds', Number(v))} testid="setting-cycle" />
-          <Setting label={t('org.setting.timing_outlier_seconds')} value={String(settings.timing_outlier_seconds ?? 900)} kind="number" onSave={(v) => setSetting('timing_outlier_seconds', Number(v))} testid="setting-outlier" />
+          <Setting label={t('org.setting.default_cycle_seconds')} value={String(settings.default_cycle_seconds ?? 150)} kind="number" min={1} onSave={(v) => setSetting('default_cycle_seconds', Number(v))} testid="setting-cycle" />
+          <Setting label={t('org.setting.timing_outlier_seconds')} value={String(settings.timing_outlier_seconds ?? 900)} kind="number" min={1} onSave={(v) => setSetting('timing_outlier_seconds', Number(v))} testid="setting-outlier" />
         </section>
       ) : null}
       {comp ? (
@@ -116,7 +114,7 @@ function BackupCard(props: { settings: Record<string, unknown>; setSetting: (key
       <p class="muted">{t('org.backup.text')}</p>
       <Setting label={t('org.setting.backup_location')} value={String(props.settings.backup_location || '')} onSave={(v) => props.setSetting('backup_location', v)} testid="setting-backup-location" />
       <Setting label={t('org.setting.backup_interval_minutes')} value={String(interval === undefined ? 15 : interval)} kind="number" onSave={(v) => props.setSetting('backup_interval_minutes', Number(v))} testid="setting-backup-interval" />
-      <Setting label={t('org.setting.backup_keep')} value={String(props.settings.backup_keep ?? 96)} kind="number" onSave={(v) => props.setSetting('backup_keep', Number(v))} testid="setting-backup-keep" />
+      <Setting label={t('org.setting.backup_keep')} value={String(props.settings.backup_keep ?? 96)} kind="number" min={1} onSave={(v) => props.setSetting('backup_keep', Number(v))} testid="setting-backup-keep" />
       <div class="row-fields">
         <Button kind="primary" disabled={!props.settings.backup_location} onClick={() => void now()} testid="backup-now">{t('org.backup.now')}</Button>
         <span class="muted" data-testid="backup-message">{message}</span>

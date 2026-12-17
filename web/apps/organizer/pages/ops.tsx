@@ -5,7 +5,7 @@
 // pause and resume, the readiness check and Ready? requests.
 import { useEffect, useState } from 'preact/hooks';
 import { t } from '../../../shared/i18n';
-import { usePoll, useStore } from '../../../shared/store';
+import { useDraft, usePoll, useStore } from '../../../shared/store';
 import { Button, seatLabel } from '../../../shared/ui';
 import type { Alert, Device, HealthStatus, OpsRing, Readiness, Thresholds } from '../../../shared/orgtypes';
 import { api, command, state, sync } from '../org';
@@ -57,7 +57,7 @@ export function OpsPage() {
         </section>
       ) : null}
       {tab === 'devices' ? <DeviceList statuses={ops.health || []} devices={devices} rings={ops.rings || []} /> : null}
-      {tab === 'alerts' ? <AlertList alerts={alerts} /> : null}
+      {tab === 'alerts' ? <AlertList alerts={alerts} rings={ops.rings || []} /> : null}
       {tab === 'readiness' ? <ReadinessPanel rings={ops.rings || []} /> : null}
       {tab === 'thresholds' ? <ThresholdsEditor /> : null}
     </div>
@@ -66,8 +66,9 @@ export function OpsPage() {
 
 function RingCard(props: { ring: OpsRing; health: Map<string, HealthStatus>; deviceLabel: (id: string) => string; devices: Device[] }) {
   const r = props.ring;
-  const [mode, setMode] = useState('live');
-  const [message, setMessage] = useState('');
+  // The controls stand at what the display is set to, whoever set it, until another is chosen.
+  const [mode, setMode] = useDraft(r.display_mode);
+  const [message, setMessage] = useDraft(r.display_message || '');
   return (
     <section class="card ring-card" data-testid={'ops-ring-' + r.ring.key}>
       <div class="row-fields">
@@ -209,7 +210,10 @@ function MoveToRing(props: { device: string; rings: OpsRing[] }) {
   );
 }
 
-function AlertList(props: { alerts: Alert[] }) {
+/** A ring's name: whatever the server sends names a ring by its id. */
+function ringName(rings: OpsRing[], id: string): string { const r = rings.find((x) => x.ring.id === id); return r ? r.ring.name : id; }
+
+function AlertList(props: { alerts: Alert[]; rings: OpsRing[] }) {
   const dismiss = async (id: number) => { await api('POST', '/api/ops/alerts/' + id + '/dismiss'); };
   return (
     <section class="card" data-testid="alerts">
@@ -218,7 +222,7 @@ function AlertList(props: { alerts: Alert[] }) {
       {props.alerts.map((a) => (
         <div key={a.id} class={`alert ${a.cleared ? 'cleared' : 'open'}`} data-testid={'alert-' + a.id}>
           <div>
-            <strong>{a.kind}</strong> {a.ring ? `· ${a.ring}` : ''} {a.seat ? `· ${a.seat}` : ''} <small class="muted">{new Date(a.raised).toLocaleTimeString()}{a.cleared ? ' · ' + t('org.ops.cleared') : ''}</small>
+            <strong>{a.kind}</strong> {a.ring ? `· ${ringName(props.rings, a.ring)}` : ''} {a.seat ? `· ${a.seat}` : ''} <small class="muted">{new Date(a.raised).toLocaleTimeString()}{a.cleared ? ' · ' + t('org.ops.cleared') : ''}</small>
             <div>{a.message}</div>
             {a.remedy ? <div class="muted">{t('org.ops.remedy')}: {a.remedy}</div> : null}
           </div>
@@ -234,8 +238,6 @@ function ReadinessPanel(props: { rings: OpsRing[] }) {
   const [ring, setRing] = useState('');
   const load = async () => { const r = await api<Readiness>('GET', '/api/ops/readiness'); if (r.ok) setRep(r.data); };
   usePoll(load, 5000);
-  // An item names its ring by id, as everything the server sends does.
-  const ringName = (id: string) => { const r = props.rings.find((x) => x.ring.id === id); return r ? r.ring.name : id; };
   const items = (rep && rep.items || []).filter((i) => !ring || !i.ring || i.ring === ring);
   const worst = items.reduce((w, i) => (rank(i.verdict) > rank(w) ? i.verdict : w), 'pass');
   return (
@@ -250,7 +252,7 @@ function ReadinessPanel(props: { rings: OpsRing[] }) {
         <Button onClick={() => void load()} testid="readiness-refresh">{t('org.ops.refresh')}</Button>
       </div>
       <table class="board">
-        <tbody>{items.map((i, n) => <tr key={n} class={'verdict-' + i.verdict}><td>{i.ring ? ringName(i.ring) : t('org.ops.server')}</td><td>{i.subject}</td><td><span class={'verdict ' + i.verdict}>{t('org.ops.verdict.' + i.verdict)}</span></td><td class="muted">{i.detail}</td></tr>)}</tbody>
+        <tbody>{items.map((i, n) => <tr key={n} class={'verdict-' + i.verdict}><td>{i.ring ? ringName(props.rings, i.ring) : t('org.ops.server')}</td><td>{i.subject}</td><td><span class={'verdict ' + i.verdict}>{t('org.ops.verdict.' + i.verdict)}</span></td><td class="muted">{i.detail}</td></tr>)}</tbody>
       </table>
     </section>
   );
