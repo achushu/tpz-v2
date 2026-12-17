@@ -266,6 +266,17 @@ func ListEntries(q DB, eventID string) ([]Entry, error) {
 	return queryAll(q, scanEntry, "SELECT "+entryColumns+" FROM entries WHERE event_id=? ORDER BY ord", eventID)
 }
 
+// entriesByEvent returns every entry of the competition by its event, each
+// event's as ListEntries returns them.
+func entriesByEvent(q DB) (map[string][]Entry, error) {
+	list, err := queryAll(q, scanEntry, "SELECT "+entryColumns+" FROM entries ORDER BY event_id, ord")
+	out := map[string][]Entry{}
+	for _, e := range list {
+		out[e.EventID] = append(out[e.EventID], e)
+	}
+	return out, err
+}
+
 // GetRoutine returns an entry's routine, or nil.
 func GetRoutine(q DB, entryID string) (*Routine, error) {
 	var x Routine
@@ -339,6 +350,20 @@ func queryMap(q DB, query string, args ...any) (map[string]string, error) {
 		out[k] = v
 	}
 	return out, rows.Err()
+}
+
+// querySet reads a query of one text column into a set.
+func querySet(q DB, query string, args ...any) (map[string]bool, error) {
+	ids, err := queryAll(q, func(row scanner) (string, error) {
+		var id string
+		err := row.Scan(&id)
+		return id, err
+	}, query, args...)
+	out := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out, err
 }
 
 func optional[T any](x *T, err error) (*T, error) {

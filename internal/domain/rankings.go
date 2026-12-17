@@ -255,6 +255,18 @@ func (m *Model) EventStandings(q DB, ev *Event, current []string) (*EventStandin
 	if err != nil {
 		return nil, err
 	}
+	competitors, err := eventCompetitors(q, ev.ID)
+	if err != nil {
+		return nil, err
+	}
+	results, err := eventResults(q, ev.ID)
+	if err != nil {
+		return nil, err
+	}
+	onBehalf, err := entriesOnBehalf(q, ev.ID)
+	if err != nil {
+		return nil, err
+	}
 	var lines []*rankLine
 	onFloor := false
 	for _, e := range entries {
@@ -264,16 +276,12 @@ func (m *Model) EventStandings(q DB, ev *Event, current []string) (*EventStandin
 		if slices.Contains(current, e.ID) {
 			onFloor = true
 		}
-		comp, _ := GetCompetitor(q, e.CompetitorID)
 		vc := ViewCompetitor{ID: e.CompetitorID}
-		if comp != nil {
-			vc = viewCompetitor(comp)
+		if comp, ok := competitors[e.CompetitorID]; ok {
+			vc = viewCompetitor(&comp)
 		}
-		rec, err := LatestResult(q, e.ID)
-		if err != nil {
-			return nil, err
-		}
-		if rec == nil {
+		rec, ok := results[e.ID]
+		if !ok {
 			es.Unranked = append(es.Unranked, Unranked{Entry: e.ID, Competitor: vc, State: RoutineScoring})
 			continue
 		}
@@ -284,14 +292,7 @@ func (m *Model) EventStandings(q DB, ev *Event, current []string) (*EventStandin
 		l := &rankLine{v: v, tv: rec.TieValues}
 		l.Standing = Standing{Entry: e.ID, Competitor: vc, Value: rec.Value, Components: rec.Components, Status: rec.Status,
 			TieValues: renderTieValues(def, rec.TieValues), Published: rec.PublishedWall, Duration: rec.DurationMillis, Ruleset: rec.Ruleset,
-			Result: rec.ID, Seq: rec.Seq}
-		if scores, _ := CurrentScores(q, e.ID); scores != nil {
-			for _, s := range scores {
-				if s.OnBehalf != "" {
-					l.OnBehalf = true
-				}
-			}
-		}
+			Result: rec.ID, Seq: rec.Seq, OnBehalf: onBehalf[e.ID]}
 		lines = append(lines, l)
 	}
 	sort.SliceStable(lines, func(i, j int) bool { return compareStandings(def, lines[i], lines[j]).Order < 0 })

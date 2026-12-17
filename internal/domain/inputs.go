@@ -202,19 +202,30 @@ func GetInputs(q DB, entryID string) (*RoutineInputs, error) {
 	return &in, nil
 }
 
+// inputEntries selects the entry of every input that stands, as often as it
+// has inputs: what counts as having inputs is said here only.
+const inputEntries = `SELECT entry_id FROM scores WHERE superseded='' UNION ALL SELECT entry_id FROM marks
+	UNION ALL SELECT entry_id FROM checklists WHERE superseded='' UNION ALL SELECT entry_id FROM checklist_drafts`
+
+// entriesWithInputs is RoutineHasInputs for every entry of the competition,
+// in one query.
+func entriesWithInputs(q DB) (map[string]bool, error) {
+	return querySet(q, "SELECT DISTINCT entry_id FROM ("+inputEntries+")")
+}
+
+// entriesOnBehalf reads which entries of an event have a current score
+// entered on a position's behalf (11.9), in one query.
+func entriesOnBehalf(q DB, eventID string) (map[string]bool, error) {
+	return querySet(q, "SELECT DISTINCT entry_id FROM scores WHERE entry_id IN (SELECT id "+eventEntries+") AND superseded='' AND on_behalf<>''", eventID)
+}
+
 func init() {
 	RoutineHasInputs = func(q DB, entryID string) (bool, error) {
-		n, err := count(q, `SELECT (SELECT count(*) FROM scores WHERE entry_id=? AND superseded='')
-			+ (SELECT count(*) FROM marks WHERE entry_id=?)
-			+ (SELECT count(*) FROM checklists WHERE entry_id=? AND superseded='')
-			+ (SELECT count(*) FROM checklist_drafts WHERE entry_id=?)`, entryID, entryID, entryID, entryID)
+		n, err := count(q, "SELECT count(*) FROM ("+inputEntries+") WHERE entry_id=?", entryID)
 		return n > 0, err
 	}
 	RoutinesHaveInputs = func(q DB, eventID string) (bool, error) {
-		n, err := count(q, `SELECT (SELECT count(*) FROM scores s JOIN entries e ON e.id=s.entry_id WHERE e.event_id=? AND s.superseded='')
-			+ (SELECT count(*) FROM marks m JOIN entries e ON e.id=m.entry_id WHERE e.event_id=?)
-			+ (SELECT count(*) FROM checklists c JOIN entries e ON e.id=c.entry_id WHERE e.event_id=? AND c.superseded='')
-			+ (SELECT count(*) FROM checklist_drafts d JOIN entries e ON e.id=d.entry_id WHERE e.event_id=?)`, eventID, eventID, eventID, eventID)
+		n, err := count(q, "SELECT count(*) FROM ("+inputEntries+") WHERE entry_id IN (SELECT id "+eventEntries+")", eventID)
 		return n > 0, err
 	}
 	register("score.submit", func() Command { return &ScoreSubmit{} })

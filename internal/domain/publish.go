@@ -423,27 +423,52 @@ const (
 
 // ListResults returns a routine's results, oldest first.
 func ListResults(q DB, entryID string) ([]ResultRecord, error) {
-	return queryAll(q, func(row scanner) (ResultRecord, error) {
-		var r ResultRecord
-		var comps, expl, ties string
-		var dur sql.NullInt64
-		var wall int64
-		if err := row.Scan(&r.ID, &r.EntryID, &r.Seq, &r.Value, &comps, &expl, &r.Ruleset.ID, &r.Ruleset.Version, &dur, &r.Status, &wall, &r.By.Kind, &r.By.ID, &r.Reason, &ties); err != nil {
-			return r, err
-		}
-		json.Unmarshal([]byte(comps), &r.Components)
+	return queryAll(q, scanResult, "SELECT "+resultColumns+", explanation FROM results WHERE entry_id=? ORDER BY seq", entryID)
+}
+
+// resultColumns are a result's columns but for its explanation, which
+// scanResult reads last: it is the longest by far, and a reader of many
+// results that has no use for it asks for an empty text in its place.
+const resultColumns = "id, entry_id, seq, value, components, ruleset_id, ruleset_version, duration_ms, status, published_wall, by_kind, by_id, reason, tie_values"
+
+func scanResult(row scanner) (ResultRecord, error) {
+	var r ResultRecord
+	var comps, expl, ties string
+	var dur sql.NullInt64
+	var wall int64
+	if err := row.Scan(&r.ID, &r.EntryID, &r.Seq, &r.Value, &comps, &r.Ruleset.ID, &r.Ruleset.Version, &dur, &r.Status, &wall, &r.By.Kind, &r.By.ID, &r.Reason, &ties, &expl); err != nil {
+		return r, err
+	}
+	json.Unmarshal([]byte(comps), &r.Components)
+	if expl != "" {
 		json.Unmarshal([]byte(expl), &r.Explanation)
-		if ties != "" {
-			json.Unmarshal([]byte(ties), &r.TieValues)
-		}
-		if dur.Valid {
-			d := dur.Int64
-			r.DurationMillis = &d
-		}
-		r.PublishedWall = time.Unix(0, wall).UTC()
-		return r, nil
-	}, `SELECT id, entry_id, seq, value, components, explanation, ruleset_id, ruleset_version, duration_ms, status, published_wall, by_kind, by_id, reason, tie_values
-		FROM results WHERE entry_id=? ORDER BY seq`, entryID)
+	}
+	if ties != "" {
+		json.Unmarshal([]byte(ties), &r.TieValues)
+	}
+	if dur.Valid {
+		d := dur.Int64
+		r.DurationMillis = &d
+	}
+	r.PublishedWall = time.Unix(0, wall).UTC()
+	return r, nil
+}
+
+// eventResults reads the latest result of every routine of an event that has
+// one, by entry, in one query. The explanations are left out.
+func eventResults(q DB, eventID string) (map[string]ResultRecord, error) {
+	list, err := queryAll(q, scanResult, "SELECT "+resultColumns+", '' FROM results WHERE entry_id IN (SELECT id "+eventEntries+") ORDER BY entry_id, seq", eventID)
+	out := make(map[string]ResultRecord, len(list))
+	for _, r := range list {
+		out[r.EntryID] = r // oldest first, so the latest stays
+	}
+	return out, err
+}
+
+// resultValues reads the value of every routine's latest result, by entry, in
+// one query.
+func resultValues(q DB) (map[string]string, error) {
+	return queryMap(q, "SELECT entry_id, value FROM results ORDER BY entry_id, seq") // oldest first, so the latest stays
 }
 
 // LatestResult returns a routine's latest result, or nil.

@@ -288,8 +288,10 @@ func (m *Model) BuildManageView(q DB) (*ManageView, error) {
 		return nil, err
 	}
 	ringNames := map[string]string{}
+	current := map[string][]string{} // the entries on the floor, by ring
 	for _, r := range rings {
 		ringNames[r.ID] = r.Name
+		current[r.ID], _ = CurrentEntries(q, r.ID)
 		mr := ManageRing{Ring: r}
 		if mr.Seats, err = ListSeats(q, r.ID); err != nil {
 			return nil, err
@@ -318,23 +320,29 @@ func (m *Model) BuildManageView(q DB) (*ManageView, error) {
 	if err != nil {
 		return nil, err
 	}
+	// What the board shows of each entry is asked for once for the whole
+	// competition: asked entry by entry it is thousands of queries (22.2).
+	entries, err := entriesByEvent(q)
+	if err != nil {
+		return nil, err
+	}
+	states, err := queryMap(q, "SELECT entry_id, state FROM routines")
+	if err != nil {
+		return nil, err
+	}
+	inputs, err := entriesWithInputs(q)
+	if err != nil {
+		return nil, err
+	}
+	values, err := resultValues(q)
+	if err != nil {
+		return nil, err
+	}
 	for _, ev := range events {
 		me := ManageEvent{Event: ev, RingName: ringNames[ev.RingID]}
-		entries, err := ListEntries(q, ev.ID)
-		if err != nil {
-			return nil, err
-		}
-		current, _ := CurrentEntries(q, ev.RingID)
-		for _, e := range entries {
-			item := ManageEntry{Entry: e, Competitor: competitors[e.CompetitorID], State: RoutineScoring, Current: slices.Contains(current, e.ID)}
-			if r, _ := GetRoutine(q, e.ID); r != nil {
-				item.State = r.State
-			}
-			item.HasInputs, _ = RoutineHasInputs(q, e.ID)
-			if rec, _ := LatestResult(q, e.ID); rec != nil {
-				item.Result = rec.Value
-			}
-			me.Entries = append(me.Entries, item)
+		for _, e := range entries[ev.ID] {
+			me.Entries = append(me.Entries, ManageEntry{Entry: e, Competitor: competitors[e.CompetitorID], State: stateIn(states, e.ID),
+				HasInputs: inputs[e.ID], Result: values[e.ID], Current: slices.Contains(current[ev.RingID], e.ID)})
 		}
 		if ev.Status == StatusActive {
 			me.Layout, _ = LayoutFor(q, m.rulesets, ev.RingID, ev.Ruleset)

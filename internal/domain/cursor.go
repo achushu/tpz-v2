@@ -102,10 +102,10 @@ func RunningOrder(q DB, ringID string) ([]OrderedEntry, error) {
 	return out, nil
 }
 
-// ringEntries selects the entries of a ring's events. The two readers below
-// name the ring this way, and not by joining the tables, so that SQLite
-// starts from the ring's few events and reaches the entries by their index;
-// asked as a join it reads every entry of the competition.
+// ringEntries selects the entries of a ring's events. Its readers name the
+// ring this way, and not by joining the tables, so that SQLite starts from the
+// ring's few events and reaches the entries by their index; asked as a join it
+// reads every entry of the competition.
 const ringEntries = "FROM entries WHERE event_id IN (SELECT id FROM events WHERE ring_id=?)"
 
 // orderStates reads the state of every routine among a ring's entries, by
@@ -128,6 +128,21 @@ func stateIn(states map[string]string, entryID string) string {
 // by competitor, in one query.
 func orderNames(q DB, ringID string) (map[string]string, error) {
 	return queryMap(q, "SELECT id, name FROM competitors WHERE id IN (SELECT competitor_id "+ringEntries+")", ringID)
+}
+
+// eventEntries selects the entries of an event, for the readers that ask once
+// for the event where asking for each entry would cost a query apiece.
+const eventEntries = "FROM entries WHERE event_id=?"
+
+// eventCompetitors reads every competitor entered in an event, by id, in one
+// query.
+func eventCompetitors(q DB, eventID string) (map[string]Competitor, error) {
+	list, err := queryAll(q, scanCompetitor, "SELECT "+competitorColumns+" FROM competitors WHERE id IN (SELECT competitor_id "+eventEntries+")", eventID)
+	out := make(map[string]Competitor, len(list))
+	for _, c := range list {
+		out[c.ID] = c
+	}
+	return out, err
 }
 
 func indexOf(order []OrderedEntry, entryID string) int {

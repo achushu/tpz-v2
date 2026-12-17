@@ -161,11 +161,15 @@ func hintFor(def *ruleset.Definition, panel string, labels map[string]string) *V
 	return nil
 }
 
+// lastRingResultQuery starts from the ring's entries (see ringEntries) and
+// reaches their results by the index on the entry: a join would read every
+// result of the competition, for each judge's and each display's view (22.3).
+const lastRingResultQuery = "SELECT entry_id FROM results WHERE entry_id IN (SELECT id " + ringEntries + ") ORDER BY published_wall DESC, seq DESC LIMIT 1"
+
 // lastRingResult finds the entry of the result most recently published in
 // a ring, "" when none.
 func lastRingResult(q DB, ringID string) (entryID string, err error) {
-	rows, err := q.Query(`SELECT r.entry_id FROM results r JOIN entries e ON e.id=r.entry_id JOIN events ev ON ev.id=e.event_id
-		WHERE ev.ring_id=? ORDER BY r.published_wall DESC, r.seq DESC LIMIT 1`, ringID)
+	rows, err := q.Query(lastRingResultQuery, ringID)
 	if err != nil {
 		return "", err
 	}

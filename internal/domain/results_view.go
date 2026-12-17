@@ -338,12 +338,13 @@ func (m *Model) BuildVenueView(q DB) (*VenueView, error) {
 	if err != nil {
 		return nil, err
 	}
+	results := m.newDisplayResults(q, opts) // one for the board, so that an event is ranked once
 	var recent []QueuedResult
 	for _, r := range rings {
 		if r.Status != StatusActive {
 			continue
 		}
-		dv, err := m.BuildDisplayView(q, r.ID)
+		dv, err := results.ring(r)
 		if err != nil {
 			return nil, err
 		}
@@ -368,7 +369,6 @@ func (m *Model) BuildVenueView(q DB) (*VenueView, error) {
 	}
 	// The newest eight of the venue, chosen before anything of them is built.
 	sort.SliceStable(recent, func(i, j int) bool { return recent[i].Published.After(recent[j].Published) })
-	results := m.newDisplayResults(q, opts)
 	for _, qr := range recent[:min(len(recent), 8)] {
 		dr, err := results.queued(qr)
 		if err != nil {

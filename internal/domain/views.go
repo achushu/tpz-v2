@@ -1045,57 +1045,20 @@ func (m *Model) BuildDisplayView(q DB, ringID string) (*DisplayView, error) {
 	if ring == nil {
 		return nil, reject(CodeNotFound, "ring", "no such ring")
 	}
-	view := &DisplayView{Ring: *ring, Mode: DisplayLive}
+	comp, _ := GetCompetition(q)
 	opts := DisplayOptionsOf(nil)
-	if comp, _ := GetCompetition(q); comp != nil {
-		view.Competition, view.Theme = comp.Name, comp.Theme
+	if comp != nil {
 		opts = DisplayOptionsOf(comp.Settings)
 	}
-	view.Language, view.ResultTime = opts.Language, opts.ResultTime
 	results := m.newDisplayResults(q, opts)
-	if mode, message, err := DisplayModeOf(q, ringID); err == nil {
-		view.Mode, view.Message = mode, message
-	}
-	if last, err := lastRingResult(q, ringID); err == nil && last != "" {
-		if rec, _ := LatestResult(q, last); rec != nil {
-			dr := displayResult(q, rec)
-			if err := results.detail(&dr, rec); err != nil {
-				return nil, err
-			}
-			view.LastResult = &dr
-		}
-	}
-	current, err := CurrentEntries(q, ringID)
+	view, err := results.ring(*ring)
 	if err != nil {
 		return nil, err
 	}
-	pair, _ := ActivePair(q, ringID)
-	for _, id := range current {
-		entry, _ := GetEntry(q, id)
-		if entry == nil {
-			continue
-		}
-		comp, _ := GetCompetitor(q, entry.CompetitorID)
-		de := DisplayEntry{Entry: id}
-		if comp != nil {
-			de.Competitor = viewCompetitor(comp)
-		}
-		if pair != nil {
-			de.Floor = pair.Position(id)
-		}
-		if opts.ShowTimer {
-			de.Timer, _ = GetTimer(q, id)
-		}
-		if opts.LiveDeductions || opts.LiveDifficulty {
-			de.Live = m.displayLive(q, id, opts)
-		}
-		view.Current = append(view.Current, de)
-		if view.Event == nil {
-			if ev, _ := GetEvent(q, entry.EventID); ev != nil {
-				view.Event = viewEvent(ev)
-			}
-		}
+	if comp != nil {
+		view.Competition, view.Theme = comp.Name, comp.Theme
 	}
+	view.Language, view.ResultTime = opts.Language, opts.ResultTime
 	queue, err := DisplayQueue(q, ringID)
 	if err != nil {
 		return nil, err
@@ -1124,6 +1087,58 @@ func (m *Model) BuildDisplayView(q DB, ringID string) (*DisplayView, error) {
 				return nil, err
 			}
 			view.Standings = displayStandings(es)
+		}
+	}
+	return view, nil
+}
+
+// ring is a ring's state as a display shows it: its mode, its last result and
+// who is on the floor. The ring's own display adds its queue and standings to
+// it; the venue board shows it as it is, for every ring.
+func (b *displayResults) ring(ring Ring) (*DisplayView, error) {
+	q, ringID := b.q, ring.ID
+	view := &DisplayView{Ring: ring, Mode: DisplayLive}
+	if mode, message, err := DisplayModeOf(q, ringID); err == nil {
+		view.Mode, view.Message = mode, message
+	}
+	if last, err := lastRingResult(q, ringID); err == nil && last != "" {
+		if rec, _ := LatestResult(q, last); rec != nil {
+			dr := displayResult(q, rec)
+			if err := b.detail(&dr, rec); err != nil {
+				return nil, err
+			}
+			view.LastResult = &dr
+		}
+	}
+	current, err := CurrentEntries(q, ringID)
+	if err != nil {
+		return nil, err
+	}
+	pair, _ := ActivePair(q, ringID)
+	for _, id := range current {
+		entry, _ := GetEntry(q, id)
+		if entry == nil {
+			continue
+		}
+		comp, _ := GetCompetitor(q, entry.CompetitorID)
+		de := DisplayEntry{Entry: id}
+		if comp != nil {
+			de.Competitor = viewCompetitor(comp)
+		}
+		if pair != nil {
+			de.Floor = pair.Position(id)
+		}
+		if b.opts.ShowTimer {
+			de.Timer, _ = GetTimer(q, id)
+		}
+		if b.opts.LiveDeductions || b.opts.LiveDifficulty {
+			de.Live = b.m.displayLive(q, id, b.opts)
+		}
+		view.Current = append(view.Current, de)
+		if view.Event == nil {
+			if ev, _ := GetEvent(q, entry.EventID); ev != nil {
+				view.Event = viewEvent(ev)
+			}
 		}
 	}
 	return view, nil

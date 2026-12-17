@@ -2,6 +2,8 @@ package domain
 
 import (
 	"database/sql"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -419,4 +421,265 @@ func TestResultsViewPublicFiltering(t *testing.T) {
 		return nil
 	})
 	_ = store.ActorUser
+}
+
+// A ring's newest result, which its display and its judges' comparison show
+// (7.8, 14.3): none before the first, then the last published whatever its
+// routine, a republished one included, and after an event moved to another
+// ring that ring's.
+func TestLastRingResult(t *testing.T) {
+	r, us2 := pairRing(t)
+	d, e, f := r.entries["d"], r.entries["e"], r.entries["f"]
+	newest := func(when, want, wantElsewhere string) {
+		t.Helper()
+		r.read(func(tx *sql.Tx) error {
+			for i, want := range []string{want, wantElsewhere} {
+				got, err := lastRingResult(tx, r.rings[i])
+				if err != nil {
+					return err
+				}
+				if got != want {
+					t.Errorf("%s: the newest result of ring %d is of %q (%s), want %q", when, i+1, got, r.letterOf(got), want)
+				}
+			}
+			return nil
+		})
+	}
+	publish := func(sec float64, entry string, both *PublishPartner) {
+		t.Helper()
+		result := r.calc(entry).Final()
+		if both != nil {
+			both.Result = r.calc(both.Entry).Final()
+		}
+		r.must(r.as(r.head, "", &Publish{Entry: entry, Result: result, Both: both, Confirm: Confirmed, At: at(sec)}))
+	}
+	republish := func(sec float64, entry string) {
+		t.Helper()
+		r.goTo(entry)
+		r.must(r.as(r.head, "", &Reopen{Entry: entry, Reason: "protest reviewed"}))
+		publish(sec, entry, nil)
+	}
+	newest("nothing published", "", "")
+
+	// A pair's results have the same instant; which of the two counts as the
+	// newest is not specified, but it does not change from one view to the next.
+	r.goTo(d)
+	r.must(r.as(r.head, "", &PairForm{Ring: r.ring, Partner: f, Expect: d}))
+	r.scoreAll(d, "8.0")
+	r.scoreAll(f, "9.0")
+	publish(100, d, &PublishPartner{Entry: f})
+	newest("a pair", d, "")
+
+	r.goTo(e)
+	r.scoreAll(e, "8.5")
+	publish(200, e, nil)
+	newest("the next routine", e, "")
+
+	republish(300, d)
+	newest("an earlier routine again", d, "")
+
+	republish(400, f)
+	newest("the partner again", f, "")
+	r.goTo(e)
+	r.do(&EventUpdate{ID: us2, Ring: &r.rings[1], Confirm: Confirmed})
+	newest("its event moved", d, f)
+}
+
+// The newest result is reached from the ring's entries by their index: read
+// from the results' side it costs as much as the competition has results, for
+// every judge's view, and the views slow down over the day (22.3).
+func TestLastRingResultReadsTheRingOnly(t *testing.T) {
+	r := newRing(t)
+	r.read(func(tx *sql.Tx) error {
+		plan, err := queryAll(tx, func(row scanner) (string, error) {
+			var id, parent, unused int
+			var step string
+			err := row.Scan(&id, &parent, &unused, &step)
+			return step, err
+		}, "EXPLAIN QUERY PLAN "+lastRingResultQuery, r.ring)
+		if err != nil {
+			return err
+		}
+		if steps := strings.Join(plan, "\n"); !strings.Contains(steps, "SEARCH results USING INDEX results_entry") {
+			t.Errorf("the query's plan:\n%s", steps)
+		}
+		return nil
+	})
+}
+
+// The standings and the management view ask once for an event, or for the
+// competition, where they asked for each entry (22.2). What they are told is
+// what asking for each entry tells: the latest of a routine's results and not
+// one it replaced, a score on a position's behalf only while it stands, inputs
+// only while they stand, and the entries in their order, withdrawn ones and
+// those of an event in another ring included.
+func TestReadersOfManyAgreeWithTheReadersOfOne(t *testing.T) {
+	r, us2 := pairRing(t)
+	a, d, e, f := r.entries["a"], r.entries["d"], r.entries["e"], r.entries["f"]
+	withInputs := map[string]bool{}
+	agree := func(when string) {
+		t.Helper()
+		r.read(func(tx *sql.Tx) error {
+			check := func(err error) {
+				t.Helper()
+				if err != nil {
+					t.Fatalf("%s: %v", when, err)
+				}
+			}
+			all, err := entriesByEvent(tx)
+			check(err)
+			inputs, err := entriesWithInputs(tx)
+			check(err)
+			values, err := resultValues(tx)
+			check(err)
+			events, err := ListEvents(tx, "")
+			check(err)
+			for _, ev := range events {
+				entries, err := ListEntries(tx, ev.ID)
+				check(err)
+				if !reflect.DeepEqual(all[ev.ID], entries) {
+					t.Errorf("%s: entries of %s\n%+v, want\n%+v", when, ev.Key, all[ev.ID], entries)
+				}
+				competitors, err := eventCompetitors(tx, ev.ID)
+				check(err)
+				results, err := eventResults(tx, ev.ID)
+				check(err)
+				onBehalf, err := entriesOnBehalf(tx, ev.ID)
+				check(err)
+				any := false
+				for _, en := range entries {
+					comp, err := GetCompetitor(tx, en.CompetitorID)
+					check(err)
+					if got := competitors[en.CompetitorID]; !reflect.DeepEqual(got, *comp) {
+						t.Errorf("%s: competitor of %s %+v, want %+v", when, en.Key, got, *comp)
+					}
+					rec, err := LatestResult(tx, en.ID)
+					check(err)
+					got, ok := results[en.ID]
+					if ok != (rec != nil) {
+						t.Errorf("%s: %s has a result %v, want %v", when, en.Key, ok, rec != nil)
+					}
+					if rec != nil {
+						if len(rec.Explanation) == 0 {
+							t.Errorf("%s: the result of %s has no explanation", when, en.Key)
+						}
+						rec.Explanation = nil // left out on purpose
+						if !reflect.DeepEqual(got, *rec) {
+							t.Errorf("%s: result of %s\n%+v, want\n%+v", when, en.Key, got, *rec)
+						}
+						if values[en.ID] != rec.Value {
+							t.Errorf("%s: value of %s %q, want %q", when, en.Key, values[en.ID], rec.Value)
+						}
+					}
+					scores, err := CurrentScores(tx, en.ID)
+					check(err)
+					if want := slices.ContainsFunc(scores, func(s Score) bool { return s.OnBehalf != "" }); onBehalf[en.ID] != want {
+						t.Errorf("%s: %s scored on behalf %v, want %v", when, en.Key, onBehalf[en.ID], want)
+					}
+					has, err := RoutineHasInputs(tx, en.ID)
+					check(err)
+					if inputs[en.ID] != has || has != withInputs[en.ID] {
+						t.Errorf("%s: %s has inputs %v among many, %v alone, want %v", when, en.Key, inputs[en.ID], has, withInputs[en.ID])
+					}
+					any = any || has
+				}
+				if has, err := RoutinesHaveInputs(tx, ev.ID); err != nil || has != any {
+					t.Errorf("%s: %s has inputs %v (%v), want %v", when, ev.Key, has, err, any)
+				}
+			}
+			return nil
+		})
+	}
+	agree("nothing judged")
+
+	r.goTo(a)
+	r.must(r.as(r.judge(1), "", &MarkAdd{Entry: a, Mark: "m1", At: at(1)}))
+	withInputs[a] = true
+	agree("a mark")
+
+	r.goTo(d)
+	r.scoreAll(d, "8.5")
+	r.must(r.as(r.head, "", &PanelReopen{Entry: d, Panel: "score", Position: "2"}))
+	r.must(r.as(r.head, "", &ScoreSubmit{Entry: d, Panel: "score", Position: "2", Value: "9.5"}))
+	withInputs[d] = true
+	r.publish(d)
+	agree("a score on a position's behalf")
+
+	r.must(r.do2(&Reopen{Entry: d, Reason: "protest"}))
+	agree("under review")
+	r.must(r.as(r.head, "", &PanelClear{Entry: d, Panel: "score", Confirm: Confirmed}))
+	withInputs[d] = false
+	agree("every score cleared")
+	r.scoreAll(d, "8.0")
+	withInputs[d] = true
+	r.publish(d)
+	agree("published a second time")
+
+	r.goTo(e)
+	r.scoreAll(e, "8.0")
+	withInputs[e] = true
+	r.publish(e)
+	r.goTo(f)
+	r.scoreAll(f, "7.0")
+	withInputs[f] = true
+	r.publish(f)
+	r.goTo(d)
+	r.do(&EntryUpdate{ID: e, Status: ptr(StatusWithdrawn), Confirm: Confirmed})
+	r.do(&EventUpdate{ID: us2, Ring: &r.rings[1], Confirm: Confirmed})
+	agree("an entry withdrawn and an event moved")
+}
+
+// countingDB counts the queries asked of a transaction.
+type countingDB struct {
+	DB
+	asked int
+}
+
+func (c *countingDB) Query(query string, args ...any) (*sql.Rows, error) {
+	c.asked++
+	return c.DB.Query(query, args...)
+}
+
+func (c *countingDB) QueryRow(query string, args ...any) *sql.Row {
+	c.asked++
+	return c.DB.QueryRow(query, args...)
+}
+
+// The organizer's views and the venue board ask no more queries of an event
+// with more entries: at 2,000 entries one query for each would cost every
+// command of every ring a quarter of a second (22.1, 22.2).
+func TestViewsDoNotAskForEachEntry(t *testing.T) {
+	r := newRing(t)
+	r.goTo(r.entries["d"])
+	r.scoreAll(r.entries["d"], "8.5")
+	r.publish(r.entries["d"])
+	views := map[string]func(q DB) error{
+		"results": func(q DB) error { _, err := r.m.BuildResultsView(q, ResultsOptions{Organizer: true}); return err },
+		"manage":  func(q DB) error { _, err := r.m.BuildManageView(q); return err },
+		"venue":   func(q DB) error { _, err := r.m.BuildVenueView(q); return err },
+		"display": func(q DB) error { _, err := r.m.BuildDisplayView(q, r.ring); return err },
+	}
+	ask := func() map[string]int {
+		out := map[string]int{}
+		r.read(func(tx *sql.Tx) error {
+			for name, build := range views {
+				q := &countingDB{DB: tx}
+				if err := build(q); err != nil {
+					return err
+				}
+				out[name] = q.asked
+			}
+			return nil
+		})
+		return out
+	}
+	before := ask()
+	for _, key := range []string{"g", "h", "i", "j", "k"} {
+		r.do(&EntryCreate{Key: "us/" + key, Event: r.us, Competitor: r.competitor("c"+key, "Competitor "+key)})
+	}
+	for name, n := range ask() {
+		if n != before[name] {
+			t.Errorf("%s: %d queries with five more entries, %d before", name, n, before[name])
+		}
+	}
 }
