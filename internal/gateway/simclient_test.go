@@ -126,8 +126,9 @@ func (c *client) reader(rctx context.Context) {
 		if m.Type == MsgView {
 			c.mu.Lock()
 			// A revision other than the next is a gap (16.2): count it, and
-			// the test decides whether to ask for a snapshot.
-			if !m.Snapshot && c.revs[m.View] != 0 && m.Revision != c.revs[m.View]+1 {
+			// the test decides whether to ask for a snapshot. A snapshot is in
+			// its place in the order too (16.3), which a browser does not check.
+			if c.revs[m.View] != 0 && m.Revision != c.revs[m.View]+1 {
 				c.gaps++
 			}
 			c.revs[m.View] = m.Revision

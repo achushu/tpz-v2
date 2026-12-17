@@ -75,9 +75,35 @@ func (p peer) seated(seat *domain.Seat) store.Actor {
 	return store.Actor{Kind: store.ActorDevice, ID: p.device}
 }
 
+// subscription is how far a connection has come with one view: the revision
+// and the data it was last sent, and the stamp of the newest build it was
+// offered, which is what is compared with the next (see deliver).
 type subscription struct {
 	revision int
 	last     json.RawMessage
+	stamp    stamp
+}
+
+// stamp says how new the state is that a view was built from: the log's last
+// sequence number in the build's own read, and the build's place among the
+// builds, which settles what the log does not know (a seat's connection, a
+// pending advance).
+type stamp struct {
+	seq   int64
+	build int64
+}
+
+func (s stamp) before(t stamp) bool {
+	if s.seq != t.seq {
+		return s.seq < t.seq
+	}
+	return s.build < t.build
+}
+
+// built is a view as it was built, with the stamp of its build.
+type built struct {
+	data  json.RawMessage
+	stamp stamp
 }
 
 const maxMessage = 512 << 10
@@ -130,29 +156,41 @@ func (c *conn) send(m Outbound) {
 		return
 	}
 	c.mu.Lock()
-	closed := c.closed
+	queued := c.queue(b)
 	c.mu.Unlock()
-	if closed {
-		return
+	if !queued {
+		c.tooSlow()
+	}
+}
+
+// queue puts a message on the connection's way out, with its lock held, so
+// that what decides a message's place in the order and its taking that place
+// can be one step (16.3). It never waits. False means that the client cannot
+// keep up: the connection counts as closed from then on, and the caller lets
+// go of the lock and calls tooSlow.
+func (c *conn) queue(b []byte) bool {
+	if c.closed {
+		return true
 	}
 	select {
 	case c.out <- b:
+		return true
 	default:
-		c.mu.Lock()
-		already, actor := c.closed, c.is.actor
 		c.closed = true
-		c.mu.Unlock()
-		if already {
-			return
-		}
-		c.g.Logf("connection %s/%s too slow; closing", actor.Kind, actor.ID)
-		// CloseNow, not Close: the closing handshake waits for the writer,
-		// which is the one stuck on this client, and then for the client's
-		// answer, some ten seconds in all. send runs wherever views are
-		// pushed, the committing goroutine included, so that wait would be
-		// every other client's.
-		c.ws.CloseNow()
+		return false
 	}
+}
+
+// tooSlow closes a connection whose queue is full, without its lock.
+func (c *conn) tooSlow() {
+	actor := c.peer().actor
+	c.g.Logf("connection %s/%s too slow; closing", actor.Kind, actor.ID)
+	// CloseNow, not Close: the closing handshake waits for the writer, which
+	// is the one stuck on this client, and then for the client's answer, some
+	// ten seconds in all. Messages are sent wherever views are pushed, the
+	// committing goroutine included, so that wait would be every other
+	// client's.
+	c.ws.CloseNow()
 }
 
 func (c *conn) fail(msg string) {
@@ -496,29 +534,70 @@ func (c *conn) handleSubscribe(views []string) {
 
 // sendSnapshot sends a view in full with its next revision (16.2).
 func (c *conn) sendSnapshot(view string) {
-	data, err := c.compute(view, nil)
+	b, err := c.compute(view, nil)
 	if err != nil {
 		c.fail(fmt.Sprintf("view %q: %s", view, err))
 		return
 	}
+	c.deliver(view, b, true)
+}
+
+// deliver sends a build of a view with the view's next revision. Several
+// commits refresh at once, and a build can be overtaken by a later one on its
+// way here: one older than the newest the connection was offered is dropped,
+// and uses no revision. One that says the same as what was last sent is not
+// sent again, but counts as offered, so that nothing older follows it.
+//
+// A snapshot was asked for, and is always answered: when its build is the
+// older one, with what the connection was last sent.
+//
+// The comparison, the revision and the place in the queue are one step under
+// the connection's lock. Taken apart, two goroutines could queue their
+// messages the other way round, and a client takes any snapshot for the state
+// as it is (16.3).
+func (c *conn) deliver(view string, b built, snapshot bool) {
 	c.mu.Lock()
 	sub := c.subs[view]
 	if sub == nil {
+		if !snapshot {
+			c.mu.Unlock()
+			return
+		}
 		sub = &subscription{}
 		c.subs[view] = sub
 	}
+	if b.stamp.before(sub.stamp) {
+		b = built{data: sub.last, stamp: sub.stamp}
+	}
+	sub.stamp = b.stamp
+	if !snapshot && bytes.Equal(sub.last, b.data) {
+		c.mu.Unlock()
+		return
+	}
 	sub.revision++
-	sub.last = data
-	rev := sub.revision
+	sub.last = b.data
+	rev, device := sub.revision, c.is.device
+	queued := c.queue(viewMessage(view, rev, snapshot, b.data))
 	c.mu.Unlock()
-	c.send(Outbound{Type: MsgView, View: view, Revision: rev, Snapshot: true, Data: data})
-	c.noteSent(view, rev)
-}
-
-func (c *conn) noteSent(view string, rev int) {
-	if device := c.peer().device; device != "" && c.g.monitor != nil {
+	if !queued {
+		c.tooSlow()
+	}
+	// Outside the lock: the monitor may be writing its history.
+	if device != "" && c.g.monitor != nil {
 		c.g.monitor.Sent(device, view, rev)
 	}
+}
+
+// viewMessage is a view's message. The data is JSON already and goes in as it
+// is: encoding it again would take some 5 ms for the organizer's results, for
+// every connection and under its lock.
+func viewMessage(view string, revision int, snapshot bool, data json.RawMessage) []byte {
+	head, _ := json.Marshal(Outbound{Type: MsgView, View: view, Revision: revision, Snapshot: snapshot})
+	b := make([]byte, 0, len(head)+len(data)+len(`,"data":`))
+	b = append(b, head[:len(head)-1]...)
+	b = append(b, `,"data":`...)
+	b = append(b, data...)
+	return append(b, '}')
 }
 
 // refresh recomputes the subscribed views and pushes those that changed with
@@ -532,22 +611,11 @@ func (c *conn) refresh(cache *viewCache) {
 	c.mu.Unlock()
 	sort.Strings(views)
 	for _, v := range views {
-		data, err := c.compute(v, cache)
+		b, err := c.compute(v, cache)
 		if err != nil {
 			continue
 		}
-		c.mu.Lock()
-		sub := c.subs[v]
-		if sub == nil || bytes.Equal(sub.last, data) {
-			c.mu.Unlock()
-			continue
-		}
-		sub.revision++
-		sub.last = data
-		rev := sub.revision
-		c.mu.Unlock()
-		c.send(Outbound{Type: MsgView, View: v, Revision: rev, Data: data})
-		c.noteSent(v, rev)
+		c.deliver(v, b, false)
 	}
 }
 
@@ -559,13 +627,13 @@ func (c *conn) refresh(cache *viewCache) {
 // its own.
 type viewCache struct {
 	mu    sync.Mutex
-	data  map[string]json.RawMessage
+	data  map[string]built
 	seats map[string]*domain.Seat // by the device holding the seat
 }
 
 // newViewCache starts a refresh's cache with the seats held now.
 func (g *Server) newViewCache() *viewCache {
-	cache := &viewCache{data: map[string]json.RawMessage{}}
+	cache := &viewCache{data: map[string]built{}}
 	held, err := readValue(context.Background(), g.store, func(tx *sql.Tx) ([]domain.Seat, error) { return domain.HeldSeats(tx) })
 	if err != nil {
 		g.Logf("refreshing views: reading the seats held: %v", err)
@@ -578,8 +646,8 @@ func (g *Server) newViewCache() *viewCache {
 	return cache
 }
 
-// compute builds a view for this connection's viewer.
-func (c *conn) compute(view string, cache *viewCache) (json.RawMessage, error) {
+// compute builds a view for this connection's viewer, and stamps it.
+func (c *conn) compute(view string, cache *viewCache) (built, error) {
 	ctx := context.Background()
 	p := c.peer()
 	organizer, display := p.organizer, p.display
@@ -590,7 +658,7 @@ func (c *conn) compute(view string, cache *viewCache) (json.RawMessage, error) {
 		var err error
 		if actor, err = c.actorNow(ctx); err != nil {
 			c.g.Logf("view %s: %v", view, err)
-			return nil, errors.New("the server could not read this device's seat")
+			return built{}, errors.New("the server could not read this device's seat")
 		}
 	}
 	key := view + "|" + actor.Kind + "|" + actor.ID
@@ -602,10 +670,18 @@ func (c *conn) compute(view string, cache *viewCache) (json.RawMessage, error) {
 			return d, nil
 		}
 	}
-	var data []byte
+	var b built
 	err := c.g.store.Read(ctx, func(tx *sql.Tx) error {
 		var v any
 		var err error
+		// The stamp comes first. SQLite settles what a transaction sees at its
+		// first read, so the number is that of the state the view is built
+		// from; and what the view takes from outside the store it reads after
+		// its place among the builds is given, so a later build has it as new.
+		if b.stamp.seq, err = revision(tx); err != nil {
+			return err
+		}
+		b.stamp.build = c.g.builds.Add(1)
 		switch {
 		case view == ViewJoin:
 			v, err = domain.GetJoinInfo(tx, c.g.model.Rulesets())
@@ -677,18 +753,18 @@ func (c *conn) compute(view string, cache *viewCache) (json.RawMessage, error) {
 		if err != nil {
 			return err
 		}
-		data, err = json.Marshal(v)
+		b.data, err = json.Marshal(v)
 		return err
 	})
 	if err != nil {
-		return nil, err
+		return built{}, err
 	}
 	if cache != nil {
 		cache.mu.Lock()
-		cache.data[key] = data
+		cache.data[key] = b
 		cache.mu.Unlock()
 	}
-	return data, nil
+	return b, nil
 }
 
 // meView builds a device's own status view.

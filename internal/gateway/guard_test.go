@@ -296,9 +296,9 @@ func TestRefreshResolvesSeatsOnce(t *testing.T) {
 	if ans := bare.command("seat.claim", "", domain.SeatClaim{Seat: seat, Confirm: domain.Confirmed}); !ans.Accepted {
 		t.Fatalf("takeover %+v", ans)
 	}
-	stale := &viewCache{data: map[string]json.RawMessage{}, seats: cache.seats}
-	if data, err := connOf(seated).compute(ViewRing, stale); err == nil {
-		t.Errorf("the device that lost the seat is still shown it: %s", data)
+	stale := &viewCache{data: map[string]built{}, seats: cache.seats}
+	if b, err := connOf(seated).compute(ViewRing, stale); err == nil {
+		t.Errorf("the device that lost the seat is still shown it: %s", b.data)
 	}
 	if _, err := connOf(bare).compute(ViewRing, ts.g.newViewCache()); err != nil {
 		t.Errorf("the device that took the seat: %v", err)

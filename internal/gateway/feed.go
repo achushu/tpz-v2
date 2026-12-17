@@ -57,10 +57,10 @@ func (g *Server) limiter() *feed.Limiter {
 // revision is the feed's current revision: the log's last sequence number,
 // which changes with every accepted command (25.7). It is read through the
 // open transaction, since the store runs on one connection.
-func revision(tx *sql.Tx) int64 {
-	var seq int64
-	tx.QueryRow("SELECT coalesce(max(seq), 0) FROM log").Scan(&seq)
-	return seq
+// A view's build is stamped with it too.
+func revision(tx *sql.Tx) (seq int64, err error) {
+	err = tx.QueryRow("SELECT coalesce(max(seq), 0) FROM log").Scan(&seq)
+	return seq, err
 }
 
 func (g *Server) serveFeed(w http.ResponseWriter, r *http.Request) {
@@ -96,7 +96,9 @@ func (g *Server) serveFeed(w http.ResponseWriter, r *http.Request) {
 			return nil
 		}
 		on = true
-		rev = revision(tx)
+		if rev, err = revision(tx); err != nil {
+			return err
+		}
 		if have, _ := strconv.ParseInt(r.URL.Query().Get("revision"), 10, 64); have == rev {
 			return nil
 		}
@@ -142,7 +144,10 @@ func (g *Server) Relays(tx *sql.Tx) ([]RelayStatus, error) {
 	if err != nil {
 		return nil, err
 	}
-	rev := revision(tx)
+	rev, err := revision(tx)
+	if err != nil {
+		return nil, err
+	}
 	on, paused := g.feedState(tx)
 	now := time.Now()
 	out := make([]RelayStatus, 0, len(keys))

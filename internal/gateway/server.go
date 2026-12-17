@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -76,6 +77,8 @@ type Server struct {
 	// Connections being served, for Close; closing refuses new ones.
 	serving sync.WaitGroup
 	closing bool
+	// builds counts the views built, for their stamps.
+	builds atomic.Int64
 	// reloadTold holds who was told to reload for running another version
 	// of the applications, so that each is told once (design §6.7).
 	reloadTold map[string]bool

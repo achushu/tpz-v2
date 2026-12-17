@@ -125,7 +125,8 @@ so far, and `elements`, the declared elements in performance order, each with it
 14.11). What a setting turns off is not in the view.
 
 Revisions are per connection and per view, consecutive. A client that receives a revision other than the
-next one discards it and requests a snapshot (16.2). Updates are full snapshots (S4). The display works
+next one discards it and requests a snapshot (16.2), which is always answered. They go out in order, and a
+later revision never carries an older state than an earlier one. Updates are full snapshots (S4). The display works
 out what to show from the result queue and the server time, so a result is never cut short by the ring
 moving on (14.3, D24).
 
