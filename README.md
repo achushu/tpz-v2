@@ -173,7 +173,7 @@ happens to the competition's database when a new version changes its format.
 
 ### What you need
 
-- **Go 1.26** or later.
+- **Go 1.26.12** or later. An older Go (1.21 or later) downloads it by itself on the first build.
 - **Node.js** to build the client applications. The project expects a portable copy in `tools/node`,
   which is not kept in the repository; a Node on the `PATH` works as well. Development has used Node 26.
 - **Google Chrome**, only for the browser scenarios.
@@ -210,6 +210,17 @@ node_modules/.bin/playwright test -c e2e/playwright.config.ts   # runs tools/tpz
 ```
 
 The race detector (`go test -race`) is the only thing that needs cgo and a C compiler.
+
+The linter is golangci-lint 2.16.0, with its settings in [.golangci.yml](.golangci.yml). One built with an
+older Go than the module's refuses to run, so build it with this one, into `tools`:
+
+```sh
+GOTOOLCHAIN=go1.26.12 GOBIN="$PWD/tools" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+tools/golangci-lint run ./...
+```
+
+GitHub Actions runs the type checks, the linter, every Go test and the browser scenarios for each push to
+`dev` or `main` and for each pull request ([.github/workflows/ci.yml](.github/workflows/ci.yml)).
 
 ### Packaging
 

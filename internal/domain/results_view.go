@@ -359,9 +359,7 @@ func (m *Model) BuildVenueView(q DB) (*VenueView, error) {
 			}
 		}
 		view.Rings = append(view.Rings, vr)
-		for _, qr := range dv.Queue {
-			view.Recent = append(view.Recent, qr)
-		}
+		view.Recent = append(view.Recent, dv.Queue...)
 	}
 	sort.SliceStable(view.Recent, func(i, j int) bool { return view.Recent[i].Published.After(view.Recent[j].Published) })
 	if len(view.Recent) > 8 {

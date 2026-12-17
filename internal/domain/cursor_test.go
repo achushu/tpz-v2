@@ -18,7 +18,6 @@ type ringFixture struct {
 	entries map[string]string // letter -> entry id
 	head    store.Actor
 	tk      store.Actor
-	n       int
 }
 
 func newRing(t *testing.T) *ringFixture {

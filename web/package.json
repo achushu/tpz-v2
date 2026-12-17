@@ -11,7 +11,7 @@
   "dependencies": {
     "@playwright/test": "1.56.1",
     "esbuild": "0.25.10",
-    "preact": "10.26.9",
+    "preact": "10.26.10",
     "typescript": "5.9.3"
   },
   "devDependencies": {

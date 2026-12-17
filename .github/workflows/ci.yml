@@ -1,0 +1,76 @@
+# Checks every push to dev and main and every pull request: the client and the
+# program build, the linter is quiet, and all the tests pass, the crash, soak
+# and packaging tests and the browser scenarios included. It runs on Windows,
+# which is what the packages are built on and for.
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      # The runner's Git would check text out with CRLF, which gofmt refuses.
+      - run: git config --global core.autocrlf input
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # The program embeds web/dist, so nothing in Go compiles before this.
+      - name: Build the client
+        working-directory: web
+        run: |
+          npm ci
+          node build.mjs
+      - name: Type check
+        working-directory: web
+        run: |
+          node_modules/.bin/tsc --noEmit -p tsconfig.json
+          node_modules/.bin/tsc --noEmit -p e2e/tsconfig.json
+      - name: Build the program
+        run: |
+          go build ./...
+          go build -o tools/tpz.exe ./cmd/tpz
+
+      - name: Lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.16.0
+      - name: Third-party notices are current
+        run: go run ./tools/notices -check
+
+      - name: Go tests
+        run: go test ./...
+      - name: Browser scenarios
+        working-directory: web
+        run: node_modules/.bin/playwright test -c e2e/playwright.config.ts
+      - name: Keep the traces of failed scenarios
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-traces
+          path: web/**/test-results/
+          if-no-files-found: ignore

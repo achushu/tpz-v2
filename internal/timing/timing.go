@@ -110,14 +110,12 @@ type Page struct {
 }
 
 type publication struct {
-	entry   string
-	ring    string
-	event   string
-	seq     int64
-	stamp   store.Stamp
-	pair    map[string]bool // the entries of its pair, when paired
-	timed   *time.Duration
-	changeo bool
+	entry string
+	ring  string
+	seq   int64
+	stamp store.Stamp
+	pair  map[string]bool // the entries of its pair, when paired
+	timed *time.Duration
 }
 
 type interval struct{ from, to time.Time }

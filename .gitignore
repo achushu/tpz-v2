@@ -11,6 +11,8 @@ web/node_modules/
 web/dist/
 web/test-results/
 tools/tpz.exe
+tools/golangci-lint
+tools/golangci-lint.exe
 tools/comp/
 
 generate/data

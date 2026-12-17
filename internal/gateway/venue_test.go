@@ -127,7 +127,6 @@ func (v *venue) entry(r *vring, eventID, eventKey string, declared []string) str
 // connect seats a device in every seat of a ring and opens its display.
 func (v *venue) connect(r *vring) {
 	v.t.Helper()
-	t := v.t
 	r.hj = v.device(fmt.Sprintf("%s head", r.key), r.seats["Head judge"].ID)
 	r.tk = v.device(fmt.Sprintf("%s timekeeper", r.key), r.seats["Timekeeper"].ID)
 	r.judges = nil
@@ -142,7 +141,13 @@ func (v *venue) connect(r *vring) {
 	for _, j := range r.judges {
 		j.subscribe(ViewRing)
 	}
-	r.display = dial(t, v.ts)
+	v.openDisplay(r)
+}
+
+// openDisplay opens a ring's display on a connection of its own.
+func (v *venue) openDisplay(r *vring) {
+	v.t.Helper()
+	r.display = dial(v.t, v.ts)
 	r.display.send(Inbound{Type: MsgHello, Display: r.id})
 	r.display.expect(MsgWelcome)
 	r.display.subscribe(ViewDisplay + ":" + r.id)
@@ -187,10 +192,7 @@ func (v *venue) reconnectRing(r *vring) {
 	}
 	r.hj.subscribe(ViewRing)
 	r.display.close()
-	r.display = dial(v.t, v.ts)
-	r.display.send(Inbound{Type: MsgHello, Display: r.id})
-	r.display.expect(MsgWelcome)
-	r.display.subscribe(ViewDisplay + ":" + r.id)
+	v.openDisplay(r)
 }
 
 // current reads the ring's current entry from the head judge's view.

@@ -409,13 +409,14 @@ func TestOvernightIdle(t *testing.T) {
 		r.hj = v.reconnect(r.hj)
 		r.hj.subscribe(ViewRing)
 		r.tk = v.reconnect(r.tk)
+		v.openDisplay(r)
 	}
 	// The organizer's session did not expire either (22.5).
 	if code, _ := org.do("GET", "/api/session", ""); code != 200 {
 		t.Errorf("organizer session expired: %d", code)
 	}
 	// Resume: the readiness check reflects the morning — every seat held,
-	// connected and good (19.11, 19.12).
+	// connected and good, and every ring's display open (19.11, 19.12).
 	ts.Do(organizer, &domain.CompetitionStatus{Status: domain.StatusRunning})
 	var awake []*client
 	for _, r := range v.rings {

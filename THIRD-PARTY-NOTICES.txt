@@ -27,7 +27,7 @@ COMPONENTS
   modernc.org/mathutil v1.7.1
   modernc.org/memory v1.12.1
   modernc.org/sqlite v1.61.1
-  preact 10.26.9 (npm, in the client applications)
+  preact 10.26.10 (npm, in the client applications)
 
 ==============================================================================
 The Go standard library and runtime
@@ -3035,7 +3035,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-preact 10.26.9 (npm, in the client applications)
+preact 10.26.10 (npm, in the client applications)
 ==============================================================================
 
 --- LICENSE ---

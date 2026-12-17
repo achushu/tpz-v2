@@ -92,14 +92,14 @@ func TestDuplicateDelayedReorderedAndDroppedMessages(t *testing.T) {
 	}
 	// Reordered: two judges' scores and a timer start arrive in random
 	// orders across runs; the result is the same.
-	rand.Seed(1)
+	order := rand.New(rand.NewSource(1))
 	ops := []func(){
 		func() { sc.judges[1].command("score.submit", entry, domain.ScoreSubmit{Entry: entry, Value: "8.7"}) },
 		func() { sc.judges[2].command("score.submit", entry, domain.ScoreSubmit{Entry: entry, Value: "8.9"}) },
 		func() { sc.tk.command("timer.start", entry, domain.TimerStart{Entry: entry, At: sc.tk.now()}) },
 		func() { sc.judges[3].command("score.submit", entry, domain.ScoreSubmit{Entry: entry, Value: "8.6"}) },
 	}
-	rand.Shuffle(len(ops), func(i, j int) { ops[i], ops[j] = ops[j], ops[i] })
+	order.Shuffle(len(ops), func(i, j int) { ops[i], ops[j] = ops[j], ops[i] })
 	for _, op := range ops {
 		op()
 	}
