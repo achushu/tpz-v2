@@ -187,6 +187,7 @@ func serveOnce(args []string, next **handover) int {
 
 	// The start-up address warning (1.3).
 	last, _ := s.Meta(ctx, "last_address")
+	last = withoutDefaultPort(last) // earlier versions recorded the port always
 	if last != "" && last != address {
 		fmt.Fprintf(os.Stderr, "WARNING: this competition was last served on %s and is now on %s; devices hold their identity per address and will need to be seated again\n", last, address)
 	}
@@ -336,6 +337,16 @@ func qrText(address string) string {
 	return q.ToSmallString(false)
 }
 
+// withoutDefaultPort drops the port from an address when it is the one the
+// scheme implies, as a browser does: http://192.168.1.20:80 is shown, typed
+// and held as a device's server address as http://192.168.1.20.
+func withoutDefaultPort(address string) string {
+	if strings.HasPrefix(address, "https://") {
+		return strings.TrimSuffix(address, ":443")
+	}
+	return strings.TrimSuffix(address, ":80")
+}
+
 // serveAddress renders the listen address as the URL clients open.
 func serveAddress(scheme, addr string) string {
 	host, port, err := net.SplitHostPort(addr)
@@ -348,7 +359,7 @@ func serveAddress(scheme, addr string) string {
 			host = ips[0]
 		}
 	}
-	return fmt.Sprintf("%s://%s:%s", scheme, host, port)
+	return withoutDefaultPort(fmt.Sprintf("%s://%s:%s", scheme, host, port))
 }
 
 // lanAddresses lists the machine's other addresses: the ones after the
@@ -370,7 +381,7 @@ func otherAddresses(scheme, port string, ips []string) []string {
 		if i == 0 {
 			continue
 		}
-		out = append(out, fmt.Sprintf("%s://%s:%s", scheme, ip, port))
+		out = append(out, withoutDefaultPort(fmt.Sprintf("%s://%s:%s", scheme, ip, port)))
 	}
 	return out
 }
@@ -395,5 +406,3 @@ func lanIPs() []string {
 	}
 	return append(private, other...)
 }
-
-var _ = strings.TrimSpace

@@ -23,6 +23,10 @@ day are [operator-guide.md](operator-guide.md), [head-judge-guide.md](head-judge
 - **Firewall.** Allow inbound connections to the server's port (default 8080) on the venue LAN
   profile. The public feed listener (default 8081) is only for relays; block it from everything else
   or bind it to the relay's interface with `-feed-listen <address>:8081`.
+- **A shorter address.** `tpz serve -listen :80` serves on port 80, which nobody has to type: the
+  address is shown as `http://192.168.1.20`. With `-tls` the port to choose is 443. Choose before any
+  device is seated and start the server the same way every time: the port is part of the address that
+  devices hold their identity under (1.3).
 
 ## The network (C3)
 
