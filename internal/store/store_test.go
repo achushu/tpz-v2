@@ -428,3 +428,69 @@ func TestIsEmptyLocation(t *testing.T) {
 		t.Errorf("dir with a file: %v %v %v", empty, contents, err)
 	}
 }
+
+// TestViewsAndCommandsDoNotWaitForOneAnother (22.2): a long read through View
+// keeps its snapshot while commands are accepted, and no command, nor a read
+// of the other group, waits for it. A reading connection cannot write.
+func TestViewsAndCommandsDoNotWaitForOneAnother(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	s := open(t, t.TempDir(), nil)
+	must(s.Append(ctx, set("c1", "one", "n1")))
+	count := func(tx *sql.Tx) (n int) {
+		if err := tx.QueryRow("SELECT count(*) FROM log").Scan(&n); err != nil {
+			t.Error(err)
+		}
+		return n
+	}
+	err := s.View(ctx, Office, func(long *sql.Tx) error {
+		if n := count(long); n != 1 {
+			t.Errorf("%d entries, want 1", n)
+		}
+		must(s.Append(ctx, set("c2", "two", "n2")))
+		s.Read(ctx, func(tx *sql.Tx) error { count(tx); return nil })
+		// Both connections for requests at once, and each sees the command.
+		return s.View(ctx, Requests, func(a *sql.Tx) error {
+			return s.View(ctx, Requests, func(b *sql.Tx) error {
+				if x, y, z := count(a), count(b), count(long); x != 2 || y != 2 || z != 1 {
+					t.Errorf("%d and %d entries in the later reads and %d in the earlier, want 2, 2 and 1", x, y, z)
+				}
+				return nil
+			})
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []Readers{Office, Requests} {
+		err := s.View(ctx, r, func(tx *sql.Tx) error { _, err := tx.Exec("DELETE FROM notes"); return err })
+		if err == nil {
+			t.Errorf("readers %d wrote to the store", r)
+		}
+	}
+	if got := readNotes(t, s); len(got) != 2 {
+		t.Errorf("notes %v", got)
+	}
+}
+
+// TestCloseLeavesNoJournal: a store whose readers were used is one file again
+// when it is closed, which an update that copies the database relies on.
+func TestCloseLeavesNoJournal(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	s := must(Open(dir, notes{}, nil))
+	must(s.Append(ctx, set("c1", "one", "n1")))
+	for _, r := range []Readers{Office, Requests} {
+		if err := s.View(ctx, r, func(tx *sql.Tx) error { _, err := readEntries(tx, 0, 0); return err }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if _, err := os.Stat(filepath.Join(dir, DatabaseFile+suffix)); err == nil {
+			t.Errorf("%s was left", suffix)
+		}
+	}
+}

@@ -14,6 +14,7 @@ import (
 	"tpz/internal/domain"
 	"tpz/internal/feed"
 	"tpz/internal/health"
+	"tpz/internal/store"
 )
 
 // The public feed (Requirement 25, design §10.1): the public results view,
@@ -55,9 +56,9 @@ func (g *Server) limiter() *feed.Limiter {
 }
 
 // revision is the feed's current revision: the log's last sequence number,
-// which changes with every accepted command (25.7). It is read through the
-// open transaction, since the store runs on one connection.
-// A view's build is stamped with it too.
+// which changes with every accepted command (25.7). It is read in the
+// transaction that builds what it numbers. A view's build is stamped with it
+// too.
 func revision(tx *sql.Tx) (seq int64, err error) {
 	err = tx.QueryRow("SELECT coalesce(max(seq), 0) FROM log").Scan(&seq)
 	return seq, err
@@ -87,7 +88,7 @@ func (g *Server) serveFeed(w http.ResponseWriter, r *http.Request) {
 	var on bool
 	var view *domain.ResultsView
 	var rev int64
-	err := g.store.Read(r.Context(), func(tx *sql.Tx) error {
+	err := g.store.View(r.Context(), store.Requests, func(tx *sql.Tx) error {
 		comp, err := domain.GetCompetition(tx)
 		if err != nil {
 			return err
@@ -230,6 +231,7 @@ func (g *Server) serveFeedKeyIssue(w http.ResponseWriter, r *http.Request) {
 	}
 	g.Logf("relay key %q issued by %v", body.Name, r.Context().Value(userKey{}))
 	g.refreshOrganizers()
+	g.settleOffice()
 	writeJSON(w, http.StatusOK, map[string]string{"id": id, "name": body.Name, "key": plain})
 }
 
@@ -248,6 +250,7 @@ func (g *Server) serveFeedKeyRevoke(w http.ResponseWriter, r *http.Request) {
 		g.monitor.Clear("relay:"+id, "relay")
 	}
 	g.refreshOrganizers()
+	g.settleOffice()
 	writeJSON(w, http.StatusOK, map[string]string{"revoked": id})
 }
 

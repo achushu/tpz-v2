@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -75,10 +76,15 @@ type Server struct {
 	// AllowInsecureOrigins lets tests dial without an Origin check.
 	AllowInsecureOrigins bool
 	// Connections being served, for Close; closing refuses new ones.
-	serving sync.WaitGroup
-	closing bool
+	serving  sync.WaitGroup
+	closing  bool
+	stopping chan struct{} // closed with closing set, for what waits
 	// builds counts the views built, for their stamps.
 	builds atomic.Int64
+	// The passes over the office's connections, and what is kept between
+	// them (office.go).
+	office office
+	kept   struct{ manage, venue, results, public, deductions kept }
 	// reloadTold holds who was told to reload for running another version
 	// of the applications, so that each is told once (design §6.7).
 	reloadTold map[string]bool
@@ -96,7 +102,7 @@ type presence struct {
 
 // New makes a gateway. The monitor may be nil in tests that do not need it.
 func New(s *store.Store, m *domain.Model, mon *health.Monitor) *Server {
-	g := &Server{store: s, model: m, monitor: mon, conns: map[*conn]bool{}, presence: map[string]*presence{}, Logf: log.Printf}
+	g := &Server{store: s, model: m, monitor: mon, conns: map[*conn]bool{}, presence: map[string]*presence{}, stopping: make(chan struct{}), Logf: log.Printf}
 	g.handler = command.New(s, command.DomainPolicy{}, command.Management{Model: m})
 	g.handler.Logf = func(format string, args ...any) { g.Logf(format, args...) }
 	domain.DeviceOffline = g.offline
@@ -195,6 +201,18 @@ func writeError(w http.ResponseWriter, status int, message string) {
 func readValue[T any](ctx context.Context, s *store.Store, fn func(tx *sql.Tx) (T, error)) (T, error) {
 	var out T
 	err := s.Read(ctx, func(tx *sql.Tx) error {
+		var err error
+		out, err = fn(tx)
+		return err
+	})
+	return out, err
+}
+
+// requestValue is readValue for a request that may take long, read beside the
+// commands (store.Requests).
+func requestValue[T any](ctx context.Context, s *store.Store, fn func(tx *sql.Tx) (T, error)) (T, error) {
+	var out T
+	err := s.View(ctx, store.Requests, func(tx *sql.Tx) error {
 		var err error
 		out, err = fn(tx)
 		return err
@@ -380,15 +398,18 @@ func (g *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 	c.close()
 }
 
-// Close ends every connection and waits for their handlers to finish, so
-// that nothing of the gateway reads the store afterwards. The program calls
+// Close ends every connection and waits for their handlers and for the
+// office's pass to finish, so that nothing of the gateway reads the store afterwards. The program calls
 // it once it has stopped accepting requests: at exit, and before it hands
 // over to another version of itself (design §14), when the process lives on
 // with the store closed. Clients see what they see when a server stops and
 // reconnect by themselves (17.3).
 func (g *Server) Close() {
 	g.mu.Lock()
-	g.closing = true
+	if !g.closing {
+		g.closing = true
+		close(g.stopping)
+	}
 	conns := make([]*conn, 0, len(g.conns))
 	for c := range g.conns {
 		conns = append(conns, c)
@@ -457,7 +478,7 @@ func (g *Server) offline(device string) (time.Duration, bool) {
 
 // ---- commits and view refresh ----
 
-// onCommit refreshes every connection's views after a commit, and raises the
+// onCommit refreshes the views a commit can have touched, and raises the
 // organizer alert for a head judge handover (4.9).
 func (g *Server) onCommit(entries []store.Entry) {
 	for _, e := range entries {
@@ -477,13 +498,12 @@ func (g *Server) onCommit(entries []store.Entry) {
 	g.refresh(g.scopeOf(entries))
 }
 
-// scope names the connections a change can have touched (22.2): with 120
+// scope names the rings a change can have touched (22.2): with 120
 // devices, recomputing every connection's views on every commit would cost
 // more than the commit itself, so a change scoped to a ring refreshes that
-// ring's devices and display, plus the organizer, public and venue views
-// that span rings. all refreshes everything; neither all nor rings
-// refreshes the organizer's connections only, which is what the tick's
-// health figures need.
+// ring's devices and display. all refreshes every ring's; neither all nor
+// rings refreshes none, which is what the tick's health figures need. The
+// office's views, which span rings, follow every change by themselves.
 type scope struct {
 	all   bool
 	rings map[string]bool
@@ -571,11 +591,24 @@ func (g *Server) RefreshRing(ringID string) {
 	g.refresh(scope{rings: map[string]bool{ringID: true}})
 }
 
-// refreshOrganizers refreshes the organizer connections only.
-func (g *Server) refreshOrganizers() { g.refresh(scope{}) }
+// refreshOrganizers refreshes the office's connections only, after something
+// that no ring is shown.
+func (g *Server) refreshOrganizers() { g.askOffice() }
 
-// refresh recomputes and pushes the views of the connections in scope.
+// refresh recomputes and pushes the views of the rings' connections in scope,
+// and then asks for a pass over the office's. It runs on the goroutine that
+// committed, so the next command of that connection waits for it, and the
+// order is that of who is waited for: the head judge, the ring's display, the
+// other seats.
 func (g *Server) refresh(sc scope) {
+	g.refreshRings(sc)
+	g.askOffice()
+}
+
+func (g *Server) refreshRings(sc scope) {
+	if !sc.all && len(sc.rings) == 0 {
+		return
+	}
 	g.mu.Lock()
 	conns := make([]*conn, 0, len(g.conns))
 	for c := range g.conns {
@@ -583,31 +616,30 @@ func (g *Server) refresh(sc scope) {
 	}
 	g.mu.Unlock()
 	cache := g.newViewCache()
+	var order [3][]*conn // the head judges, the displays, the rest
 	for _, c := range conns {
 		p := c.peer()
-		organizer, public, display, device := p.organizer, p.public, p.display, p.device
-		if !sc.all {
+		switch {
+		case p.office():
+		case p.display != "":
+			if sc.all || sc.rings[p.display] {
+				order[1] = append(order[1], c)
+			}
+		case p.device != "":
+			// A seated device follows its ring; a device without a seat
+			// follows any change, since its join and status views are small.
+			// So does every device when the seats could not be read.
+			seat := cache.seats[p.device]
 			switch {
-			case organizer:
-			case len(sc.rings) == 0:
-				continue // the organizer's connections only
-			case public, display == "venue":
-			case display != "":
-				if !sc.rings[display] {
-					continue
-				}
-			case device != "":
-				// A seated device follows its ring; a device without a
-				// seat follows any change, since its join and status views
-				// are small. So does every device when the seats could not
-				// be read.
-				if seat := cache.seats[device]; seat != nil && !sc.rings[seat.RingID] {
-					continue
-				}
+			case seat != nil && !sc.all && !sc.rings[seat.RingID]:
+			case seat != nil && seat.Kind == domain.SeatHead:
+				order[0] = append(order[0], c)
 			default:
-				continue
+				order[2] = append(order[2], c)
 			}
 		}
+	}
+	for _, c := range slices.Concat(order[:]...) {
 		c.refresh(cache)
 	}
 }
@@ -678,7 +710,7 @@ func (g *Server) headJudgeHandover(e store.Entry) {
 		Message: fmt.Sprintf("head judge seat of %s moved from device %s to %s (%s)", ring, p.Replaced, p.Device, ground)})
 }
 
-// refreshAll recomputes subscribed views on every connection. Views are
+// refreshAll recomputes the subscribed views of every connection. Views are
 // computed once per distinct key per refresh and shared.
 func (g *Server) refreshAll() { g.refresh(scope{all: true}) }
 
@@ -699,7 +731,7 @@ func (g *Server) Tick() {
 		g.store.Read(context.Background(), func(tx *sql.Tx) error { g.configureBackups(tx); return nil })
 		g.Backups.Tick(context.Background())
 	}
-	// Only the health figures changed: the organizer's views (19.2).
+	// Only the health figures changed: the organizer's operations view (19.2).
 	g.refreshOrganizers()
 }
 

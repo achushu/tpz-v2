@@ -371,6 +371,7 @@ func (v *venue) crash() {
 	ts := v.ts
 	dir := ts.Store.Location()
 	ts.http.Close()
+	ts.g.Close() // what a crash would end with the program
 	ts.mon.Close()
 	ts.Store.Close()
 	w := domaintest.Open(t, dir, nil)
@@ -392,7 +393,7 @@ func (v *venue) crash() {
 	g.Version = ts.g.Version
 	srv := httptest.NewServer(g.Handler())
 	g.Address = srv.URL
-	t.Cleanup(func() { srv.Close(); mon.Close() }) // before the world closes its store
+	t.Cleanup(func() { g.Close(); srv.Close(); mon.Close() }) // before the world closes its store
 	ts.World, ts.g, ts.mon, ts.http = w, g, mon, srv
 	for _, r := range v.rings {
 		if r.hj != nil {

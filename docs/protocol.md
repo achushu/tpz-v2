@@ -61,9 +61,11 @@ the server writes the reason, "Time: over by 3.2 s".
 
 A view is complete state for one purpose, computed on the server after every commit for the connections
 the commit can have touched — a ring command, seat command or routine input refreshes that ring's
-devices and display together with the organizer's, public and venue views; a competition-wide change
-refreshes every connection; the heartbeat tick refreshes the organizer's connections only (22.2) — and
-filtered by the viewer's entitlement: a judge's `ring` view carries its own inputs only; the head judge's and the
+devices and display, a competition-wide change those of every ring (22.2). The organizer's, public and venue
+connections are refreshed apart from the rings, for any change and at the heartbeat tick, within about a
+second; changes in between share a refresh. The answer to an organizer's accepted command waits for it, two
+seconds at most, so the view of the change comes first. A view is filtered by the viewer's entitlement: a
+judge's `ring` view carries its own inputs only; the head judge's and the
 organizer's carry everything, with each seat's connection state (11.10). Views: `ring` (the seat's
 ring; the organizer may name one as `ring:<id>`), `display:<ring id>`, `ops` (organizer only), `join`,
 and `me` (a device's own status: its seat and ring now, whether it stands by for a ring, and whether it

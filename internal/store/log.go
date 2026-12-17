@@ -217,10 +217,11 @@ func (s *Store) FindCommand(ctx context.Context, id string) (*Entry, error) {
 }
 
 // Entries returns log entries with seq > after, at most limit (0 for all), in
-// order.
+// order. The log is long at the end of a day: this is for requests (View), not
+// for commands.
 func (s *Store) Entries(ctx context.Context, after int64, limit int) ([]Entry, error) {
 	var entries []Entry
-	err := s.Read(ctx, func(tx *sql.Tx) error {
+	err := s.View(ctx, Requests, func(tx *sql.Tx) error {
 		var err error
 		entries, err = readEntries(tx, after, limit)
 		return err

@@ -174,6 +174,6 @@ func newHTTP(t *testing.T, g *Server) string {
 	t.Helper()
 	srv := httptest.NewServer(g.Handler())
 	g.Address = srv.URL
-	t.Cleanup(srv.Close)
+	t.Cleanup(func() { g.Close(); srv.Close() })
 	return srv.URL
 }

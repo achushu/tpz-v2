@@ -515,6 +515,9 @@ func (c *conn) handleCommand(ctx context.Context, in Inbound) {
 	} else {
 		ans = c.g.handler.Handle(ctx, env)
 	}
+	if ans.Accepted && c.peer().organizer {
+		c.g.settleOffice()
+	}
 	c.send(Outbound{Type: MsgAnswer, Answer: &ans})
 }
 
@@ -670,18 +673,25 @@ func (c *conn) compute(view string, cache *viewCache) (built, error) {
 			return d, nil
 		}
 	}
+	if view == ViewManage && !organizer {
+		return built{}, errors.New("the management view is the organizer's")
+	}
+	if k, build := c.g.keptView(view, organizer); k != nil {
+		return k.get(ctx, c.g, store.Office, build)
+	}
+	read := c.g.store.Read
+	if p.office() {
+		read = func(ctx context.Context, fn func(tx *sql.Tx) error) error {
+			return c.g.store.View(ctx, store.Office, fn)
+		}
+	}
 	var b built
-	err := c.g.store.Read(ctx, func(tx *sql.Tx) error {
+	err := read(ctx, func(tx *sql.Tx) error {
 		var v any
 		var err error
-		// The stamp comes first. SQLite settles what a transaction sees at its
-		// first read, so the number is that of the state the view is built
-		// from; and what the view takes from outside the store it reads after
-		// its place among the builds is given, so a later build has it as new.
-		if b.stamp.seq, err = revision(tx); err != nil {
+		if b, err = c.g.stamped(tx); err != nil {
 			return err
 		}
-		b.stamp.build = c.g.builds.Add(1)
 		switch {
 		case view == ViewJoin:
 			v, err = domain.GetJoinInfo(tx, c.g.model.Rulesets())
@@ -707,17 +717,6 @@ func (c *conn) compute(view string, cache *viewCache) (built, error) {
 				return errors.New("the operations view is the organizer's")
 			}
 			v, err = c.g.opsView(tx)
-		case view == ViewManage:
-			if !organizer {
-				return errors.New("the management view is the organizer's")
-			}
-			v, err = c.g.model.BuildManageView(tx)
-		case view == ViewResults:
-			// The organizer's copy, or the public copy, empty until the
-			// organizer makes results public (15.7); it fills in live.
-			v, err = c.g.model.BuildResultsView(tx, domain.ResultsOptions{Organizer: organizer, Public: c.g.resultsPublic(tx)})
-		case view == ViewVenue || view == ViewDisplay+":venue":
-			v, err = c.g.model.BuildVenueView(tx)
 		case strings.HasPrefix(view, ViewDisplay+":"):
 			v, err = c.g.model.BuildDisplayView(tx, strings.TrimPrefix(view, ViewDisplay+":"))
 		case view == ViewRing || strings.HasPrefix(view, ViewRing+":"):
@@ -764,6 +763,19 @@ func (c *conn) compute(view string, cache *viewCache) (built, error) {
 		cache.data[key] = b
 		cache.mu.Unlock()
 	}
+	return b, nil
+}
+
+// stamped begins a build in its read: it returns the build's stamp with no
+// data yet. It must be the first thing that is read. SQLite settles what a
+// transaction sees at its first read, so the number is that of the state the
+// view is built from; and what the view takes from outside the store it reads
+// after its place among the builds is given, so a later build has it as new.
+func (g *Server) stamped(tx *sql.Tx) (b built, err error) {
+	if b.stamp.seq, err = revision(tx); err != nil {
+		return built{}, err
+	}
+	b.stamp.build = g.builds.Add(1)
 	return b, nil
 }
 

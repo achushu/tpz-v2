@@ -65,7 +65,7 @@ func newTestServer(t *testing.T) *testServer {
 	ts.g.Logf = func(format string, args ...any) { t.Logf(format, args...) }
 	ts.http = httptest.NewServer(ts.g.Handler())
 	ts.g.Address = ts.http.URL
-	t.Cleanup(func() { ts.http.Close(); ts.mon.Close() }) // before the world closes its store
+	t.Cleanup(func() { ts.g.Close(); ts.http.Close(); ts.mon.Close() }) // before the world closes its store
 
 	l := w.Lakeside(nil)
 	ts.ring, ts.entries, ts.seats = l.Ring.ID, l.Entries, l.Ring.Seats

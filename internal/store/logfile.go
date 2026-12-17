@@ -60,9 +60,10 @@ func (s *Store) Export(ctx context.Context, w io.Writer, info ExportInfo) (*Mani
 	tmp := filepath.Join(s.location, fmt.Sprintf(".export-%d.sqlite", time.Now().UnixNano()))
 	defer os.Remove(tmp)
 	// VACUUM INTO refuses to run inside a transaction and wants the target
-	// absent; it reads one consistent snapshot of the database and the WAL.
+	// absent; it reads one consistent snapshot of the database and the WAL, and
+	// a connection that only reads may do it, so that no command waits.
 	s.exchange.RLock()
-	_, err := s.db.ExecContext(ctx, "VACUUM INTO ?", filepath.ToSlash(tmp))
+	_, err := s.readers[Requests].ExecContext(ctx, "VACUUM INTO ?", filepath.ToSlash(tmp))
 	s.exchange.RUnlock()
 	if err != nil {
 		return nil, fmt.Errorf("copying the store: %w", err)
@@ -448,7 +449,7 @@ func (s *Store) exchangeDatabase(ctx context.Context, from string) (err error) {
 		}
 	}()
 
-	if err := s.db.Close(); err != nil {
+	if err := s.closeFiles(); err != nil {
 		return err
 	}
 	for _, p := range DatabaseFiles(s.location) {
@@ -463,11 +464,9 @@ func (s *Store) exchangeDatabase(ctx context.Context, from string) (err error) {
 			return err
 		}
 	}
-	db, err := openDB(filepath.Join(s.location, DatabaseFile), false)
-	if err != nil {
+	if err := s.openFiles(); err != nil {
 		return err
 	}
-	s.db = db
 	return s.initialise(ctx)
 }
 
@@ -475,7 +474,7 @@ func (s *Store) exchangeDatabase(ctx context.Context, from string) (err error) {
 // there of the restored one goes first, its journal too, which the store's
 // own must not be opened with.
 func (s *Store) undoExchange(aside string, moved []string, placing bool) error {
-	s.db.Close()
+	s.closeFiles()
 	if placing {
 		for _, p := range DatabaseFiles(s.location) {
 			if err := insist(func() error { return os.Remove(p) }); err != nil {
@@ -488,11 +487,9 @@ func (s *Store) undoExchange(aside string, moved []string, placing bool) error {
 			return err
 		}
 	}
-	db, err := openDB(filepath.Join(s.location, DatabaseFile), false)
-	if err != nil {
+	if err := s.openFiles(); err != nil {
 		return err
 	}
-	s.db = db
 	os.RemoveAll(aside)
 	return nil
 }

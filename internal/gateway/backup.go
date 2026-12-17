@@ -39,7 +39,7 @@ func (g *Server) configureBackups(tx *sql.Tx) {
 // server and its competition.
 func (g *Server) exportInfo() store.ExportInfo {
 	info := store.ExportInfo{ServerAddress: g.Address, Program: "tpz " + g.Version}
-	g.store.Read(context.Background(), func(tx *sql.Tx) error {
+	g.store.View(context.Background(), store.Requests, func(tx *sql.Tx) error {
 		if c, _ := domain.GetCompetition(tx); c != nil {
 			info.Competition = c.Name
 		}
@@ -135,6 +135,7 @@ func (g *Server) serveRestore(w http.ResponseWriter, r *http.Request) {
 		g.OnRestore()
 	}
 	g.refreshAll()
+	g.settleOffice()
 	g.Logf("restored %q (%d log entries, exported %s)", m.Competition, m.LastSeq, m.ExportedAt.Format(time.RFC3339))
 	writeJSON(w, http.StatusOK, map[string]any{"competition": m.Competition, "last_seq": m.LastSeq, "exported_at": m.ExportedAt, "message": fmt.Sprintf("restored %q with %d log entries; sign in with the competition's organizer account", m.Competition, m.LastSeq)})
 }

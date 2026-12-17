@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"tpz/internal/domain"
+	"tpz/internal/store"
 )
 
 // Results exports (15.5, 15.6, 24.8) and the per-routine detail the results
@@ -29,7 +30,7 @@ func (g *Server) authOrPublic(inputs bool, h func(w http.ResponseWriter, r *http
 			}
 		}
 		var pub domain.PublicOptions
-		g.store.Read(r.Context(), func(tx *sql.Tx) error {
+		g.store.View(r.Context(), store.Requests, func(tx *sql.Tx) error {
 			if comp, _ := domain.GetCompetition(tx); comp != nil {
 				pub = domain.PublicOptionsOf(comp.Settings)
 			}
@@ -91,7 +92,7 @@ func (g *Server) serveResultsCSV(w http.ResponseWriter, r *http.Request, organiz
 	detail := r.URL.Query().Get("detail") == "1"
 	var view *domain.ResultsView
 	details := map[string]*routineDetail{}
-	err := g.store.Read(r.Context(), func(tx *sql.Tx) error {
+	err := g.store.View(r.Context(), store.Requests, func(tx *sql.Tx) error {
 		var err error
 		view, err = g.model.BuildResultsView(tx, domain.ResultsOptions{Organizer: organizer, Public: true})
 		if err != nil || !detail {
@@ -174,7 +175,7 @@ func components(c map[string]string) string {
 
 // serveAllAroundCSV exports the all-around standings (24.8).
 func (g *Server) serveAllAroundCSV(w http.ResponseWriter, r *http.Request, organizer bool) {
-	view, err := readValue(r.Context(), g.store, func(tx *sql.Tx) (*domain.ResultsView, error) {
+	view, err := requestValue(r.Context(), g.store, func(tx *sql.Tx) (*domain.ResultsView, error) {
 		return g.model.BuildResultsView(tx, domain.ResultsOptions{Organizer: organizer, Public: true})
 	})
 	if err != nil {
@@ -322,7 +323,7 @@ func (d *routineDetail) adjustmentsText() string {
 
 func (g *Server) serveRoutineDetail(w http.ResponseWriter, r *http.Request, organizer bool) {
 	var d *routineDetail
-	err := g.store.Read(r.Context(), func(tx *sql.Tx) error {
+	err := g.store.View(r.Context(), store.Requests, func(tx *sql.Tx) error {
 		entry, err := domain.GetEntry(tx, r.PathValue("entry"))
 		if err != nil || entry == nil {
 			return err
@@ -345,22 +346,24 @@ func (g *Server) serveRoutineDetail(w http.ResponseWriter, r *http.Request, orga
 // counted against each ranked entry's result, for the organizer's standings
 // (15.8). It is a request and not part of the results view because each
 // entry costs a calculation: the organizer's page asks when it shows the
-// standings and again when they change.
+// standings and again when they change. They follow from the log alone, so they
+// are worked out once for however many pages ask.
 func (g *Server) serveResultDeductions(w http.ResponseWriter, r *http.Request) {
-	entries, err := readValue(r.Context(), g.store, func(tx *sql.Tx) (map[string]domain.StandingDeductions, error) {
-		return g.model.ResultDeductions(tx)
+	b, err := g.kept.deductions.get(r.Context(), g, store.Requests, func(tx *sql.Tx) (any, error) {
+		entries, err := g.model.ResultDeductions(tx)
+		return map[string]any{"entries": entries}, err
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not read the deductions")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"entries": entries})
+	writeJSON(w, http.StatusOK, b.data)
 }
 
 // serveResultsJSON is the results view over HTTP, for the printable page
 // and anything that does not keep a connection (15.5, 15.7).
 func (g *Server) serveResultsJSON(w http.ResponseWriter, r *http.Request, organizer bool) {
-	view, err := readValue(r.Context(), g.store, func(tx *sql.Tx) (*domain.ResultsView, error) {
+	view, err := requestValue(r.Context(), g.store, func(tx *sql.Tx) (*domain.ResultsView, error) {
 		return g.model.BuildResultsView(tx, domain.ResultsOptions{Organizer: organizer, Public: true})
 	})
 	if err != nil {

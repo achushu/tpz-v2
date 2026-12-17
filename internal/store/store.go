@@ -68,13 +68,14 @@ type AsideTable struct {
 type Store struct {
 	location string
 	db       *sql.DB
+	readers  [readerGroups]*sql.DB // read-only, by Readers; see View
 	model    Model
 	clock    Clock
 	aside    map[string]bool
 
 	mu sync.Mutex // serialises writers; SQLite allows one at a time
 
-	// exchange is held for reading by every use of db, from its beginning to
+	// exchange is held for reading by every use of db and readers, from its beginning to
 	// its end, and for writing by Replace while it puts another database in
 	// this one's place. Closing db does not wait for a transaction in
 	// progress, and on Windows a file that is open cannot be moved. It is taken
@@ -87,6 +88,30 @@ type Store struct {
 		sync.Mutex
 		fns []func([]Entry)
 	}
+}
+
+// Readers names a group of read-only connections, which share nothing with
+// the connection the commands use or with one another: however long a read
+// takes, only its own group waits for it (22.2).
+type Readers int
+
+const (
+	// Office is the one connection of the screens nobody in a ring waits for:
+	// the organizer's, the public results' and the venue-wide display's.
+	Office Readers = iota
+	// Requests is for what is asked for now and then and may take long:
+	// results, exports, the audit trail, timing, the public feed.
+	Requests
+
+	readerGroups
+)
+
+// connections is how many reads of a group run at once; the next one waits.
+func (r Readers) connections() int {
+	if r == Requests {
+		return 2
+	}
+	return 1
 }
 
 // Subscribe registers fn to be called, after each committed transaction,
@@ -129,21 +154,54 @@ func Open(location string, model Model, clock Clock) (*Store, error) {
 	if err := os.MkdirAll(filepath.Join(location, DevicesFolder), 0o755); err != nil {
 		return nil, err
 	}
-	db, err := openDB(filepath.Join(location, DatabaseFile), false)
-	if err != nil {
+	s := &Store{location: location, model: model, clock: clock, aside: map[string]bool{}}
+	if err := s.openFiles(); err != nil {
 		return nil, err
 	}
-	s := &Store{location: location, db: db, model: model, clock: clock, aside: map[string]bool{}}
 	if a, ok := model.(Aside); ok {
 		for _, t := range a.AsideSchema() {
 			s.aside[t.Name] = true
 		}
 	}
 	if err := s.initialise(context.Background()); err != nil {
-		db.Close()
+		s.closeFiles()
 		return nil, err
 	}
 	return s, nil
+}
+
+// openFiles opens the store's connections to its database. The reading ones
+// touch the file when they are first used, which must be after initialise.
+func (s *Store) openFiles() error {
+	path := filepath.Join(s.location, DatabaseFile)
+	db, err := openDB(path, false)
+	if err != nil {
+		return err
+	}
+	var readers [readerGroups]*sql.DB
+	for r := range readerGroups {
+		if readers[r], err = openDB(path, true); err != nil {
+			for _, opened := range readers[:r] {
+				opened.Close()
+			}
+			db.Close()
+			return err
+		}
+		readers[r].SetMaxOpenConns(r.connections())
+	}
+	s.db, s.readers = db, readers
+	return nil
+}
+
+// closeFiles closes the store's connections, the writing one last: SQLite
+// tidies the journal away with the last connection to a database, and one
+// that only reads cannot.
+func (s *Store) closeFiles() error {
+	var errs []error
+	for _, r := range s.readers {
+		errs = append(errs, r.Close())
+	}
+	return errors.Join(append(errs, s.db.Close())...)
 }
 
 // openDB opens one SQLite file. The pragmas here are per connection and do
@@ -164,7 +222,8 @@ func openDB(path string, readOnly bool) (*sql.DB, error) {
 		return nil, err
 	}
 	// One connection: writes are serialised anyway, and a single connection
-	// keeps session pragmas and transactions simple.
+	// keeps session pragmas and transactions simple. openFiles allows a group
+	// of readers more.
 	db.SetMaxOpenConns(1)
 	return db, nil
 }
@@ -318,7 +377,7 @@ func (s *Store) Now() Stamp { return s.clock.Now() }
 func (s *Store) Close() error {
 	s.exchange.RLock()
 	defer s.exchange.RUnlock()
-	return s.db.Close()
+	return s.closeFiles()
 }
 
 // Meta reads an operational setting kept with the store but outside the log
@@ -348,11 +407,27 @@ func (s *Store) SetMeta(ctx context.Context, key, value string) error {
 	return err
 }
 
-// Read runs a read-only transaction over the current state and the log.
+// Read runs a read-only transaction over the current state and the log, on
+// the connection the commands use: it is for commands and for what the rings
+// wait for, and it must be short, since every command waits for it. Anything
+// else is read through View.
 func (s *Store) Read(ctx context.Context, fn func(tx *sql.Tx) error) error {
+	return s.read(ctx, func() *sql.DB { return s.db }, fn)
+}
+
+// View runs a read-only transaction like Read's on a connection of the group
+// given. It sees every command accepted before its first query, and no command
+// waits for it.
+func (s *Store) View(ctx context.Context, r Readers, fn func(tx *sql.Tx) error) error {
+	return s.read(ctx, func() *sql.DB { return s.readers[r] }, fn)
+}
+
+// read is Read and View over the connections that db returns, which is asked
+// under the exchange lock since Replace changes them.
+func (s *Store) read(ctx context.Context, db func() *sql.DB, fn func(tx *sql.Tx) error) error {
 	s.exchange.RLock()
 	defer s.exchange.RUnlock()
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := db().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return err
 	}

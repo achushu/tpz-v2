@@ -121,7 +121,7 @@ func (g *Server) serveImportPreview(w http.ResponseWriter, r *http.Request) {
 	if !readBody(w, r, &req) {
 		return
 	}
-	preview, err := readValue(r.Context(), g.store, func(tx *sql.Tx) (*importer.Preview, error) {
+	preview, err := requestValue(r.Context(), g.store, func(tx *sql.Tx) (*importer.Preview, error) {
 		return importer.Plan(tx, g.model.Rulesets(), []byte(req.Source), req.Options)
 	})
 	if err != nil {
@@ -144,6 +144,7 @@ func (g *Server) serveImportApply(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": userMessage(err), "preview": preview})
 		return
 	}
+	g.settleOffice()
 	writeJSON(w, http.StatusOK, map[string]any{"preview": preview})
 }
 
@@ -155,7 +156,7 @@ func (g *Server) serveCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var problems compfile.Problems
-	g.store.Read(r.Context(), func(tx *sql.Tx) error {
+	g.store.View(r.Context(), store.Requests, func(tx *sql.Tx) error {
 		_, problems = compfile.Check([]byte(req.Source), &compfile.StoreContext{Q: tx, Rulesets: g.model.Rulesets()})
 		return nil
 	})
@@ -174,7 +175,7 @@ func (g *Server) serveCheck(w http.ResponseWriter, r *http.Request) {
 
 func (g *Server) serveExportFile(w http.ResponseWriter, r *http.Request) {
 	var out []byte
-	err := g.store.Read(r.Context(), func(tx *sql.Tx) error {
+	err := g.store.View(r.Context(), store.Requests, func(tx *sql.Tx) error {
 		f, err := importer.Export(tx, "exported from Ten Point Zero "+g.Version+" on "+time.Now().Format("2006-01-02"))
 		if err != nil {
 			return err
@@ -203,7 +204,7 @@ func (g *Server) serveExportLog(w http.ResponseWriter, r *http.Request) {
 
 func (g *Server) serveRulesets(w http.ResponseWriter, r *http.Request) {
 	var out []domain.ManageRuleset
-	g.store.Read(r.Context(), func(tx *sql.Tx) error {
+	g.store.View(r.Context(), store.Requests, func(tx *sql.Tx) error {
 		out = g.model.ManageRulesets(tx)
 		return nil
 	})
@@ -228,6 +229,7 @@ func (g *Server) serveRulesetAdd(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, userMessage(err))
 		return
 	}
+	g.settleOffice()
 	writeJSON(w, http.StatusOK, map[string]any{"ref": cmd.Ref})
 }
 
@@ -238,7 +240,7 @@ func (g *Server) serveReadiness(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{})
 		return
 	}
-	rep, err := readValue(r.Context(), g.store, func(tx *sql.Tx) (*health.Report, error) {
+	rep, err := requestValue(r.Context(), g.store, func(tx *sql.Tx) (*health.Report, error) {
 		return g.monitor.Readiness(tx, g.model, g.Checks, g.IsConnected)
 	})
 	if err != nil {
@@ -281,6 +283,7 @@ func (g *Server) serveDismissAlert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	g.refreshOrganizers()
+	g.settleOffice()
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -376,7 +379,7 @@ func (g *Server) serveAudit(w http.ResponseWriter, r *http.Request) {
 	}
 	if event := q.Get("event"); event != "" {
 		f.entries = map[string]bool{event: true}
-		g.store.Read(r.Context(), func(tx *sql.Tx) error {
+		g.store.View(r.Context(), store.Requests, func(tx *sql.Tx) error {
 			entries, _ := domain.ListEntries(tx, event)
 			for _, e := range entries {
 				f.entries[e.ID] = true
@@ -388,7 +391,7 @@ func (g *Server) serveAudit(w http.ResponseWriter, r *http.Request) {
 		f.rings = map[string]bool{ring: true}
 		f.seats = map[string]bool{}
 		f.entries = map[string]bool{}
-		g.store.Read(r.Context(), func(tx *sql.Tx) error {
+		g.store.View(r.Context(), store.Requests, func(tx *sql.Tx) error {
 			seats, _ := domain.ListSeats(tx, ring)
 			for _, s := range seats {
 				f.seats[s.ID] = true
@@ -439,7 +442,7 @@ func (g *Server) serveResultReplay(w http.ResponseWriter, r *http.Request) {
 	entry := r.PathValue("entry")
 	seq, _ := strconv.Atoi(r.PathValue("seq"))
 	var rec *domain.ResultRecord
-	g.store.Read(r.Context(), func(tx *sql.Tx) error {
+	g.store.View(r.Context(), store.Requests, func(tx *sql.Tx) error {
 		rs, _ := domain.ListResults(tx, entry)
 		for i := range rs {
 			if rs[i].Seq == seq {

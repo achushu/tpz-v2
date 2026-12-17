@@ -134,7 +134,7 @@ func Build(ctx context.Context, s *store.Store, m *domain.Model, now time.Time) 
 		return nil, err
 	}
 	page := &Page{At: now, DefaultCycle: DefaultCycle, Outlier: DefaultOutlier}
-	err = s.Read(ctx, func(tx *sql.Tx) error { return page.build(tx, m, entries, now) })
+	err = s.View(ctx, store.Requests, func(tx *sql.Tx) error { return page.build(tx, m, entries, now) })
 	return page, err
 }
 
