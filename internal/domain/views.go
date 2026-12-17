@@ -958,6 +958,84 @@ func DisplayOptionsOf(s Settings) DisplayOptions {
 	return o
 }
 
+// displayResults builds results as a display shows them. It works out an
+// event's standings once, for the rank of each of its results and for the
+// standings mode.
+type displayResults struct {
+	m      *Model
+	q      DB
+	opts   DisplayOptions
+	ranked map[string]*EventStandings
+}
+
+func (m *Model) newDisplayResults(q DB, opts DisplayOptions) *displayResults {
+	return &displayResults{m: m, q: q, opts: opts, ranked: map[string]*EventStandings{}}
+}
+
+func (b *displayResults) standings(eventID string) (*EventStandings, error) {
+	if es, ok := b.ranked[eventID]; ok {
+		return es, nil
+	}
+	ev, err := GetEvent(b.q, eventID)
+	if err != nil || ev == nil {
+		return nil, err
+	}
+	es, err := b.m.EventStandings(b.q, ev, nil)
+	if err != nil {
+		return nil, err
+	}
+	b.ranked[eventID] = es
+	return es, nil
+}
+
+// detail adds to a result what the display shows beside its value.
+func (b *displayResults) detail(dr *DisplayResult, rec *ResultRecord) error {
+	calc := b.m.publishedCalculation(b.q, rec)
+	if calc == nil {
+		return nil
+	}
+	dr.Deductions, dr.Adjustments = panelDeductions(calc), resultAdjustments(calc)
+	if b.opts.ShowScores {
+		dr.Scores = displayScores(calc, rec.ID, b.opts.RandomizeScores)
+	}
+	if b.opts.ShowRank && slices.Contains(calc.Def.Presentation.Display.Show, ruleset.DisplayRank) {
+		es, err := b.standings(calc.Event.ID)
+		if err != nil {
+			return err
+		}
+		if es != nil {
+			for _, s := range es.Ranked {
+				if s.Result == rec.ID {
+					dr.Rank, dr.Tied = s.Rank, s.Tied
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// queued is a result of a display's queue with what is shown of it.
+func (b *displayResults) queued(qr QueuedResult) (DisplayResult, error) {
+	dr := DisplayResult{QueuedResult: qr}
+	if entry, _ := GetEntry(b.q, qr.EntryID); entry != nil {
+		if comp, _ := GetCompetitor(b.q, entry.CompetitorID); comp != nil {
+			dr.Competitor = viewCompetitor(comp)
+		}
+		if ev, _ := GetEvent(b.q, entry.EventID); ev != nil {
+			dr.Event = ev.Name
+		}
+	}
+	for _, rec := range mustResults(ListResults(b.q, qr.EntryID)) {
+		if rec.ID == qr.ResultID {
+			dr.Ruleset, dr.Value, dr.Components, dr.Status = rec.Ruleset, rec.Value, rec.Components, rec.Status
+			if err := b.detail(&dr, &rec); err != nil {
+				return dr, err
+			}
+		}
+	}
+	return dr, nil
+}
+
 // BuildDisplayView builds a ring's display view.
 func (m *Model) BuildDisplayView(q DB, ringID string) (*DisplayView, error) {
 	ring, err := GetRing(q, ringID)
@@ -974,54 +1052,14 @@ func (m *Model) BuildDisplayView(q DB, ringID string) (*DisplayView, error) {
 		opts = DisplayOptionsOf(comp.Settings)
 	}
 	view.Language, view.ResultTime = opts.Language, opts.ResultTime
-	// An event's standings are worked out once, for the rank of each of its
-	// results and for the standings mode.
-	ranked := map[string]*EventStandings{}
-	standingsOf := func(eventID string) (*EventStandings, error) {
-		if es, ok := ranked[eventID]; ok {
-			return es, nil
-		}
-		ev, err := GetEvent(q, eventID)
-		if err != nil || ev == nil {
-			return nil, err
-		}
-		es, err := m.EventStandings(q, ev, nil)
-		if err != nil {
-			return nil, err
-		}
-		ranked[eventID] = es
-		return es, nil
-	}
-	// detail adds to a result what the display shows beside its value.
-	detail := func(dr *DisplayResult, rec *ResultRecord) error {
-		if calc := m.publishedCalculation(q, rec); calc != nil {
-			dr.Deductions, dr.Adjustments = panelDeductions(calc), resultAdjustments(calc)
-			if opts.ShowScores {
-				dr.Scores = displayScores(calc, rec.ID, opts.RandomizeScores)
-			}
-			if opts.ShowRank && slices.Contains(calc.Def.Presentation.Display.Show, ruleset.DisplayRank) {
-				es, err := standingsOf(calc.Event.ID)
-				if err != nil {
-					return err
-				}
-				if es != nil {
-					for _, s := range es.Ranked {
-						if s.Result == rec.ID {
-							dr.Rank, dr.Tied = s.Rank, s.Tied
-						}
-					}
-				}
-			}
-		}
-		return nil
-	}
+	results := m.newDisplayResults(q, opts)
 	if mode, message, err := DisplayModeOf(q, ringID); err == nil {
 		view.Mode, view.Message = mode, message
 	}
 	if last, err := lastRingResult(q, ringID); err == nil && last != "" {
 		if rec, _ := LatestResult(q, last); rec != nil {
 			dr := displayResult(q, rec)
-			if err := detail(&dr, rec); err != nil {
+			if err := results.detail(&dr, rec); err != nil {
 				return nil, err
 			}
 			view.LastResult = &dr
@@ -1062,23 +1100,11 @@ func (m *Model) BuildDisplayView(q DB, ringID string) (*DisplayView, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, qr := range queue {
-		dr := DisplayResult{QueuedResult: qr}
-		if entry, _ := GetEntry(q, qr.EntryID); entry != nil {
-			if comp, _ := GetCompetitor(q, entry.CompetitorID); comp != nil {
-				dr.Competitor = viewCompetitor(comp)
-			}
-			if ev, _ := GetEvent(q, entry.EventID); ev != nil {
-				dr.Event = ev.Name
-			}
-		}
-		for _, rec := range mustResults(ListResults(q, qr.EntryID)) {
-			if rec.ID == qr.ResultID {
-				dr.Ruleset, dr.Value, dr.Components, dr.Status = rec.Ruleset, rec.Value, rec.Components, rec.Status
-				if err := detail(&dr, &rec); err != nil {
-					return nil, err
-				}
-			}
+	// Every build carries the whole queue, so only what can still be shown.
+	for _, qr := range StillToShow(queue, opts.ResultTime) {
+		dr, err := results.queued(qr)
+		if err != nil {
+			return nil, err
 		}
 		view.Queue = append(view.Queue, dr)
 	}
@@ -1093,7 +1119,7 @@ func (m *Model) BuildDisplayView(q DB, ringID string) (*DisplayView, error) {
 			}
 		}
 		if eventID != "" {
-			es, err := standingsOf(eventID)
+			es, err := results.standings(eventID)
 			if err != nil {
 				return nil, err
 			}

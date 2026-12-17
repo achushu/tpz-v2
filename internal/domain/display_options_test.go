@@ -2,9 +2,13 @@ package domain
 
 import (
 	"database/sql"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"pgregory.net/rapid"
 
 	"tpz/internal/engine"
 )
@@ -275,4 +279,71 @@ func TestDisplayLiveDeductionsAndDifficulty(t *testing.T) {
 		t.Errorf("ten-point routine %+v", v.Current)
 	}
 	r.verify()
+}
+
+// 14.3, 23.11: what StillToShow leaves out of the queue is never on the screen
+// again. From the newest publication on, at any moment and for any result
+// time, the display shows the same result until the same moment with what is
+// left as with the whole queue.
+func TestStillToShowShowsWhatTheWholeQueueShows(t *testing.T) {
+	rapid.Check(t, func(rt *rapid.T) {
+		var queue []QueuedResult
+		wall := at(0).Wall
+		for i := range rapid.IntRange(0, 12).Draw(rt, "results") {
+			wall = wall.Add(time.Duration(rapid.IntRange(0, 40).Draw(rt, "gap")) * time.Second)
+			queue = append(queue, QueuedResult{Pos: i, ResultID: fmt.Sprint("r", i), Published: wall})
+		}
+		resultTime := time.Duration(rapid.IntRange(0, 30).Draw(rt, "result time")) * time.Second
+		left := StillToShow(queue, resultTime)
+		if len(queue) > 0 && len(left) == 0 {
+			rt.Fatal("the newest result was left out")
+		}
+		for s := 0; s <= 12*30; s++ {
+			now := wall.Add(time.Duration(s) * time.Second)
+			whole, until := Showing(queue, now, resultTime)
+			got, gotUntil := Showing(left, now, resultTime)
+			if (whole == nil) != (got == nil) || whole != nil && whole.ResultID != got.ResultID || !until.Equal(gotUntil) {
+				rt.Fatalf("at +%d s: %+v until %v, with the whole queue %+v until %v", s, got, gotUntil, whole, until)
+			}
+		}
+	})
+}
+
+// A ring's display is sent the results it can still have to show and not the
+// day's, while the venue-wide display keeps its recent results (14.3, 14.7).
+func TestDisplayViewLeavesOutResultsAlreadyShown(t *testing.T) {
+	r := newRing(t)
+	d, e := r.entries["d"], r.entries["e"]
+	publishAt := func(entry, value string, sec float64) {
+		t.Helper()
+		r.goTo(entry)
+		r.scores(entry, value, value, value, value, value)
+		r.must(r.as(r.head, "", &Publish{Entry: entry, Result: value, Confirm: Confirmed, At: at(sec)}))
+	}
+	shown := func() string {
+		var out []string
+		for _, q := range r.display().Queue {
+			out = append(out, r.letterOf(q.EntryID)+" "+q.Value)
+		}
+		return strings.Join(out, ", ")
+	}
+	publishAt(d, "8.00", 500)
+	publishAt(e, "9.00", 515) // d still has 5 of its 20 seconds
+	if got := shown(); got != "d 8.00, e 9.00" {
+		t.Errorf("published 15 s apart: %s", got)
+	}
+	r.do(&CompetitionUpdate{Settings: Settings{SettingDisplayResultSeconds: 15.0}})
+	if got := shown(); got != "e 9.00" {
+		t.Errorf("with 15 s each, d was over when e was published: %s", got)
+	}
+	r.read(func(tx *sql.Tx) error {
+		v, err := r.m.BuildVenueView(tx)
+		if err != nil {
+			return err
+		}
+		if len(v.Recent) != 2 || v.Recent[0].EntryID != e || v.Recent[1].EntryID != d || v.Recent[1].Value != "8.00" || len(v.Recent[1].Scores) != 5 {
+			t.Errorf("venue's recent results %+v", v.Recent)
+		}
+		return nil
+	})
 }

@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"os"
 	"runtime"
 	"sort"
 	"sync"
@@ -15,6 +14,7 @@ import (
 
 	"tpz/internal/domain"
 	"tpz/internal/health"
+	"tpz/internal/loadtest"
 	"tpz/internal/store"
 )
 
@@ -27,9 +27,10 @@ import (
 // and an access point restart, then resumes it (22.3, 22.5–22.7, 19.10–19.12).
 //
 // Both run in compressed time: the health monitor's clock is advanced
-// between heartbeat waves. By default the day is sampled (a few routines
-// per ring, a heartbeat wave every three minutes); TPZ_SOAK=full judges
-// every entry with a wave every ten seconds.
+// between heartbeat waves. TestCapacityDay is a load test and runs only when
+// TPZ_LOAD asks for it (package loadtest): 1 samples the day (a few routines
+// per ring, a heartbeat wave every three minutes), full judges every entry
+// with a wave every ten seconds.
 
 type fakeNow struct {
 	mu sync.Mutex
@@ -121,14 +122,14 @@ func p95(ds []time.Duration) time.Duration {
 }
 
 func TestCapacityDay(t *testing.T) {
-	if testing.Short() {
-		t.Skip("short")
-	}
-	full := os.Getenv("TPZ_SOAK") == "full"
+	full := loadtest.Only(t)
 	const rings, judges, competitors, eventsPerRing, entriesPerEvent = 8, 10, 500, 5, 50
 	setupStart := time.Now()
 	v := newVenue(t, rings, judges)
 	ts := v.ts
+	// A routine takes a second here, not minutes, so a result's time on the
+	// display is as much shorter: at 20 s they would pile up all day.
+	ts.Do(organizer, &domain.CompetitionUpdate{Settings: domain.Settings{domain.SettingDisplayResultSeconds: 0.2}})
 	// 500 competitors in 2,000 entries: five USWU events of fifty per ring,
 	// each competitor entered in four events (22.1).
 	var comps []string
@@ -294,13 +295,14 @@ func TestCapacityDay(t *testing.T) {
 		t.Errorf("publish latency p95 %s", p)
 	}
 	// 22.4: bounded growth. The log grows only with commands; the health
-	// history is compacted to a sample a minute past the first hour; memory
-	// does not follow the number of heartbeats.
+	// history is compacted to a sample a minute past the last hour, once an
+	// hour, so up to two hours are there in full; memory does not follow the
+	// number of heartbeats.
 	if perEntry := (bytesAfter - bytesBefore) / (seqAfter - seqBefore); perEntry > 8<<10 {
 		t.Errorf("%d bytes per log entry", perEntry)
 	}
 	devices := len(all)
-	if limit := devices * (int(time.Hour/step) + hours*60 + 50); rows > limit {
+	if limit := devices * (int(2*time.Hour/step) + hours*60 + 50); rows > limit {
 		t.Errorf("%d health samples kept, limit %d", rows, limit)
 	}
 	if heapAfter > heapBefore+128<<20 {

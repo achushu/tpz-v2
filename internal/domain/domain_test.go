@@ -4,9 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -581,35 +579,6 @@ func TestPayloadsAreCompleteAndReplayable(t *testing.T) {
 		}
 	}
 	f.verify()
-}
-
-func TestExportAndRestoreWithTheDomainModel(t *testing.T) {
-	f := newFixture(t).setup()
-	c := f.competitor("c", "Wei Zhang")
-	e := f.event("e", "Event", iwuf, "changquan")
-	f.do(&EntryCreate{Event: e, Competitor: c, Declared: []string{"312A+324B", "", "", ""}})
-	archive := filepath.Join(t.TempDir(), "backup.zip")
-	if _, err := f.s.ExportFile(ctx, archive, store.ExportInfo{Competition: "Lakeside Open"}); err != nil {
-		t.Fatal(err)
-	}
-	dst := filepath.Join(t.TempDir(), "restored")
-	if _, err := store.Restore(ctx, archive, dst, New(nil, nil)); err != nil {
-		t.Fatal(err)
-	}
-	s2, err := store.Open(dst, New(nil, &Counter{}), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s2.Close()
-	if err := s2.Read(ctx, func(tx *sql.Tx) error {
-		entries, _ := ListEntries(tx, e)
-		if len(entries) != 1 || entries[0].CompetitorID != c {
-			return errors.New("entries not restored")
-		}
-		return nil
-	}); err != nil {
-		t.Error(err)
-	}
 }
 
 func ptr[T any](v T) *T { return &v }

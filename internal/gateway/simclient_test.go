@@ -97,6 +97,7 @@ func dial(t *testing.T, ts *testServer) *client {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ws.SetReadLimit(-1) // a browser has none; the library would stop at 32 KB
 	start := time.Now()
 	c := &client{t: t, ws: ws, in: make(chan Outbound, 256), views: map[string]json.RawMessage{}, revs: map[string]int{}, mono: func() time.Duration { return time.Since(start) }}
 	rctx, cancel := context.WithCancel(ctx)

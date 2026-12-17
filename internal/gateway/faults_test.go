@@ -271,17 +271,25 @@ func TestDeviceClocksAreIrrelevant(t *testing.T) {
 	ts := sc.ts
 	entry := ts.entries[0]
 	sc.next("")
-	// The timekeeper's device clock is 7 minutes ahead; the head judge's 3
-	// minutes behind and it jumps by an hour mid-routine. Neither matters:
-	// taps are stamped from the estimator, which never reads the wall clock.
+	// The timekeeper's device clock is 7 minutes ahead; the head judge's is 3
+	// minutes behind and is set forward by an hour mid-routine. Each device
+	// reports its offset, and the taps here carry the wrong wall clock too,
+	// which the application's never do: a server that read either would make
+	// the routine 50 minutes long.
+	tkOffset, hjOffset := 7*time.Minute, -3*time.Minute
+	sc.tk.heartbeat(health.Figures{AppVersion: "test", Visible: true, WallOffset: tkOffset})
+	sc.hj.heartbeat(health.Figures{AppVersion: "test", Visible: true, WallOffset: hjOffset})
 	start := sc.tk.now()
+	start.Wall = start.Wall.Add(tkOffset)
 	if ans := sc.tk.command("timer.start", entry, domain.TimerStart{Entry: entry, At: start}); !ans.Accepted {
 		t.Fatal(ans)
 	}
 	time.Sleep(120 * time.Millisecond)
 	// A jump is reported in the figures and rated, but changes no result.
-	sc.hj.heartbeat(health.Figures{AppVersion: "test", Visible: true, WallJump: time.Hour})
+	hjOffset += time.Hour
+	sc.hj.heartbeat(health.Figures{AppVersion: "test", Visible: true, WallOffset: hjOffset, WallJump: time.Hour})
 	stop := sc.hj.now()
+	stop.Wall = stop.Wall.Add(hjOffset)
 	if ans := sc.hj.command("timer.stop", entry, domain.TimerStop{Entry: entry, At: stop}); !ans.Accepted {
 		t.Fatal(ans)
 	}

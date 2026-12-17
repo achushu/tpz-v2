@@ -145,6 +145,10 @@ create entry/beg-cq/reg-1043`
 	if !p.First {
 		t.Error("the preview of an import into an empty competition is not marked as the first")
 	}
+	// As JSON, a record that will be created names no existing one.
+	if b, err := json.Marshal(p); err != nil || !strings.Contains(string(b), `"action":"create"`) || strings.Contains(string(b), "existing") {
+		t.Errorf("preview JSON: %v %s", err, b)
+	}
 
 	_, entries := f.apply(src, Options{})
 	if len(entries) != 15 {
@@ -702,15 +706,6 @@ func TestNormalize(t *testing.T) {
 	}
 	if Normalize("Zhang Wei") == Normalize("Wei Zhang") {
 		t.Error("word order is not folded")
-	}
-}
-
-func TestPreviewIsJSON(t *testing.T) {
-	f := newFixture(t)
-	p := f.plan(readTestdata(t), Options{})
-	b, err := json.Marshal(p)
-	if err != nil || !strings.Contains(string(b), `"action":"create"`) || strings.Contains(string(b), "existing") {
-		t.Errorf("preview JSON: %v %s", err, b)
 	}
 }
 

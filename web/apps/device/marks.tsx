@@ -50,7 +50,7 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
     if (done) { setWasDone(true); setReopened(false); changedSinceDone.current = false; }
     else if (wasDone && !changedSinceDone.current) setReopened(true);
   }, [done]);
-  const lastTap = useRef(0);
+  const lastTap = useRef(-Infinity); // none yet: the clock it is compared with starts at 0 with the page
   const [failed, setFailed] = useState<Record<string, string>>({});
   // The code last sent for each mark, which the server's view may not show yet.
   const sentCodes = useRef<Record<string, string>>({});
@@ -101,7 +101,7 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
     changedSinceDone.current = true;
     sentCodes.current[m.id] = next;
     const a = await s.command('mark.code', routine.entry, { entry: routine.entry, mark: markID, code: next });
-    if (!a.accepted) { delete sentCodes.current[m.id]; setFailed((f) => ({ ...f, [m.id]: rejection(a) })); }
+    if (!a.accepted) { if (sentCodes.current[m.id] === next) delete sentCodes.current[m.id]; setFailed((f) => ({ ...f, [m.id]: rejection(a) })); }
     else setFailed((f) => { const o = { ...f }; delete o[m.id]; return o; });
   };
 
@@ -122,12 +122,14 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
   const all: { mark: Mark; local?: { status: 'sending' | 'failed'; reason?: string } }[] = serverMarks.map((m) => ({ mark: m }));
   for (const k of Object.keys(local)) if (!serverMarks.some((m) => m.id === k)) all.push({ mark: local[k].mark, local: local[k] });
   all.sort((a, b) => a.mark.at.mono - b.mark.at.mono || a.mark.at.wall.localeCompare(b.mark.at.wall));
-  // A mark has its code when the server has one and the box does not say otherwise: it shows
-  // that code, or another valid one that is on its way and was not refused.
+  // A mark has its code when the box shows the one the server has, or the one last sent and not
+  // refused. The server's view may be older than what was sent: a code deleted and typed again is
+  // followed by the view without it, which must not take Submit back under the judge's finger.
+  // Commands arrive in the order they were sent, so Submit comes to the server after the code.
   const coded = (m: Mark): boolean => {
     const shown = codes[m.id];
-    if (!m.code) return false;
-    return shown === undefined || shown === m.code || (!!def && !!findCode(def, panel.codes || '', shown) && !failed[m.id]);
+    if (shown === undefined || shown === m.code) return !!m.code;
+    return shown !== '' && shown === sentCodes.current[m.id];
   };
   const uncoded = serverMarks.filter((m) => !coded(m)).length + Object.keys(local).length;
 

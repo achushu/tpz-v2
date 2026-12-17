@@ -201,13 +201,23 @@ A change to the client is not in the program until both steps have run again. Th
 
 ```sh
 go vet ./...
-go test -short ./...     # leaves out the crash, soak and packaging tests
-go test ./...            # everything
+go test -short ./...     # leaves out the crash, overnight and packaging tests too
+go test ./...            # everything but the load tests
 
 cd web
 node_modules/.bin/tsc --noEmit -p tsconfig.json
 node_modules/.bin/playwright test -c e2e/playwright.config.ts   # runs tools/tpz.exe in the installed Chrome
 ```
+
+The load tests, a venue day with 120 devices and 2,000 entries and a relay with 500 viewers, are skipped
+unless `TPZ_LOAD` is set. They are for a release candidate, on a machine doing nothing else, because what
+they measure depends on it (PowerShell: `$env:TPZ_LOAD = "full"` first, and remove it afterwards):
+
+```sh
+TPZ_LOAD=full go test -count=1 -p 1 -timeout 60m ./internal/gateway ./internal/relay -run "TestCapacityDay|TestRelayServesFiveHundredViewers"
+```
+
+`TPZ_LOAD=1` samples the venue day instead of judging every entry.
 
 The race detector (`go test -race`) is the only thing that needs cgo and a C compiler.
 
@@ -219,8 +229,8 @@ GOTOOLCHAIN=go1.26.12 GOBIN="$PWD/tools" go install github.com/golangci/golangci
 tools/golangci-lint run ./...
 ```
 
-GitHub Actions runs the type checks, the linter, every Go test and the browser scenarios for each push to
-`dev` or `main` and for each pull request ([.github/workflows/ci.yml](.github/workflows/ci.yml)).
+GitHub Actions runs the type checks, the linter, the Go tests without the load tests and the browser
+scenarios for each push to `dev` or `main` and for each pull request ([.github/workflows/ci.yml](.github/workflows/ci.yml)).
 
 ### Packaging
 

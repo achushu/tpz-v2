@@ -148,6 +148,6 @@ firewall, and recorded there.
 ## Capacity
 
 The relay holds no per-viewer state and answers a viewer that already has the current revision with a
-304 and no body, so a phone polling every two seconds costs one small request. The build's load test
-serves 500 simulated viewers (2,500 requests) from one relay in well under a second (25.13); on venue
-Wi-Fi the access point, not the relay, is the limit.
+304 and no body, so a phone polling every two seconds costs one small request. The load test run on a
+release candidate serves 500 simulated viewers (2,500 requests) from one relay in well under a second
+(25.13); on venue Wi-Fi the access point, not the relay, is the limit.

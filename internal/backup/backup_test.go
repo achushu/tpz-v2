@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -80,13 +81,14 @@ func TestScheduledAndOnDemandBackupsAreLogFilesAndBounded(t *testing.T) {
 		now = now.Add(15 * time.Minute)
 		b.Tick(ctx)
 	}
-	names := list(t, dir)
-	if len(names) != 4 || !strings.Contains(strings.Join(names, " "), "-manual") {
-		t.Errorf("kept %v", names)
+	want := []string{
+		"competition-log-20261108-091600-manual.zip",
+		"competition-log-20261108-093100.zip",
+		"competition-log-20261108-094600.zip",
+		"competition-log-20261108-100100.zip",
 	}
-	// The pruned file was the first scheduled one.
-	if strings.Contains(strings.Join(names, " "), "090000") && !strings.Contains(strings.Join(names, " "), "091500.zip") {
-		t.Errorf("wrong file pruned: %v", names)
+	if names := list(t, dir); !slices.Equal(names, want) { // the one of 09:15 went
+		t.Errorf("kept %v, want %v", names, want)
 	}
 	// Each backup restores (2.12).
 	dst := filepath.Join(t.TempDir(), "restored")

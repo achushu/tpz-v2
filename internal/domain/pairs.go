@@ -303,6 +303,26 @@ func Showing(queue []QueuedResult, now time.Time, resultTime time.Duration) (*Qu
 	return nil, time.Time{}
 }
 
+// StillToShow is the part of the queue a display can still have to show: from
+// the last result that found the screen free. Whatever is before it had had
+// its full time when that result was published, so leaving it out changes
+// nothing that Showing answers from then on, and a display's view stays the
+// size of what is waiting and does not grow with the day.
+func StillToShow(queue []QueuedResult, resultTime time.Duration) []QueuedResult {
+	from := 0
+	var end time.Time
+	for i := range queue {
+		start := queue[i].Published
+		if start.Before(end) {
+			start = end
+		} else {
+			from = i
+		}
+		end = start.Add(resultTime)
+	}
+	return queue[from:]
+}
+
 // ClearDisplayQueue is used by a display mode change (14.5): the only thing
 // that cuts a result short.
 func ClearDisplayQueue(tx *sql.Tx, ringID string) error {

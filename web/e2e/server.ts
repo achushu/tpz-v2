@@ -116,7 +116,7 @@ export class Server {
   log(): string { return this.output; }
 }
 
-export interface JoinInfo { competition: string; join_code_required: boolean; rings: { id: string; name: string; seats: { id: string; kind: string; label: string; held: boolean }[] }[] }
+export interface JoinInfo { competition: string; join_code_required: boolean; rings: { id: string; name: string; seats: { id: string; kind: string; label: string; held: boolean; position?: string }[] }[] }
 
 export async function joinInfo(url: string): Promise<JoinInfo> {
   const r = await fetch(url + '/api/join');

@@ -109,10 +109,7 @@ func TestUSWUStandingsSpreadTieBreakSharedRankAndManualResolution(t *testing.T) 
 	r.scores(g, "8.50", "8.50", "8.50", "8.50", "8.50")
 	r.publish(g)
 	es = r.standings(us)
-	if got := ranks(es); got != "G:1 E:2= F:2= D:4" {
-		// G: spread 0 beats spread 0.2; E and F tie again as a pair so the resolution applies.
-		t.Logf("standings %s", got)
-	}
+	// G: spread 0 beats spread 0.2; E and F tie again as a pair so the resolution applies.
 	if got := ranks(es); got != "G:1 F:2* E:3* D:4" {
 		t.Fatalf("standings after G %s", got)
 	}

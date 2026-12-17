@@ -3,6 +3,7 @@ package relay
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -16,12 +17,15 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"tpz/internal/loadtest"
 )
 
 // Relay mode (Requirement 25.8–25.13, 25.16; design §10.2, §13 "Public
 // feed and relay"): freshness within the limit, the stale banner and
 // recovery when the link is cut and restored, restart with the last copy,
-// no forwarding path of any kind, and 500 viewers.
+// no forwarding path of any kind, and 500 viewers (a load test: run only
+// when TPZ_LOAD asks for it).
 
 // fakeFeed stands in for the server's feed listener.
 type fakeFeed struct {
@@ -258,6 +262,7 @@ func firstLine(s string) string {
 }
 
 func TestRelayServesFiveHundredViewers(t *testing.T) {
+	loadtest.Only(t)
 	f := newFakeFeed(t)
 	r := newRelay(t, f, time.Hour, time.Hour)
 	if err := r.FetchOnce(context.Background()); err != nil {
@@ -266,6 +271,21 @@ func TestRelayServesFiveHundredViewers(t *testing.T) {
 	web := httptest.NewServer(r.Handler())
 	defer web.Close()
 	client := &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: 600, MaxConnsPerHost: 0}, Timeout: 10 * time.Second}
+	// On a busy machine the system refuses some connections of such a burst
+	// before the relay sees them. A browser asks again, and so does this, for
+	// a connection that could not be made only: a request the relay took and
+	// did not answer is a failure.
+	var redials atomic.Int64
+	get := func(url string) (*http.Response, error) {
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+			resp, err := client.Get(url)
+			var op *net.OpError
+			if err == nil || !errors.As(err, &op) || op.Op != "dial" || time.Now().After(deadline) {
+				return resp, err
+			}
+			redials.Add(1)
+		}
+	}
 	const viewers = 500
 	var wg sync.WaitGroup
 	var failures atomic.Int64
@@ -279,11 +299,7 @@ func TestRelayServesFiveHundredViewers(t *testing.T) {
 			time.Sleep(time.Duration(i) * 400 * time.Microsecond) // viewers arrive over 200 ms
 			rev := int64(0)
 			for n := 0; n < 5; n++ {
-				resp, err := client.Get(fmt.Sprintf("%s/relay/state?revision=%d", web.URL, rev))
-				if err != nil {
-					time.Sleep(50 * time.Millisecond)
-					resp, err = client.Get(fmt.Sprintf("%s/relay/state?revision=%d", web.URL, rev))
-				}
+				resp, err := get(fmt.Sprintf("%s/relay/state?revision=%d", web.URL, rev))
 				if err != nil {
 					firstErr.CompareAndSwap(nil, err.Error())
 					failures.Add(1)
@@ -313,7 +329,7 @@ func TestRelayServesFiveHundredViewers(t *testing.T) {
 	if elapsed > 15*time.Second {
 		t.Errorf("%d viewers took %s", viewers, elapsed)
 	}
-	t.Logf("%d viewers, %d requests in %s", viewers, 5*viewers, elapsed)
+	t.Logf("%d viewers, %d requests in %s, %d connections made again", viewers, 5*viewers, elapsed, redials.Load())
 }
 
 func TestConfigDefaultsFileAndValidation(t *testing.T) {

@@ -3,7 +3,7 @@
 // single-step confirmation dialog (20.4), the keypad (7.9) and the language
 // switch (20.5).
 import type { ComponentChildren } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Connection, NoticeItem, Ping } from '../sync/sync';
 import { language, languages, loadLanguage, t } from './i18n';
 import { Store, useStore, useTick } from './store';
@@ -138,7 +138,8 @@ export function Modal(props: { onClose: () => void; testid?: string; class?: str
   const close = useRef(props.onClose);
   close.current = props.onClose;
   const pressed = useRef(false);
-  useEffect(() => {
+  // Before the dialog is painted, so that an Escape pressed as it appears is not lost.
+  useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close.current(); };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);

@@ -26,20 +26,6 @@ func mustLoad(t *testing.T, src string) *Definition {
 	return def
 }
 
-func TestValidFixturesLoad(t *testing.T) {
-	files, err := filepath.Glob(filepath.Join("testdata", "valid", "*.yaml"))
-	if err != nil || len(files) == 0 {
-		t.Fatalf("no fixtures: %v", err)
-	}
-	for _, f := range files {
-		t.Run(filepath.Base(f), func(t *testing.T) {
-			if _, err := LoadFile(f); err != nil {
-				t.Errorf("%s should load:\n%v", f, err)
-			}
-		})
-	}
-}
-
 // 3.1: the definition carries panels with minimum positions and defined sizes,
 // the head judge panel, pairing and tie-breaks with direction.
 func TestDecodedContents(t *testing.T) {

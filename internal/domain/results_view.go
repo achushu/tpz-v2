@@ -338,6 +338,7 @@ func (m *Model) BuildVenueView(q DB) (*VenueView, error) {
 	if err != nil {
 		return nil, err
 	}
+	var recent []QueuedResult
 	for _, r := range rings {
 		if r.Status != StatusActive {
 			continue
@@ -359,11 +360,21 @@ func (m *Model) BuildVenueView(q DB) (*VenueView, error) {
 			}
 		}
 		view.Rings = append(view.Rings, vr)
-		view.Recent = append(view.Recent, dv.Queue...)
+		queue, err := DisplayQueue(q, r.ID)
+		if err != nil {
+			return nil, err
+		}
+		recent = append(recent, queue...)
 	}
-	sort.SliceStable(view.Recent, func(i, j int) bool { return view.Recent[i].Published.After(view.Recent[j].Published) })
-	if len(view.Recent) > 8 {
-		view.Recent = view.Recent[:8]
+	// The newest eight of the venue, chosen before anything of them is built.
+	sort.SliceStable(recent, func(i, j int) bool { return recent[i].Published.After(recent[j].Published) })
+	results := m.newDisplayResults(q, opts)
+	for _, qr := range recent[:min(len(recent), 8)] {
+		dr, err := results.queued(qr)
+		if err != nil {
+			return nil, err
+		}
+		view.Recent = append(view.Recent, dr)
 	}
 	return view, nil
 }

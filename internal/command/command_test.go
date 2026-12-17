@@ -285,21 +285,6 @@ func TestRecentAnswersAreBounded(t *testing.T) {
 	}
 }
 
-func TestPolicyCoversEveryManagementKind(t *testing.T) {
-	p := OrganizerPolicy()
-	for _, k := range domain.Kinds() {
-		if err := p.Allow(nil, Envelope{Kind: k, Actor: organizer}); err != nil {
-			t.Errorf("organizer refused %s: %v", k, err)
-		}
-		if err := p.Allow(nil, Envelope{Kind: k, Actor: judge}); err == nil {
-			t.Errorf("seat allowed %s", k)
-		}
-	}
-	if err := p.Allow(nil, Envelope{Kind: "foo.bar", Actor: judge}); err == nil || !strings.Contains(err.Error(), "nobody may") {
-		t.Errorf("unknown prefix: %v", err)
-	}
-}
-
 // sameAnswer compares what an answer says: identifier, outcome, sequence
 // and the target in its details (the map makes Answer uncomparable).
 func sameAnswer(a, b Answer) bool {

@@ -1,7 +1,9 @@
 # Checks every push to dev and main and every pull request: the client and the
-# program build, the linter is quiet, and all the tests pass, the crash, soak
-# and packaging tests and the browser scenarios included. It runs on Windows,
-# which is what the packages are built on and for.
+# program build, the linter is quiet, and the tests pass, the crash, overnight
+# and packaging tests and the browser scenarios included. The load tests are
+# not: they are for release candidates, on a machine left to itself
+# (TPZ_LOAD, README.md). It runs on Windows, which is what the packages are
+# built on and for.
 name: CI
 
 on:

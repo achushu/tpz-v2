@@ -112,6 +112,8 @@ once it is stopped, who stopped it (`start`, `stop`), each as a seat's `kind` an
 the organizer's routine also carries `time_deductions`: the adjustments that are time deductions
 (6.7), each with the adjustment's `id`, its `value`, `which` (`over` or `under`) and `seconds`. The display's carries the result
 queue with each result's publish time, the last result, the standings and the organizer's mode (14.3-14.5).
+The queue holds what can still have to be shown: results whose time was over when a later one was
+published are not in it.
 Each result carries the `ruleset` it was published under, by which it is shown, its `deductions` in the order they occurred in the routine, the head judge's
 after them, and its `adjustments`; its judges' `scores`, of every score panel, where the organizer
 has them listed, each `{panel, value}` with no position and `dropped` when the panel's rule left it

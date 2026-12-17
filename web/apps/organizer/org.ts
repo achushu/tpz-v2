@@ -78,9 +78,11 @@ export async function command(kind: string, target: string, payload: unknown, un
     state.update((s) => ({ ...s, error: a.message! }));
     return a;
   }
+  const before = state.get().error;
   const a = await sync().command(kind, target, payload);
   if (a.accepted) {
-    state.update((s) => ({ ...s, error: '', undo: undo ? s.undo.concat(undo).slice(-20) : s.undo }));
+    // An error raised since this was sent belongs to something later, and stays.
+    state.update((s) => ({ ...s, error: s.error === before ? '' : s.error, undo: undo ? s.undo.concat(undo).slice(-20) : s.undo }));
   } else if (a.code !== 'needs-confirmation') {
     state.update((s) => ({ ...s, error: rejection(a) }));
   }

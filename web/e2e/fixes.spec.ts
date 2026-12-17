@@ -481,3 +481,76 @@ test('a pair timed and audited apart, a rename undone, the last all-around event
     await server.dispose();
   }
 });
+
+// A code deleted and typed again (8.8) while the server's answer is on its way. Its messages are
+// held, and then let through as far as the view in which the mark has no code: that is older than
+// what the judge typed, so it must not take Submit back, or a tap on it just then is lost.
+test('a code typed again before the server has caught up', async ({ browser }) => {
+  const server = new Server(18125);
+  const contexts: BrowserContext[] = [];
+  const errors: string[] = [];
+  let holding = false;
+  const held: string[] = [];
+  let deliver: (m: string) => void = () => undefined;
+  /** The code of the one mark in a view of the ring; null for any other message. */
+  const codeIn = (m: string): string | null => {
+    const view = JSON.parse(m) as { type: string; data?: { current?: { inputs?: { Marks?: { code?: string }[] | null } }[] | null } };
+    const marks = view.type === 'view' ? view.data?.current?.[0]?.inputs?.Marks : null;
+    return marks && marks.length === 1 ? marks[0].code || '' : null;
+  };
+  try {
+    server.setup(resolve(root, 'examples', 'sample-competition.yaml'), [{ key: 'ring-1', judges: 10 }, { key: 'ring-2', judges: 5 }], { auto_advance: false });
+    await server.start();
+    const ring = (await joinInfo(server.url)).rings.find((r) => r.name === 'Ring 1')!;
+    const sit = async (seat: string, slow = false): Promise<Page> => {
+      const context = await browser.newContext({ viewport: tablet });
+      contexts.push(context);
+      const page = await context.newPage();
+      page.on('pageerror', (e) => errors.push(e.message));
+      if (slow) {
+        await page.routeWebSocket(/\/ws$/, (ws) => {
+          deliver = (m) => ws.send(m);
+          ws.connectToServer().onMessage((m) => { if (holding) held.push(String(m)); else ws.send(m); });
+        });
+      }
+      await page.goto(`${server.url}/?ring=${ring.id}&seat=${seat}`);
+      await expect(page.getByTestId('connection')).toHaveAttribute('data-state', 'connected', { timeout: 15_000 });
+      return page;
+    };
+    await sit(ring.seats.find((s) => s.kind === 'head')!.id);
+    const judge = await sit(ring.seats.find((s) => (s.position || '').startsWith('A'))!.id, true);
+    const submit = judge.getByTestId('done');
+    const code = judge.getByTestId('mark-code');
+    const point = judge.getByTestId('mark-point'); // drawn from the server's view
+    // The first tap counts however soon after the page has loaded it comes (8.1).
+    await judge.getByTestId('mark').click();
+    await code.fill('10');
+    await expect(point).toHaveAttribute('data-code', '10');
+    await expect(submit).toBeEnabled();
+
+    holding = true;
+    await code.fill('');
+    await expect(submit).toBeDisabled();
+    await expect.poll(() => held.some((m) => codeIn(m) === '')).toBe(true);
+    await code.fill('10');
+    await expect.poll(() => held.some((m) => codeIn(m) === '10')).toBe(true);
+    await expect(submit).toBeEnabled();
+    for (let code: string | null = null; code !== '';) {
+      const m = held.shift()!;
+      code = codeIn(m);
+      deliver(m);
+    }
+    await expect(point).toHaveAttribute('data-code', '');
+    expect(await submit.isEnabled()).toBe(true);
+    await expect(submit).toHaveText('Submit');
+    await submit.click();
+    while (held.length) deliver(held.shift()!);
+    holding = false;
+    await expect(submit).toHaveText('Done');
+    await expect(point).toHaveAttribute('data-code', '10');
+    expect(errors).toEqual([]);
+  } finally {
+    for (const c of contexts) await c.close().catch(() => undefined);
+    await server.dispose();
+  }
+});
