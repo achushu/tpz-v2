@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"tpz/internal/domain"
 	"tpz/internal/health"
@@ -204,6 +205,46 @@ func TestOperationsEndpoints(t *testing.T) {
 	if m := j.expect(MsgNoticeS); m.Notice.Kind != "ready" {
 		t.Errorf("judge got %+v", m.Notice)
 	}
+}
+
+// The readiness check covers each ring's display beside its seats (19.11):
+// none is a warning, one is judged by the figures it sends.
+func TestReadinessCoversTheRingsDisplay(t *testing.T) {
+	ts := newTestServer(t)
+	c := &httpClient{t: t, base: ts.http.URL, token: ts.organizerToken()}
+	wait := func(verdict, detail string) {
+		t.Helper()
+		var got []health.Item
+		for deadline := time.Now().Add(patience(5 * time.Second)); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			var rep health.Report
+			c.getJSON("/api/ops/readiness", &rep)
+			got = nil
+			for _, i := range rep.Items {
+				if i.Ring == ts.ring && i.Subject == "Display" {
+					got = append(got, i)
+				}
+			}
+			if len(got) == 1 && got[0].Verdict == verdict && strings.Contains(got[0].Detail, detail) {
+				return
+			}
+		}
+		t.Fatalf("display items %+v, want one %s with %q", got, verdict, detail)
+	}
+	wait(health.Warn, "no display")
+	// The venue board is no ring's display.
+	board := dial(t, ts)
+	board.send(Inbound{Type: MsgHello, Display: "venue"})
+	board.expect(MsgWelcome)
+	wait(health.Warn, "no display")
+	disp := dial(t, ts)
+	disp.send(Inbound{Type: MsgHello, Display: ts.ring})
+	disp.expect(MsgWelcome)
+	disp.heartbeat(health.Figures{Visible: true})
+	wait(health.Pass, "connected and good")
+	disp.heartbeat(health.Figures{Visible: false})
+	wait(health.Fail, "background")
+	disp.close()
+	wait(health.Warn, "no display")
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }

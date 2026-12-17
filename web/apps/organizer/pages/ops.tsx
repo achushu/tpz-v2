@@ -234,6 +234,8 @@ function ReadinessPanel(props: { rings: OpsRing[] }) {
   const [ring, setRing] = useState('');
   const load = async () => { const r = await api<Readiness>('GET', '/api/ops/readiness'); if (r.ok) setRep(r.data); };
   usePoll(load, 5000);
+  // An item names its ring by id, as everything the server sends does.
+  const ringName = (id: string) => { const r = props.rings.find((x) => x.ring.id === id); return r ? r.ring.name : id; };
   const items = (rep && rep.items || []).filter((i) => !ring || !i.ring || i.ring === ring);
   const worst = items.reduce((w, i) => (rank(i.verdict) > rank(w) ? i.verdict : w), 'pass');
   return (
@@ -242,13 +244,13 @@ function ReadinessPanel(props: { rings: OpsRing[] }) {
         <h2>{t('org.ops.readiness')}</h2>
         <select value={ring} onChange={(e) => setRing((e.target as HTMLSelectElement).value)} data-testid="readiness-ring">
           <option value="">{t('org.ops.readiness.venue')}</option>
-          {props.rings.map((r) => <option key={r.ring.id} value={r.ring.name}>{r.ring.name}</option>)}
+          {props.rings.map((r) => <option key={r.ring.id} value={r.ring.id}>{r.ring.name}</option>)}
         </select>
         <span class={'verdict ' + worst} data-testid="readiness-worst">{t('org.ops.verdict.' + worst)}</span>
         <Button onClick={() => void load()} testid="readiness-refresh">{t('org.ops.refresh')}</Button>
       </div>
       <table class="board">
-        <tbody>{items.map((i, n) => <tr key={n} class={'verdict-' + i.verdict}><td>{i.ring || t('org.ops.server')}</td><td>{i.subject}</td><td><span class={'verdict ' + i.verdict}>{t('org.ops.verdict.' + i.verdict)}</span></td><td class="muted">{i.detail}</td></tr>)}</tbody>
+        <tbody>{items.map((i, n) => <tr key={n} class={'verdict-' + i.verdict}><td>{i.ring ? ringName(i.ring) : t('org.ops.server')}</td><td>{i.subject}</td><td><span class={'verdict ' + i.verdict}>{t('org.ops.verdict.' + i.verdict)}</span></td><td class="muted">{i.detail}</td></tr>)}</tbody>
       </table>
     </section>
   );

@@ -179,6 +179,8 @@ type Monitor struct {
 	lastCompact   time.Time
 	// Revisions sent per device per view, for the unconfirmed count.
 	sent map[string]map[string]int
+	// The ring displays (19.11), see displays.go.
+	displays map[displayKey]*display
 }
 
 type state struct {
@@ -199,7 +201,7 @@ const HistoryFile = "health.sqlite"
 
 // Open opens the monitor over the location's devices/health.sqlite.
 func Open(location string, seated Seated) (*Monitor, error) {
-	m := &Monitor{location: location, devices: map[string]*state{}, thresholds: DefaultThresholds(), seated: seated, now: time.Now, sent: map[string]map[string]int{}}
+	m := &Monitor{location: location, devices: map[string]*state{}, thresholds: DefaultThresholds(), seated: seated, now: time.Now, sent: map[string]map[string]int{}, displays: map[displayKey]*display{}}
 	if m.seated == nil {
 		m.seated = func(string) (bool, string, string) { return false, "", "" }
 	}
@@ -361,12 +363,7 @@ func (m *Monitor) Heartbeat(device string, rtt time.Duration, f Figures) Rating 
 	now := m.now()
 	st := m.dev(device)
 	st.lastSeen, st.connected, st.missed = now, true, 0
-	s := Sample{At: now, RTT: rtt, Figures: f}
-	st.samples = append(st.samples, s)
-	cut := now.Add(-m.thresholds.Window)
-	for len(st.samples) > 0 && st.samples[0].At.Before(cut) {
-		st.samples = st.samples[1:]
-	}
+	st.add(Sample{At: now, RTT: rtt, Figures: f}, m.thresholds.Window)
 	fig, _ := json.Marshal(f)
 	m.db.Exec("INSERT INTO samples(device, at, rtt_ms, figures) VALUES (?, ?, ?, ?)", device, now.UnixNano(), rtt.Milliseconds(), string(fig))
 	m.db.Exec("UPDATE seen SET last=? WHERE device=?", now.UnixNano(), device)
@@ -376,6 +373,15 @@ func (m *Monitor) Heartbeat(device string, rtt time.Duration, f Figures) Rating 
 		m.compact(now)
 	}
 	return st.rating
+}
+
+// add keeps a sample, and drops those that have left the rolling window.
+func (st *state) add(s Sample, window time.Duration) {
+	st.samples = append(st.samples, s)
+	cut := s.At.Add(-window)
+	for len(st.samples) > 0 && st.samples[0].At.Before(cut) {
+		st.samples = st.samples[1:]
+	}
 }
 
 // Sent records that a view revision was sent to a device, for the count of
@@ -419,11 +425,12 @@ func (m *Monitor) Tick() {
 	}
 }
 
-// evaluate rates a device and raises or clears its alert (19.3, 19.4).
-func (m *Monitor) evaluate(id string, st *state, held seating) {
+// rate works out the rating and its signals from what is known of a device
+// (19.3). inUse says whether somebody depends on its page being in front: a
+// seated device's or a ring display's.
+func (m *Monitor) rate(st *state, inUse bool) {
 	t := m.thresholds
 	now := m.now()
-	seated, seat, ring := held.seated, held.seat, held.ring
 	var signals []string
 	rating := Good
 	degrade := func(s string) {
@@ -449,7 +456,7 @@ func (m *Monitor) evaluate(id string, st *state, held seating) {
 	}
 	if n := len(st.samples); n > 0 {
 		last := st.samples[n-1]
-		if seated && !last.Visible && !m.paused {
+		if inUse && !last.Visible && !m.paused {
 			fail("page in the background while seated")
 		}
 		if last.Unacked >= t.UnackedFailing {
@@ -502,6 +509,16 @@ func (m *Monitor) evaluate(id string, st *state, held seating) {
 		}
 	}
 	st.rating, st.signals = rating, signals
+}
+
+// evaluate rates a device and raises or clears its alert (19.3, 19.4).
+func (m *Monitor) evaluate(id string, st *state, held seating) {
+	seated, seat, ring := held.seated, held.seat, held.ring
+	m.rate(st, seated)
+	rating, signals := st.rating, st.signals
+	if rating == Unknown {
+		return
+	}
 	// Alerts for seated devices (19.4); cleared when the device is good again.
 	open := m.openAlert(id, "health")
 	switch {
@@ -651,6 +668,10 @@ func (m *Monitor) status(device string) Status {
 	if !ok {
 		return Status{Device: device, Rating: Unknown}
 	}
+	return m.statusOf(device, st)
+}
+
+func (m *Monitor) statusOf(device string, st *state) Status {
 	s := Status{Device: device, Label: st.label, Connected: st.connected, LastSeen: st.lastSeen, Since: st.since, Rating: st.rating, Signals: st.signals, Missed: st.missed, ReadyAt: st.readyAt}
 	if n := len(st.samples); n > 0 {
 		last := st.samples[n-1]

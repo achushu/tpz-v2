@@ -149,8 +149,8 @@ func (c DefaultServerChecks) AddressUnchanged() (string, string) {
 type Connected func(device string) bool
 
 // Readiness computes the check (19.11): server items, then for each active
-// ring the seats its next event's layout needs and the state of every seated
-// device. Checking a ring is the organizer's; a head judge's part is the
+// ring the seats its next event's layout needs, the state of every seated
+// device and that of the ring's display. Checking a ring is the organizer's; a head judge's part is the
 // "Ready?" answer, shown per seat.
 func (m *Monitor) Readiness(q domain.DB, model *domain.Model, checks ServerChecks, connected Connected) (*Report, error) {
 	rep := &Report{At: m.now(), Worst: Pass}
@@ -233,29 +233,54 @@ func (m *Monitor) Readiness(q domain.DB, model *domain.Model, checks ServerCheck
 			m.mu.Lock()
 			st := m.status(s.Device)
 			m.mu.Unlock()
-			verdict, detail := Pass, "connected and good"
-			switch {
-			case !connected(s.Device):
-				verdict, detail = Fail, "device "+st.Label+" is not connected"
-			case st.Rating == Failing:
-				verdict, detail = Fail, fmt.Sprintf("device %s is failing: %s", st.Label, joinSignals(st.Signals))
-			case st.Rating == Degraded:
-				verdict, detail = Warn, fmt.Sprintf("device %s is degraded: %s", st.Label, joinSignals(st.Signals))
-			case st.Last != nil && m.ServerVersion != "" && st.Last.AppVersion != m.ServerVersion:
-				verdict, detail = Warn, "application version "+st.Last.AppVersion
-			case st.Last != nil && !st.Last.WakeLock && s.Kind != domain.SeatHead:
-				verdict, detail = Pass, "kept awake by device settings (no wake lock offered)"
-			}
-			if st.Last != nil && st.Last.Battery != nil && *st.Last.Battery < 0.5 && (st.Last.Charging == nil || !*st.Last.Charging) && verdict == Pass {
-				verdict, detail = Warn, fmt.Sprintf("battery %.0f%% and not charging", *st.Last.Battery*100)
-			}
+			verdict, detail := m.verdict("device "+st.Label, st, connected(s.Device), s.Kind != domain.SeatHead)
 			if st.ReadyAt != nil {
 				detail += "; answered Ready"
 			}
 			add(r.ID, s.Label(), verdict, detail)
 		}
+		// The ring's display. A ring can be judged without one, so none is a
+		// warning where an empty seat is a failure.
+		displays := m.Displays(r.ID)
+		if len(displays) == 0 {
+			add(r.ID, displaySubject, Warn, "no display is connected for this ring")
+		}
+		for _, st := range displays {
+			// The display's page asks for no wake lock (20.7 is the seats').
+			verdict, detail := m.verdict("display at "+st.Label, st, true, false)
+			if verdict == Pass {
+				detail += " (" + st.Label + ")"
+			}
+			add(r.ID, displaySubject, verdict, detail)
+		}
 	}
 	return rep, nil
+}
+
+// displaySubject names a ring's display among the items, beside the seats'
+// labels.
+const displaySubject = "Display"
+
+// verdict judges one device or display for the check; wakeLock says whether
+// a missing wake lock is worth telling (20.7).
+func (m *Monitor) verdict(who string, st Status, connected, wakeLock bool) (verdict, detail string) {
+	verdict, detail = Pass, "connected and good"
+	switch {
+	case !connected:
+		verdict, detail = Fail, who+" is not connected"
+	case st.Rating == Failing:
+		verdict, detail = Fail, fmt.Sprintf("%s is failing: %s", who, joinSignals(st.Signals))
+	case st.Rating == Degraded:
+		verdict, detail = Warn, fmt.Sprintf("%s is degraded: %s", who, joinSignals(st.Signals))
+	case st.Last != nil && m.ServerVersion != "" && st.Last.AppVersion != m.ServerVersion:
+		verdict, detail = Warn, "application version "+st.Last.AppVersion
+	case wakeLock && st.Last != nil && !st.Last.WakeLock:
+		verdict, detail = Pass, "kept awake by device settings (no wake lock offered)"
+	}
+	if st.Last != nil && st.Last.Battery != nil && *st.Last.Battery < 0.5 && (st.Last.Charging == nil || !*st.Last.Charging) && verdict == Pass {
+		verdict, detail = Warn, fmt.Sprintf("battery %.0f%% and not charging", *st.Last.Battery*100)
+	}
+	return verdict, detail
 }
 
 func rank(v string) int {

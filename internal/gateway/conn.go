@@ -171,7 +171,7 @@ func (c *conn) refuse(msg string) {
 
 func (c *conn) close() {
 	c.mu.Lock()
-	wasHello, device := c.is.hello, c.is.device
+	wasHello, device, display := c.is.hello, c.is.device, c.is.display
 	c.closed = true
 	c.mu.Unlock()
 	if wasHello && device != "" {
@@ -180,6 +180,9 @@ func (c *conn) close() {
 			c.g.monitor.Disconnected(device)
 		}
 		c.g.refreshDevice(device)
+	}
+	if display != "" && c.g.monitor != nil {
+		c.g.monitor.DisplayDisconnected(display, c.remote)
 	}
 }
 
@@ -284,6 +287,9 @@ func (c *conn) handleHello(ctx context.Context, in Inbound) {
 		if c.g.monitor != nil {
 			c.g.monitor.Connected(p.device, in.Label)
 		}
+	}
+	if p.display != "" && c.g.monitor != nil {
+		c.g.monitor.DisplayConnected(p.display, c.remote)
 	}
 	welcome.Actor = &p.actor
 	c.send(welcome)
@@ -776,8 +782,8 @@ func (g *Server) opsView(tx *sql.Tx) (*opsPayload, error) {
 func (c *conn) handleHeartbeat(in Inbound) {
 	now := c.g.store.Now()
 	c.send(Outbound{Type: MsgClock, T: in.T, Server: serverTime(now)})
-	device := c.peer().device
-	if device == "" || c.g.monitor == nil {
+	p := c.peer()
+	if (p.device == "" && p.display == "") || c.g.monitor == nil {
 		return
 	}
 	var f health.Figures
@@ -788,7 +794,11 @@ func (c *conn) handleHeartbeat(in Inbound) {
 	// runs beside it.
 	go func() {
 		rtt := c.measureRTT()
-		c.g.monitor.Heartbeat(device, rtt, f)
+		if p.display != "" {
+			c.g.monitor.DisplayHeartbeat(p.display, c.remote, rtt, f)
+			return
+		}
+		c.g.monitor.Heartbeat(p.device, rtt, f)
 	}()
 }
 

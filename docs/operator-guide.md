@@ -13,8 +13,10 @@ disables its controls while offline and says so: an organizer change is never qu
 ## Before the first routine
 
 1. **Operations → Readiness.** Every item should pass. *Warn* on a seat means the device is
-   degraded; *fail* means the seat is empty or its device is disconnected or failing. The server items
-   cover the store, the disk, the backup location, power and the address.
+   degraded; *fail* means the seat is empty or its device is disconnected or failing. Each ring's
+   *Display* item is judged the same way, except that a ring with no display connected is a *warn*,
+   because it can be judged without one; the venue board does not count as a ring's display. The
+   server items cover the store, the disk, the backup location, power and the address.
 2. **Operations → Rings.** Each ring card shows the seats with their devices and ratings. Use
    **Ready?** to ask a ring's devices to confirm; each judge taps once, and the seat shows *answered
    Ready* (19.13).
