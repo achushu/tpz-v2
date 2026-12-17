@@ -96,8 +96,19 @@ func (t *Tx) Append(cmd Command) (Entry, error) {
 // everything back and is returned. The entries appended are returned in log
 // order once committed.
 func (s *Store) Transact(ctx context.Context, fn func(tx *Tx) error) ([]Entry, error) {
+	entries, err := s.transact(ctx, fn)
+	if err != nil {
+		return nil, err
+	}
+	s.notify(entries) // with no lock held: the listeners read the store
+	return entries, nil
+}
+
+func (s *Store) transact(ctx context.Context, fn func(tx *Tx) error) ([]Entry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.exchange.RLock()
+	defer s.exchange.RUnlock()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -110,9 +121,6 @@ func (s *Store) Transact(ctx context.Context, fn func(tx *Tx) error) ([]Entry, e
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("committing: %w", err)
 	}
-	s.mu.Unlock()
-	defer s.mu.Lock() // the deferred Unlock above pairs with this
-	s.notify(t.entries)
 	return t.entries, nil
 }
 
@@ -242,6 +250,13 @@ func readEntries(q querier, after int64, limit int) ([]Entry, error) {
 
 // LastSeq returns the sequence number of the last entry, 0 for an empty log.
 func (s *Store) LastSeq(ctx context.Context) (int64, error) {
+	s.exchange.RLock()
+	defer s.exchange.RUnlock()
+	return s.lastSeq(ctx)
+}
+
+// lastSeq is LastSeq for a caller that holds the exchange lock.
+func (s *Store) lastSeq(ctx context.Context) (int64, error) {
 	var seq int64
 	err := s.db.QueryRowContext(ctx, "SELECT coalesce(max(seq), 0) FROM log").Scan(&seq)
 	return seq, err

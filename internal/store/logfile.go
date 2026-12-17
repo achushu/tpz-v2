@@ -61,7 +61,10 @@ func (s *Store) Export(ctx context.Context, w io.Writer, info ExportInfo) (*Mani
 	defer os.Remove(tmp)
 	// VACUUM INTO refuses to run inside a transaction and wants the target
 	// absent; it reads one consistent snapshot of the database and the WAL.
-	if _, err := s.db.ExecContext(ctx, "VACUUM INTO ?", filepath.ToSlash(tmp)); err != nil {
+	s.exchange.RLock()
+	_, err := s.db.ExecContext(ctx, "VACUUM INTO ?", filepath.ToSlash(tmp))
+	s.exchange.RUnlock()
+	if err != nil {
 		return nil, fmt.Errorf("copying the store: %w", err)
 	}
 	lastSeq, err := lastSeqOf(ctx, tmp)
@@ -380,47 +383,129 @@ func checkRestored(ctx context.Context, dbPath string, model Model) error {
 // while the store holds no log entries, so that a competition can never be
 // overwritten. The file is restored into a staging folder with every check
 // Restore makes; only then is the empty database moved aside and the
-// restored one put in its place and opened. The staging folder's devices
+// restored one put in its place and opened. When that fails the empty one is
+// put back, and the store goes on as it was. The staging folder's devices
 // folder is returned for the health monitor to adopt, since the store does
 // not own it (section 2.6); the caller removes the staging folder.
 func (s *Store) Replace(ctx context.Context, archive string) (m *Manifest, staging string, err error) {
-	seq, err := s.LastSeq(ctx)
-	if err != nil {
-		return nil, "", err
+	notEmpty := func(seq int64) error {
+		return fmt.Errorf("%w: the competition here has %d log entries", ErrNotEmpty, seq)
 	}
-	if seq > 0 {
-		return nil, "", fmt.Errorf("%w: the competition here has %d log entries", ErrNotEmpty, seq)
+	if seq, err := s.LastSeq(ctx); err != nil {
+		return nil, "", err
+	} else if seq > 0 {
+		return nil, "", notEmpty(seq)
 	}
 	staging = filepath.Join(s.location, ".restore")
 	os.RemoveAll(staging)
-	m, err = Restore(ctx, archive, staging, s.model)
+	defer func() {
+		if err != nil {
+			os.RemoveAll(staging)
+			m, staging = nil, ""
+		}
+	}()
+	if m, err = Restore(ctx, archive, staging, s.model); err != nil {
+		return m, staging, err
+	}
+
+	// From here nothing else uses the store: what was in progress has ended,
+	// and what comes waits. A command may have been accepted while the file
+	// was checked, and an accepted command is never given up (17.1).
+	s.exchange.Lock()
+	defer s.exchange.Unlock()
+	seq, err := s.lastSeq(ctx)
 	if err != nil {
-		os.RemoveAll(staging)
-		return nil, "", err
+		return m, staging, err
 	}
-	if err := s.db.Close(); err != nil {
-		os.RemoveAll(staging)
-		return nil, "", err
+	if seq > 0 {
+		return m, staging, notEmpty(seq)
 	}
+	if err := s.exchangeDatabase(ctx, staging); err != nil {
+		return m, staging, fmt.Errorf("putting the restored competition in place: %w", err)
+	}
+	return m, staging, nil
+}
+
+// exchangeDatabase puts the database in the folder from in the place of the
+// store's, which is closed, and opens it. On an error the store's own is back
+// in its place and open again, unless the error says otherwise. The caller
+// holds the exchange lock for writing.
+func (s *Store) exchangeDatabase(ctx context.Context, from string) (err error) {
 	aside := filepath.Join(s.location, ".replaced")
 	os.RemoveAll(aside)
-	os.MkdirAll(aside, 0o755)
-	for _, suffix := range []string{"", "-wal", "-shm"} {
-		os.Rename(filepath.Join(s.location, DatabaseFile+suffix), filepath.Join(aside, DatabaseFile+suffix))
-		if _, err := os.Stat(filepath.Join(staging, DatabaseFile+suffix)); err == nil {
-			if err := os.Rename(filepath.Join(staging, DatabaseFile+suffix), filepath.Join(s.location, DatabaseFile+suffix)); err != nil {
-				return nil, "", err
-			}
+	if err := os.MkdirAll(aside, 0o755); err != nil {
+		return err
+	}
+	var moved []string // the store's own files, by their place in the location
+	placing := false   // whether what lies in the location may be the restored database's
+	defer func() {
+		if err == nil {
+			os.RemoveAll(aside)
+			return
+		}
+		if uerr := s.undoExchange(aside, moved, placing); uerr != nil {
+			err = fmt.Errorf("%w; the empty database, in %s, could not be put back: %w", err, aside, uerr)
+		}
+	}()
+
+	if err := s.db.Close(); err != nil {
+		return err
+	}
+	for _, p := range DatabaseFiles(s.location) {
+		if err := insist(func() error { return os.Rename(p, filepath.Join(aside, filepath.Base(p))) }); err != nil {
+			return err
+		}
+		moved = append(moved, p)
+	}
+	placing = true
+	for _, p := range DatabaseFiles(from) {
+		if err := insist(func() error { return os.Rename(p, filepath.Join(s.location, filepath.Base(p))) }); err != nil {
+			return err
 		}
 	}
 	db, err := openDB(filepath.Join(s.location, DatabaseFile), false)
 	if err != nil {
-		return nil, "", err
+		return err
 	}
 	s.db = db
-	if err := s.initialise(ctx); err != nil {
-		return nil, "", err
+	return s.initialise(ctx)
+}
+
+// undoExchange puts the store's own database back and opens it again. What is
+// there of the restored one goes first, its journal too, which the store's
+// own must not be opened with.
+func (s *Store) undoExchange(aside string, moved []string, placing bool) error {
+	s.db.Close()
+	if placing {
+		for _, p := range DatabaseFiles(s.location) {
+			if err := insist(func() error { return os.Remove(p) }); err != nil {
+				return err
+			}
+		}
 	}
+	for _, p := range moved {
+		if err := insist(func() error { return os.Rename(filepath.Join(aside, filepath.Base(p)), p) }); err != nil {
+			return err
+		}
+	}
+	db, err := openDB(filepath.Join(s.location, DatabaseFile), false)
+	if err != nil {
+		return err
+	}
+	s.db = db
 	os.RemoveAll(aside)
-	return m, staging, nil
+	return nil
+}
+
+// insist moves or removes a file, and tries for a second while it is refused:
+// on Windows a virus scanner opens a file that was just written, and a file
+// that is open cannot be moved.
+func insist(do func() error) (err error) {
+	for range 20 {
+		if err = do(); err == nil {
+			return nil
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return err
 }

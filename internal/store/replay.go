@@ -15,6 +15,8 @@ import (
 func (s *Store) Verify(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.exchange.RLock()
+	defer s.exchange.RUnlock()
 	return verify(ctx, s.db, s.model)
 }
 
@@ -24,6 +26,8 @@ func (s *Store) Verify(ctx context.Context) error {
 func (s *Store) Aside(ctx context.Context, fn func(tx *sql.Tx) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.exchange.RLock()
+	defer s.exchange.RUnlock()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err

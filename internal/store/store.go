@@ -74,6 +74,15 @@ type Store struct {
 
 	mu sync.Mutex // serialises writers; SQLite allows one at a time
 
+	// exchange is held for reading by every use of db, from its beginning to
+	// its end, and for writing by Replace while it puts another database in
+	// this one's place. Closing db does not wait for a transaction in
+	// progress, and on Windows a file that is open cannot be moved. It is taken
+	// after mu, and never inside itself: with Replace waiting, that would stop
+	// both for good. So Transact lets go of it before it calls the listeners,
+	// which read the store.
+	exchange sync.RWMutex
+
 	listeners struct {
 		sync.Mutex
 		fns []func([]Entry)
@@ -306,12 +315,18 @@ func (s *Store) Location() string { return s.location }
 func (s *Store) Now() Stamp { return s.clock.Now() }
 
 // Close closes the store.
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error {
+	s.exchange.RLock()
+	defer s.exchange.RUnlock()
+	return s.db.Close()
+}
 
 // Meta reads an operational setting kept with the store but outside the log
 // and the derived state, such as the address the competition was last served
 // on (1.3). It returns "" when unset.
 func (s *Store) Meta(ctx context.Context, key string) (string, error) {
+	s.exchange.RLock()
+	defer s.exchange.RUnlock()
 	var v string
 	err := s.db.QueryRowContext(ctx, "SELECT value FROM meta WHERE key=?", key).Scan(&v)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -327,12 +342,16 @@ func (s *Store) SetMeta(ctx context.Context, key, value string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.exchange.RLock()
+	defer s.exchange.RUnlock()
 	_, err := s.db.ExecContext(ctx, "INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", key, value)
 	return err
 }
 
 // Read runs a read-only transaction over the current state and the log.
 func (s *Store) Read(ctx context.Context, fn func(tx *sql.Tx) error) error {
+	s.exchange.RLock()
+	defer s.exchange.RUnlock()
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return err
