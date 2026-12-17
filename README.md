@@ -91,9 +91,9 @@ the program first ([Building from source](#building-from-source)) and then run t
 ## Installing it at a venue
 
 The system is delivered as one **package**: a folder, or a zip of it, holding `tpz.exe`,
-the guides, the examples, the scripts and the source. Nothing is installed system-wide and nothing is
-fetched from the internet. The same package installs the system on a machine that has none and updates
-a machine that has one.
+the guides, the examples, the scripts and the source (`src.zip`). Nothing is installed system-wide and
+nothing is fetched from the internet. The same package installs the system on a machine that has none
+and updates a machine that has one.
 
 1. Unpack the package to a folder on the server machine's main disk, not a network share. The zip is
    named for its version, `tpz-<version>-windows-<arch>.zip`, and holds one folder, `tpz-v2`, with
@@ -178,8 +178,9 @@ happens to the competition's database when a new version changes its format.
   which is not kept in the repository; a Node on the `PATH` works as well. Development has used Node 26.
 - **Google Chrome**, only for the browser scenarios.
 
-A package carries the source it was built from in its `src` folder, with the client applications already
-built, and nothing to build with: a venue machine runs the program and does not build it.
+A package carries the source it was built from in `src.zip`, with the client applications already built,
+and nothing to build with: a venue machine runs the program and does not build it. To build from a
+package, unpack `src.zip` in a copy of the package's folder on a development machine.
 
 ### Building
 

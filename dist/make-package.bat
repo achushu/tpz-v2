@@ -2,9 +2,9 @@
 rem make-package.bat [version]
 rem
 rem Builds the package: tpz.exe with the client applications and rulesets
-rem embedded, the docs, examples, rulesets, scripts and the source. There is
-rem one package. Unpacked on a machine it is the installation, and given to an
-rem installation it is its update. It carries nothing to build with.
+rem embedded, the docs, examples, rulesets, scripts and the source (src.zip).
+rem There is one package. Unpacked on a machine it is the installation, and
+rem given to an installation it is its update. It carries nothing to build with.
 rem
 rem It builds the client applications first, so that the program never embeds
 rem stale ones, then runs the packager (tools/package) with -zip.

@@ -14,7 +14,8 @@
 // binaries and are not listed.
 //
 // Run it again whenever a dependency is added, removed or updated. It reads
-// the module cache and web/node_modules, so both must be filled.
+// the module cache and web/node_modules, so both must be filled. A vendor
+// folder is ignored.
 package main
 
 import (
@@ -133,18 +134,22 @@ func goStandardLibrary(root string) (component, error) {
 }
 
 // goModules lists the modules the programs under cmd/ are built from, on
-// every operating system the program supports.
+// every operating system the program supports. They are read from the module
+// cache even when there is a vendor folder: go list would otherwise use that,
+// and then does not say where a module's own files are.
 func goModules(root string) ([]component, error) {
 	const format = `{{with .Module}}{{if not .Main}}{{.Path}}{{"\t"}}{{.Version}}{{"\t"}}{{.Dir}}{{end}}{{end}}`
 	type module struct{ version, dir string }
 	found := map[string]module{}
 	for _, goos := range []string{"windows", "linux", "darwin"} {
-		out, err := goCommand(root, []string{"GOOS=" + goos, "GOARCH=amd64", "CGO_ENABLED=0"}, "list", "-deps", "-f", format, "./cmd/...")
+		out, err := goCommand(root, []string{"GOOS=" + goos, "GOARCH=amd64", "CGO_ENABLED=0"}, "list", "-mod=readonly", "-deps", "-f", format, "./cmd/...")
 		if err != nil {
 			return nil, err
 		}
 		for _, line := range strings.Split(out, "\n") {
-			parts := strings.Split(strings.TrimSpace(line), "\t")
+			// Only the line end is trimmed: a module with no folder ends in a tab,
+			// and must be refused below rather than left out of the notices.
+			parts := strings.Split(strings.TrimRight(line, "\r"), "\t")
 			if len(parts) != 3 {
 				continue
 			}

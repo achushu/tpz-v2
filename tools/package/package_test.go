@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,9 +15,25 @@ import (
 	"tpz/internal/update"
 )
 
-// TestPackageRunsWithNothingElse (tasks 53 and 55; 1.1, 1.4, 1.5, C1): the
-// package holds the program with the applications and rulesets embedded,
-// the documentation, the source and the scripts, and nothing to build with;
+// zipNames lists the files in the zip called name.
+func zipNames(t *testing.T, name string) []string {
+	t.Helper()
+	zr, err := zip.OpenReader(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer zr.Close()
+	var names []string
+	for _, f := range zr.File {
+		names = append(names, f.Name)
+	}
+	return names
+}
+
+// TestPackageRunsWithNothingElse (tasks 53, 55 and 74; 1.1, 1.4, 1.5, C1): the
+// package holds the program with the applications and rulesets embedded, the
+// documentation, the source as one archive and the scripts, and nothing to
+// build with;
 // the program runs from the package folder with no network and no other
 // installation.
 func TestPackageRunsWithNothingElse(t *testing.T) {
@@ -49,10 +66,10 @@ func TestPackageRunsWithNothingElse(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		exe += ".exe"
 	}
-	for _, f := range []string{exe, "README.txt", "LICENSE", "THIRD-PARTY-NOTICES.txt", "src/LICENSE", "src/tools/notices/main.go", "src/tools/package/BUILD", "manifest.json", "install.ps1", "install.sh", "update.bat", "update.sh",
+	for _, f := range []string{exe, "README.txt", "LICENSE", "THIRD-PARTY-NOTICES.txt", "src.zip", "manifest.json", "install.ps1", "install.sh", "update.bat", "update.sh",
 		"sample.ps1", "sample.sh", "examples/sample-competition.yaml", "docs/sample-competition.md",
 		"docs/competition-setup.md", "docs/operator-guide.md", "docs/backup-and-swap.md", "docs/relay-host.md",
-		"rulesets/uswu-ten-point.yaml", "src/go.mod", "src/cmd/tpz/main.go", "src/web/build.mjs", "src/web/text/zh.json"} {
+		"rulesets/uswu-ten-point.yaml"} {
 		if _, err := os.Stat(filepath.Join(out, filepath.FromSlash(f))); err != nil {
 			t.Errorf("package lacks %s", f)
 		}
@@ -64,16 +81,30 @@ func TestPackageRunsWithNothingElse(t *testing.T) {
 	if (haveSpecs == nil) != (packedSpecs == nil) {
 		t.Errorf("specs in the checkout: %v; docs/spec/requirements.md in the package: %v", haveSpecs == nil, packedSpecs == nil)
 	}
-	// Nothing to build with is in it (task 55): no toolchain, no Node, no
-	// installed web packages and no script that points a shell at them. The
-	// built client applications are, so the source builds as it is.
-	for _, f := range []string{"toolchain", "tools", "src/web/node_modules", "env.ps1", "env.sh"} {
-		if _, err := os.Stat(filepath.Join(out, filepath.FromSlash(f))); err == nil {
+	// Nothing to build with is in it (task 55): no toolchain, no Node and no
+	// script that points a shell at them. The source is in its archive only.
+	for _, f := range []string{"toolchain", "tools", "src", "env.ps1", "env.sh"} {
+		if _, err := os.Stat(filepath.Join(out, f)); err == nil {
 			t.Errorf("package holds %s", f)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(out, "src", "web", "dist", "index.html")); err != nil {
-		t.Error("package lacks the built client applications under src/web/dist")
+	// The source (task 74) is in one folder, src, with its licence, the built
+	// client applications, so that it builds as it is, and the generator of
+	// the IWUF 2024 definitions; and without the installed web packages.
+	source := zipNames(t, filepath.Join(out, "src.zip"))
+	for _, f := range []string{"go.mod", "go.sum", "LICENSE", "THIRD-PARTY-NOTICES.txt", "cmd/tpz/main.go",
+		"internal/store/store.go", "internal/catalog/definitions/iwuf-2024.yaml",
+		"web/build.mjs", "web/package-lock.json", "web/text/zh.json", "web/dist/index.html",
+		"tools/package/BUILD", "tools/notices/main.go", "tools/iwuf-tables/gen_iwuf.py"} {
+		if !slices.Contains(source, "src/"+f) {
+			t.Errorf("src.zip lacks src/%s", f)
+		}
+	}
+	for _, f := range source {
+		if !strings.HasPrefix(f, "src/") || strings.Contains(f, "/node_modules/") || strings.Contains(f, "/test-results/") {
+			t.Errorf("src.zip holds %s", f)
+			break
+		}
 	}
 	// The manifest names the version and every file with its checksum.
 	var got manifest
@@ -103,17 +134,12 @@ func TestPackageRunsWithNothingElse(t *testing.T) {
 	}
 	p.Close()
 	// Everything in the zip is inside one folder, named without the version.
-	zr, err := zip.OpenReader(out + ".zip")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, f := range zr.File {
-		if !strings.HasPrefix(f.Name, "tpz-v2/") {
-			t.Errorf("the zip holds %s outside the folder tpz-v2", f.Name)
+	for _, f := range zipNames(t, out+".zip") {
+		if !strings.HasPrefix(f, "tpz-v2/") {
+			t.Errorf("the zip holds %s outside the folder tpz-v2", f)
 			break
 		}
 	}
-	zr.Close()
 	bat, _ := os.ReadFile(filepath.Join(out, "update.bat"))
 	if !strings.Contains(string(bat), `tpz.exe" update "%TARGET%"`) || strings.Count(string(bat), "\n") != strings.Count(string(bat), "\r\n") {
 		t.Error("update.bat does not run tpz update, or has bare line feeds")

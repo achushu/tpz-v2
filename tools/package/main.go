@@ -3,7 +3,7 @@
 // rulesets embedded, the documentation and example files with a sample
 // competition and a script that loads and serves it, the scripts that bring
 // an existing installation to this version, and the source the program was
-// built from. There is one package: unpacked on a machine it is the
+// built from, as one archive (task 74). There is one package: unpacked on a machine it is the
 // installation, and given to an installation it is its update (1.8). It
 // installs nothing system-wide, and it carries nothing to build with: a
 // venue machine runs the program and does not build it.
@@ -28,7 +28,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -37,10 +36,10 @@ import (
 )
 
 // release is the program's release. A package's version is the release and
-// its build number, v2.0.2-b101, unless -version names another. Two packages
+// its build number, v2.1.0-b102, unless -version names another. Two packages
 // must never share a version: a device reloads after an update only when the
 // version it runs is not the one the server serves (1.9, design §6.7).
-const release = "v2.0.2"
+const release = "v2.1.0"
 
 // buildFile holds the number of the last package built. It goes up by one
 // with every package and does not start again with a new release, so that the
@@ -53,6 +52,11 @@ const buildFile = "tools/package/BUILD"
 // folder is called the same whichever version it was unpacked from, and the
 // version it holds is what its manifest says.
 const zipFolder = "tpz-v2"
+
+// sourceZip is the source inside a package: one archive rather than a folder
+// of some three hundred files that nobody at a venue opens. It holds the one
+// folder src, so that unpacked where it lies it is beside docs and examples.
+const sourceZip = "src.zip"
 
 type options struct {
 	root    string
@@ -236,7 +240,7 @@ func build(o options) (*manifest, error) {
 
 	// 2. Documentation, the specification and the example inputs.
 	for _, d := range []string{"docs", "examples"} {
-		if err := copyTree(filepath.Join(o.root, d), filepath.Join(o.out, d), nil); err != nil {
+		if err := copyTree(filepath.Join(o.root, d), filepath.Join(o.out, d)); err != nil {
 			return nil, err
 		}
 	}
@@ -259,35 +263,15 @@ func build(o options) (*manifest, error) {
 		}
 	}
 	// The shipped ruleset definitions, for reading; the binary embeds them.
-	if err := copyTree(filepath.Join(o.root, "internal", "catalog", "definitions"), filepath.Join(o.out, "rulesets"), nil); err != nil {
+	if err := copyTree(filepath.Join(o.root, "internal", "catalog", "definitions"), filepath.Join(o.out, "rulesets")); err != nil {
 		return nil, err
 	}
 
 	// 3. The source the program was built from, which goes with every copy
-	// of it (LICENSE): the Go module and the web sources, with the built
-	// client applications the program embeds and without the installed web
-	// packages, which a build fetches.
-	o.log("copying the source")
-	skipWeb := func(rel string) bool {
-		return strings.HasPrefix(rel, "node_modules") || strings.HasPrefix(rel, "test-results") || strings.HasPrefix(rel, "playwright-report")
-	}
-	for _, f := range append([]string{"go.mod", "go.sum"}, licenceFiles...) {
-		if err := copyFile(filepath.Join(o.root, f), filepath.Join(o.out, "src", f)); err != nil {
-			return nil, err
-		}
-	}
-	for _, d := range []string{"cmd", "internal"} {
-		if err := copyTree(filepath.Join(o.root, d), filepath.Join(o.out, "src", d), nil); err != nil {
-			return nil, err
-		}
-	}
-	if err := copyTree(filepath.Join(o.root, "web"), filepath.Join(o.out, "src", "web"), skipWeb); err != nil {
-		return nil, err
-	}
-	for _, d := range []string{"package", "notices"} {
-		if err := copyTree(filepath.Join(o.root, "tools", d), filepath.Join(o.out, "src", "tools", d), nil); err != nil {
-			return nil, err
-		}
+	// of it (LICENSE), as one archive.
+	o.log("archiving the source")
+	if err := writeZip(filepath.Join(o.out, sourceZip), func(zw *zip.Writer) error { return addSource(zw, o.root) }); err != nil {
+		return nil, fmt.Errorf("%s: %w", sourceZip, err)
 	}
 
 	// 4. The scripts and the readme.
@@ -353,7 +337,7 @@ func build(o options) (*manifest, error) {
 	}
 	if o.zip {
 		o.log("zipping")
-		if err := zipDir(o.out, o.out+".zip", zipFolder); err != nil {
+		if err := writeZip(o.out+".zip", func(zw *zip.Writer) error { return addTree(zw, o.out, zipFolder, nil) }); err != nil {
 			return nil, err
 		}
 	}
@@ -367,7 +351,7 @@ func exeSuffix() string {
 	return ""
 }
 
-func copyTree(src, dst string, skip func(rel string) bool) error {
+func copyTree(src, dst string) error {
 	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -375,12 +359,6 @@ func copyTree(src, dst string, skip func(rel string) bool) error {
 		rel, _ := filepath.Rel(src, p)
 		if rel == "." {
 			return os.MkdirAll(dst, 0o755)
-		}
-		if skip != nil && skip(rel) {
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
 		}
 		target := filepath.Join(dst, rel)
 		if d.IsDir() {
@@ -430,50 +408,93 @@ func digest(p string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// zipDir writes dir's files into the zip called name, inside one folder
-// called root.
-func zipDir(dir, name, root string) error {
+// writeZip creates the zip called name and has fill put the files in it.
+func writeZip(name string, fill func(*zip.Writer) error) error {
 	f, err := os.Create(name)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
 	zw := zip.NewWriter(f)
-	var paths []string
-	filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() {
-			paths = append(paths, p)
-		}
+	if err := fill(zw); err != nil {
 		return err
-	})
-	sort.Strings(paths)
-	for _, p := range paths {
-		rel, _ := filepath.Rel(dir, p)
-		fi, err := os.Stat(p)
-		if err != nil {
-			return err
-		}
-		hdr, err := zip.FileInfoHeader(fi)
-		if err != nil {
-			return err
-		}
-		hdr.Name = root + "/" + filepath.ToSlash(rel)
-		hdr.Method = zip.Deflate
-		w, err := zw.CreateHeader(hdr)
-		if err != nil {
-			return err
-		}
-		in, err := os.Open(p)
-		if err != nil {
-			return err
-		}
-		_, err = io.Copy(w, in)
-		in.Close()
-		if err != nil {
+	}
+	if err := zw.Close(); err != nil {
+		return err
+	}
+	return f.Close()
+}
+
+// addSource puts the source at root into zw, in the folder src: the Go
+// module and the web sources, with the built client applications the program
+// embeds and without the installed web packages, which a build fetches; and
+// the tools that made what is committed or packaged, the generator of the
+// IWUF 2024 definitions among them, since a change to those tables is made
+// there.
+func addSource(zw *zip.Writer, root string) error {
+	for _, f := range append([]string{"go.mod", "go.sum"}, licenceFiles...) {
+		if err := addFile(zw, filepath.Join(root, f), "src/"+f); err != nil {
 			return err
 		}
 	}
-	return zw.Close()
+	skipWeb := func(rel string) bool {
+		return strings.HasPrefix(rel, "node_modules") || strings.HasPrefix(rel, "test-results") || strings.HasPrefix(rel, "playwright-report")
+	}
+	if err := addTree(zw, filepath.Join(root, "web"), "src/web", skipWeb); err != nil {
+		return err
+	}
+	for _, d := range []string{"cmd", "internal", "tools/package", "tools/notices", "tools/iwuf-tables"} {
+		if err := addTree(zw, filepath.Join(root, filepath.FromSlash(d)), "src/"+d, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// addTree puts dir's files into zw, inside the folder called name. skip, when
+// it is given, says which paths below dir to leave out.
+func addTree(zw *zip.Writer, dir, name string, skip func(rel string) bool) error {
+	return filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(dir, p)
+		if skip != nil && skip(rel) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() || d.Type()&fs.ModeSymlink != 0 {
+			return nil
+		}
+		return addFile(zw, p, name+"/"+filepath.ToSlash(rel))
+	})
+}
+
+// addFile puts the file p into zw under name.
+func addFile(zw *zip.Writer, p, name string) error {
+	in, err := os.Open(p)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	fi, err := in.Stat()
+	if err != nil {
+		return err
+	}
+	hdr, err := zip.FileInfoHeader(fi)
+	if err != nil {
+		return err
+	}
+	hdr.Name = name
+	hdr.Method = zip.Deflate
+	w, err := zw.CreateHeader(hdr)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(w, in)
+	return err
 }
 
 func readme(version, exe, goVersion string) string {
@@ -543,11 +564,12 @@ nothing else.
 
 THE SOURCE
 
-src/ holds the source this program was built from, with the client
-applications already built (src/web/dist). The package carries nothing to
-build with, because running the program needs none of it. Building needs
-Go ` + strings.TrimPrefix(goVersion, "go") + ` or later and, for the client applications, Node.js, with
-internet access to fetch the dependencies the first time:
+` + sourceZip + ` holds the source this program was built from, with the client
+applications already built (src/web/dist). Running the program needs none of
+it, and the package carries nothing to build with. To build, unpack ` + sourceZip + `
+in a copy of this folder on another machine, which makes the folder src.
+Building needs Go ` + strings.TrimPrefix(goVersion, "go") + ` or later and, for the client applications, Node.js,
+with internet access to fetch the dependencies the first time:
 
     cd src
     go build -o ../` + exe + ` ./cmd/tpz          # the server
@@ -559,7 +581,8 @@ src/web/README.md describes the client applications and their scenarios.
 LICENCE
 
 Ten Point Zero is free software under the GNU General Public License,
-version 3: see LICENSE. It comes with no warranty. Its source is in src/.
+version 3: see LICENSE. It comes with no warranty. Its source is in
+` + sourceZip + `.
 THIRD-PARTY-NOTICES.txt lists the third-party software inside the program
 with each one's licence.
 `)

@@ -6,6 +6,7 @@
 # Third-party tooling: the portable Node and the npm packages (npm install restores these).
 tools/node/
 web/node_modules/
+vendor/
 
 # Build and run outputs.
 web/dist/
