@@ -300,7 +300,7 @@ func TestHeartbeatClockAndNotices(t *testing.T) {
 		t.Errorf("notice %+v", n)
 	}
 	dev.close()
-	time.Sleep(50 * time.Millisecond)
+	eventually(t, "the device's connection gone", func() bool { return len(ts.g.connectionsOf(w.Device.ID)) == 0 })
 	org.send(Inbound{Type: MsgNotice, To: w.Device.ID, Kind: "identify"})
 	org.send(Inbound{Type: MsgNotice, To: w.Device.ID, Kind: "bogus"})
 	org.expect(MsgError)
@@ -319,19 +319,16 @@ func TestHeartbeatClockAndNotices(t *testing.T) {
 		t.Errorf("ready notice %+v", n)
 	}
 	back.send(Inbound{Type: MsgNotice, Kind: "ready"})
-	time.Sleep(50 * time.Millisecond)
-	if st := ts.mon.Status(w.Device.ID); st.ReadyAt == nil {
-		t.Error("ready answer not recorded")
-	}
+	eventually(t, "the ready answer recorded", func() bool { return ts.mon.Status(w.Device.ID).ReadyAt != nil })
 	// A device may not send notices.
 	back.send(Inbound{Type: MsgNotice, To: "x", Kind: "message", Text: "hi"})
 	back.expect(MsgError)
 	// Disconnection is presence, and the abandonment rule reads it.
 	back.close()
-	time.Sleep(50 * time.Millisecond)
-	if off, known := ts.g.offline(w.Device.ID); !known || off <= 0 {
-		t.Errorf("offline %v %v", off, known)
-	}
+	eventually(t, "the device known to be offline", func() bool {
+		off, known := ts.g.offline(w.Device.ID)
+		return known && off > 0
+	})
 }
 
 func TestFaultsStayWithTheirConnection(t *testing.T) {

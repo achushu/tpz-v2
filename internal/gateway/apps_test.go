@@ -107,10 +107,7 @@ func TestReadyRequestAndRejectedRelay(t *testing.T) {
 		t.Errorf("judge got %+v", m.Notice)
 	}
 	j1.send(Inbound{Type: MsgNotice, Kind: "ready"})
-	time.Sleep(50 * time.Millisecond)
-	if st := ts.mon.Status(j1.identity.ID); st.ReadyAt == nil {
-		t.Errorf("ready answer not recorded: %+v", st)
-	}
+	eventually(t, "the ready answer recorded", func() bool { return ts.mon.Status(j1.identity.ID).ReadyAt != nil })
 	// A queued input rejected on resend is raised to the head judge (16.8).
 	j1.send(Inbound{Type: MsgNotice, Kind: "rejected", Text: "score.submit: the routine is published"})
 	// The head judge's own device got the Ready? notice too; the relay follows.

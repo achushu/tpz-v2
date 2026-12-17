@@ -160,6 +160,17 @@ func patience(d time.Duration) time.Duration {
 	return d
 }
 
+// eventually waits until cond holds, failing on timeout: for what the server
+// does after a message it does not answer, where a fixed sleep would guess.
+func eventually(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(patience(5 * time.Second)); !cond(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting: %s", what)
+		}
+	}
+}
+
 // expect waits for the next message of a type, failing on timeout.
 func (c *client) expect(typ string) Outbound {
 	c.t.Helper()

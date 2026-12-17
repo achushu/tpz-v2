@@ -24,7 +24,7 @@ import (
 // fetching raises an alert (25.14).
 
 // RelayStopped is how long after its last fetch a relay counts as stopped.
-var RelayStopped = 15 * time.Second
+const RelayStopped = 15 * time.Second
 
 // RelayStatus is a relay as the operations view shows it (25.14).
 type RelayStatus struct {

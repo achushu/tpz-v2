@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"tpz/internal/domain"
+	"tpz/internal/feed"
 	"tpz/internal/store"
 )
 
@@ -236,15 +238,26 @@ func TestFeedKeysRevisionsRateLimitAndRelayRecords(t *testing.T) {
 		t.Errorf("ops relays %+v", ops.Relays)
 	}
 	// A relay that stops fetching raises an alert; fetching again clears it.
-	RelayStopped = 20 * time.Millisecond
-	defer func() { RelayStopped = 15 * time.Second }()
-	time.Sleep(40 * time.Millisecond)
+	// Its last fetch is put back in time, rather than the limit shortened and
+	// waited out: on a slow machine a short limit passes again between the
+	// fetch that should clear the alert and the tick that looks.
+	silent := func() {
+		t.Helper()
+		if err := ts.Store.Aside(ctx, func(tx *sql.Tx) error {
+			return feed.RecordFetch(tx, issued.ID, time.Now().Add(-4*RelayStopped), 0)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	silent()
 	ts.g.Tick()
 	alerts := ts.mon.Alerts()
 	if len(alerts) == 0 || alerts[0].Kind != "relay" || alerts[0].Cleared != nil || !strings.Contains(alerts[0].Message, "Guest Wi-Fi relay") {
 		t.Fatalf("stopped alert %+v", alerts)
 	}
-	get(issued.Key, "0")
+	if code, _, _ := get(issued.Key, "0"); code != 200 {
+		t.Fatalf("fetching again: %d", code)
+	}
 	ts.g.Tick()
 	if alerts = ts.mon.Alerts(); len(alerts) != 1 || alerts[0].Cleared == nil {
 		t.Errorf("cleared %+v", alerts)
@@ -253,7 +266,7 @@ func TestFeedKeysRevisionsRateLimitAndRelayRecords(t *testing.T) {
 	ts.mon.Dismiss(alerts[0].ID)
 	ts.Do(organizer, &domain.CompetitionStatus{Status: domain.StatusRunning})
 	ts.Do(organizer, &domain.CompetitionStatus{Status: domain.StatusPaused})
-	time.Sleep(40 * time.Millisecond)
+	silent()
 	ts.g.Tick()
 	if alerts = ts.mon.Alerts(); len(alerts) != 0 {
 		t.Errorf("alert while paused %+v", alerts)
