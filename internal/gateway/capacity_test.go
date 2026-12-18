@@ -143,13 +143,13 @@ func TestCapacityDay(t *testing.T) {
 	}
 
 	// 22.4: bounded growth. The log grows only with commands; the health
-	// history is compacted to a sample a minute past the last hour, once an
-	// hour, so up to two hours are there in full; memory does not follow the
+	// history is thinned to a sample a minute past the last hour, a part with
+	// each tick, so one hour is there in full; memory does not follow the
 	// number of heartbeats.
 	if perEntry := (bytesAfter - bytesBefore) / (seqAfter - seqBefore); perEntry > 8<<10 {
 		t.Errorf("%d bytes per log entry", perEntry)
 	}
-	if limit := len(d.devices) * (2*360 + 14*60 + 50); rows > limit {
+	if limit := len(d.devices) * (360 + 14*60 + 50); rows > limit {
 		t.Errorf("%d health samples kept, limit %d", rows, limit)
 	}
 	if heapAfter > heapBefore+128<<20 {

@@ -2,6 +2,7 @@ package domain
 
 import (
 	"database/sql"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -491,23 +492,29 @@ func TestLastRingResult(t *testing.T) {
 func TestLastRingResultReadsTheRingOnly(t *testing.T) {
 	r := newRing(t)
 	r.read(func(tx *sql.Tx) error {
-		plan, err := queryAll(tx, func(row scanner) (string, error) {
-			var id, parent, unused int
-			var step string
-			err := row.Scan(&id, &parent, &unused, &step)
-			return step, err
-		}, "EXPLAIN QUERY PLAN "+lastRingResultQuery, r.ring)
+		steps, err := queryPlan(tx, lastRingResultQuery, r.ring)
 		if err != nil {
 			return err
 		}
-		if steps := strings.Join(plan, "\n"); !strings.Contains(steps, "SEARCH results USING INDEX results_entry") {
+		if !strings.Contains(steps, "SEARCH results USING INDEX results_entry") {
 			t.Errorf("the query's plan:\n%s", steps)
 		}
 		return nil
 	})
 }
 
-// The standings and the management view ask once for an event, or for the
+// queryPlan is how SQLite would carry a query out, a step a line.
+func queryPlan(q DB, query string, args ...any) (string, error) {
+	plan, err := queryAll(q, func(row scanner) (string, error) {
+		var id, parent, unused int
+		var step string
+		err := row.Scan(&id, &parent, &unused, &step)
+		return step, err
+	}, "EXPLAIN QUERY PLAN "+query, args...)
+	return strings.Join(plan, "\n"), err
+}
+
+// The standings, their deductions and the management view ask once for an event, or for the
 // competition, where they asked for each entry (22.2). What they are told is
 // what asking for each entry tells: the latest of a routine's results and not
 // one it replaced, a score on a position's behalf only while it stands, inputs
@@ -532,10 +539,14 @@ func TestReadersOfManyAgreeWithTheReadersOfOne(t *testing.T) {
 			check(err)
 			values, err := resultValues(tx)
 			check(err)
+			deductions, err := r.m.ResultDeductions(tx)
+			check(err)
 			events, err := ListEvents(tx, "")
 			check(err)
 			for _, ev := range events {
 				entries, err := ListEntries(tx, ev.ID)
+				check(err)
+				entered, err := eventInputs(tx, ev.ID)
 				check(err)
 				if !reflect.DeepEqual(all[ev.ID], entries) {
 					t.Errorf("%s: entries of %s\n%+v, want\n%+v", when, ev.Key, all[ev.ID], entries)
@@ -571,6 +582,19 @@ func TestReadersOfManyAgreeWithTheReadersOfOne(t *testing.T) {
 							t.Errorf("%s: value of %s %q, want %q", when, en.Key, values[en.ID], rec.Value)
 						}
 					}
+					in, err := GetInputs(tx, en.ID)
+					check(err)
+					if got := entered[en.ID]; got != nil && !reflect.DeepEqual(got, in) || got == nil && !reflect.DeepEqual(in, &RoutineInputs{}) {
+						t.Errorf("%s: inputs of %s\n%+v, want\n%+v", when, en.Key, got, in)
+					}
+					// Against a withdrawn entry, which is not ranked, nothing is listed.
+					var counted StandingDeductions
+					if en.Status == StatusActive {
+						counted.Deductions, counted.Adjustments = r.m.displayDeductions(tx, rec)
+					}
+					if got := deductions[en.ID]; !reflect.DeepEqual(got, counted) {
+						t.Errorf("%s: against %s %+v, want %+v", when, en.Key, got, counted)
+					}
 					scores, err := CurrentScores(tx, en.ID)
 					check(err)
 					if want := slices.ContainsFunc(scores, func(s Score) bool { return s.OnBehalf != "" }); onBehalf[en.ID] != want {
@@ -596,6 +620,40 @@ func TestReadersOfManyAgreeWithTheReadersOfOne(t *testing.T) {
 	r.must(r.as(r.judge(1), "", &MarkAdd{Entry: a, Mark: "m1", At: at(1)}))
 	withInputs[a] = true
 	agree("a mark")
+
+	// Every kind of input on one routine, its marks sent out of their order.
+	for i, m := range []struct {
+		judge int
+		sec   float64
+		code  string
+	}{{1, 40, "10"}, {2, 41, "10"}, {3, 21, "20"}, {1, 20, "20"}, {2, 5.5, "30"}, {3, 5, "30"}} {
+		r.must(r.as(r.judge(m.judge), "", &MarkAdd{Entry: a, Mark: fmt.Sprint("coded", i), At: at(m.sec), Code: m.code}))
+	}
+	r.must(r.as(r.judge(2), "", &MarksDone{Entry: a}))
+	r.must(r.as(r.judge(8), "", &ChecklistMark{Entry: a, Element: 1, Outcome: engine.Failed}))
+	r.must(r.as(r.judge(9), "", &ChecklistSubmit{Entry: a}))
+	for i, v := range []string{"2.5", "2.6", "2.4", "2.7"} {
+		r.must(r.as(r.judge(4+i), "", &ScoreSubmit{Entry: a, Value: v}))
+	}
+	r.must(r.as(r.head, "", &AdjustmentAdd{Entry: a, Code: "80"}))
+	r.must(r.as(r.head, "", &AdjustmentAdd{Entry: a, Value: "0.1", Reason: "uniform"}))
+	agree("every kind of input")
+	r.publish(a)
+	agree("a result with deductions")
+	r.read(func(tx *sql.Tx) error {
+		ds, err := r.m.ResultDeductions(tx)
+		if err != nil {
+			return err
+		}
+		got := ""
+		for _, x := range slices.Concat(ds[a].Deductions, ds[a].Adjustments) {
+			got += x.Code + x.Reason + " "
+		}
+		if len(ds) != 1 || !strings.HasPrefix(got, "30 20 10 80") || !strings.Contains(got, "uniform") {
+			t.Errorf("listed %q against %d entries", got, len(ds))
+		}
+		return nil
+	})
 
 	r.goTo(d)
 	r.scoreAll(d, "8.5")
@@ -645,7 +703,7 @@ func (c *countingDB) QueryRow(query string, args ...any) *sql.Row {
 	return c.DB.QueryRow(query, args...)
 }
 
-// The organizer's views and the venue board ask no more queries of an event
+// The organizer's views, the standings' deductions and the venue board ask no more queries of an event
 // with more entries: at 2,000 entries one query for each would cost every
 // command of every ring a quarter of a second (22.1, 22.2).
 func TestViewsDoNotAskForEachEntry(t *testing.T) {
@@ -658,6 +716,8 @@ func TestViewsDoNotAskForEachEntry(t *testing.T) {
 		"manage":  func(q DB) error { _, err := r.m.BuildManageView(q); return err },
 		"venue":   func(q DB) error { _, err := r.m.BuildVenueView(q); return err },
 		"display": func(q DB) error { _, err := r.m.BuildDisplayView(q, r.ring); return err },
+		// Not a view, but asked for by every standings page after every publication (15.8).
+		"deductions": func(q DB) error { _, err := r.m.ResultDeductions(q); return err },
 	}
 	ask := func() map[string]int {
 		out := map[string]int{}

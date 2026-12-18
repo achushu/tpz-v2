@@ -99,8 +99,19 @@ type RoutineInputs struct {
 	Adjustments     []Adjustment
 }
 
+// Whose inputs the readers below are asked for: one routine's, or those of
+// every routine of an event, in each routine the same inputs in the same order.
+const (
+	ofRoutine = "entry_id=?"
+	ofEvent   = "entry_id IN (SELECT id " + eventEntries + ")"
+)
+
 // CurrentScores returns a routine's current (not superseded) scores.
 func CurrentScores(q DB, entryID string) ([]Score, error) {
+	return currentScores(q, ofRoutine, entryID)
+}
+
+func currentScores(q DB, of, id string) ([]Score, error) {
 	return queryAll(q, func(row scanner) (Score, error) {
 		var s Score
 		if err := row.Scan(&s.ID, &s.EntryID, &s.Panel, &s.Position, &s.Value, &s.SeatID, &s.Device, &s.JudgeName, &s.OnBehalf, &s.Reopened, &s.Superseded); err != nil {
@@ -108,11 +119,10 @@ func CurrentScores(q DB, entryID string) ([]Score, error) {
 		}
 		return s, nil
 	}, `SELECT id, entry_id, panel, position, value, seat_id, device, judge_name, on_behalf, reopened, superseded
-		FROM scores WHERE entry_id=? AND superseded='' ORDER BY panel, position`, entryID)
+		FROM scores WHERE `+of+` AND superseded='' ORDER BY panel, position`, id)
 }
 
-// CurrentMarks returns a routine's marks.
-func CurrentMarks(q DB, entryID string) ([]Mark, error) {
+func currentMarks(q DB, of, id string) ([]Mark, error) {
 	return queryAll(q, func(row scanner) (Mark, error) {
 		var m Mark
 		var wall int64
@@ -122,22 +132,22 @@ func CurrentMarks(q DB, entryID string) ([]Mark, error) {
 		m.At.Wall = time.Unix(0, wall).UTC()
 		return m, nil
 	}, `SELECT id, entry_id, panel, position, seat_id, device, judge_name, at_run, at_mono, at_wall, code
-		FROM marks WHERE entry_id=? ORDER BY at_wall, position, id`, entryID)
+		FROM marks WHERE `+of+` ORDER BY at_wall, position, id`, id)
 }
 
-// CurrentDones returns the positions that gave Done.
-func CurrentDones(q DB, entryID string) ([]Done, error) {
+// currentDones returns the positions that gave Done.
+func currentDones(q DB, of, id string) ([]Done, error) {
 	return queryAll(q, func(row scanner) (Done, error) {
 		var d Done
 		if err := row.Scan(&d.EntryID, &d.Panel, &d.Position, &d.SeatID, &d.JudgeName); err != nil {
 			return d, err
 		}
 		return d, nil
-	}, "SELECT entry_id, panel, position, seat_id, judge_name FROM dones WHERE entry_id=? ORDER BY panel, position", entryID)
+	}, "SELECT entry_id, panel, position, seat_id, judge_name FROM dones WHERE "+of+" ORDER BY panel, position", id)
 }
 
-// CurrentChecklists returns a routine's current checklists.
-func CurrentChecklists(q DB, entryID string) ([]ChecklistInput, error) {
+// currentChecklists returns the checklists that are not superseded.
+func currentChecklists(q DB, of, id string) ([]ChecklistInput, error) {
 	return queryAll(q, func(row scanner) (ChecklistInput, error) {
 		var c ChecklistInput
 		var outcomes string
@@ -149,11 +159,11 @@ func CurrentChecklists(q DB, entryID string) ([]ChecklistInput, error) {
 		}
 		return c, nil
 	}, `SELECT id, entry_id, panel, position, seat_id, device, judge_name, outcomes, reopened, superseded
-		FROM checklists WHERE entry_id=? AND superseded='' ORDER BY panel, position`, entryID)
+		FROM checklists WHERE `+of+` AND superseded='' ORDER BY panel, position`, id)
 }
 
-// CurrentChecklistDrafts returns a routine's checklists in progress.
-func CurrentChecklistDrafts(q DB, entryID string) ([]ChecklistDraft, error) {
+// currentChecklistDrafts returns the checklists in progress.
+func currentChecklistDrafts(q DB, of, id string) ([]ChecklistDraft, error) {
 	return queryAll(q, func(row scanner) (ChecklistDraft, error) {
 		var d ChecklistDraft
 		var outcomes string
@@ -165,7 +175,7 @@ func CurrentChecklistDrafts(q DB, entryID string) ([]ChecklistDraft, error) {
 		}
 		return d, nil
 	}, `SELECT entry_id, panel, position, seat_id, judge_name, outcomes
-		FROM checklist_drafts WHERE entry_id=? ORDER BY panel, position`, entryID)
+		FROM checklist_drafts WHERE `+of+` ORDER BY panel, position`, id)
 }
 
 // checklistPositions counts the positions of a routine, or of one of its
@@ -179,24 +189,70 @@ func checklistPositions(q DB, entryID, panel string) (int, error) {
 
 // GetInputs loads everything entered for a routine.
 func GetInputs(q DB, entryID string) (*RoutineInputs, error) {
+	return readInputs(q, ofRoutine, entryID)
+}
+
+// eventInputs is GetInputs for every routine of an event that has any, by
+// entry, in one query for each kind of input.
+func eventInputs(q DB, eventID string) (map[string]*RoutineInputs, error) {
+	all, err := readInputs(q, ofEvent, eventID)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]*RoutineInputs{}
+	of := func(entryID string) *RoutineInputs {
+		if out[entryID] == nil {
+			out[entryID] = &RoutineInputs{}
+		}
+		return out[entryID]
+	}
+	for _, s := range all.Scores {
+		in := of(s.EntryID)
+		in.Scores = append(in.Scores, s)
+	}
+	for _, m := range all.Marks {
+		in := of(m.EntryID)
+		in.Marks = append(in.Marks, m)
+	}
+	for _, d := range all.Dones {
+		in := of(d.EntryID)
+		in.Dones = append(in.Dones, d)
+	}
+	for _, c := range all.Checklists {
+		in := of(c.EntryID)
+		in.Checklists = append(in.Checklists, c)
+	}
+	for _, d := range all.ChecklistDrafts {
+		in := of(d.EntryID)
+		in.ChecklistDrafts = append(in.ChecklistDrafts, d)
+	}
+	for _, a := range all.Adjustments {
+		in := of(a.EntryID)
+		in.Adjustments = append(in.Adjustments, a)
+	}
+	return out, nil
+}
+
+// readInputs reads what stands of every kind of input (see ofRoutine).
+func readInputs(q DB, of, id string) (*RoutineInputs, error) {
 	var in RoutineInputs
 	var err error
-	if in.Scores, err = CurrentScores(q, entryID); err != nil {
+	if in.Scores, err = currentScores(q, of, id); err != nil {
 		return nil, err
 	}
-	if in.Marks, err = CurrentMarks(q, entryID); err != nil {
+	if in.Marks, err = currentMarks(q, of, id); err != nil {
 		return nil, err
 	}
-	if in.Dones, err = CurrentDones(q, entryID); err != nil {
+	if in.Dones, err = currentDones(q, of, id); err != nil {
 		return nil, err
 	}
-	if in.Checklists, err = CurrentChecklists(q, entryID); err != nil {
+	if in.Checklists, err = currentChecklists(q, of, id); err != nil {
 		return nil, err
 	}
-	if in.ChecklistDrafts, err = CurrentChecklistDrafts(q, entryID); err != nil {
+	if in.ChecklistDrafts, err = currentChecklistDrafts(q, of, id); err != nil {
 		return nil, err
 	}
-	if in.Adjustments, err = CurrentAdjustments(q, entryID); err != nil {
+	if in.Adjustments, err = currentAdjustments(q, of, id); err != nil {
 		return nil, err
 	}
 	return &in, nil
@@ -216,16 +272,16 @@ func entriesWithInputs(q DB) (map[string]bool, error) {
 // entriesOnBehalf reads which entries of an event have a current score
 // entered on a position's behalf (11.9), in one query.
 func entriesOnBehalf(q DB, eventID string) (map[string]bool, error) {
-	return querySet(q, "SELECT DISTINCT entry_id FROM scores WHERE entry_id IN (SELECT id "+eventEntries+") AND superseded='' AND on_behalf<>''", eventID)
+	return querySet(q, "SELECT DISTINCT entry_id FROM scores WHERE "+ofEvent+" AND superseded='' AND on_behalf<>''", eventID)
 }
 
 func init() {
 	RoutineHasInputs = func(q DB, entryID string) (bool, error) {
-		n, err := count(q, "SELECT count(*) FROM ("+inputEntries+") WHERE entry_id=?", entryID)
+		n, err := count(q, "SELECT count(*) FROM ("+inputEntries+") WHERE "+ofRoutine, entryID)
 		return n > 0, err
 	}
 	RoutinesHaveInputs = func(q DB, eventID string) (bool, error) {
-		n, err := count(q, "SELECT count(*) FROM ("+inputEntries+") WHERE entry_id IN (SELECT id "+eventEntries+")", eventID)
+		n, err := count(q, "SELECT count(*) FROM ("+inputEntries+") WHERE "+ofEvent, eventID)
 		return n > 0, err
 	}
 	register("score.submit", func() Command { return &ScoreSubmit{} })

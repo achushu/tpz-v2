@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -44,6 +45,10 @@ type Manifest struct {
 	// edited database before it is examined further.
 	DatabaseSHA256 string `json:"database_sha256"`
 	DatabaseSize   int64  `json:"database_size"`
+	// DevicesLeftOut names the files of the devices folder that could not be
+	// copied, each with the reason. The file is whole without them: they are
+	// no part of the competition (19.8).
+	DevicesLeftOut []string `json:"devices_left_out,omitempty"`
 }
 
 // ExportInfo is what the manifest records about the exporting server. The
@@ -52,13 +57,27 @@ type ExportInfo struct {
 	Competition   string
 	ServerAddress string
 	Program       string
+	// Devices, when set, is given each database of the devices folder once it
+	// has been copied, by its name in the folder and the copy's path, and may
+	// change the copy before it is packed: a scheduled backup thins the health
+	// history there (17.5). A copy it fails on is left out.
+	Devices func(name, copy string) error
 }
 
 // Export writes a competition log file. The database is copied with VACUUM
-// INTO, a consistent snapshot that does not pause writers (17.5).
+// INTO, a consistent snapshot that does not pause writers (17.5), and so is
+// each database of the devices folder.
 func (s *Store) Export(ctx context.Context, w io.Writer, info ExportInfo) (*Manifest, error) {
-	tmp := filepath.Join(s.location, fmt.Sprintf(".export-%d.sqlite", time.Now().UnixNano()))
-	defer os.Remove(tmp)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	sweepStaging(s.location)
+	staging := filepath.Join(s.location, fmt.Sprintf("%s%d", stagingPrefix, time.Now().UnixNano()))
+	if err := os.MkdirAll(filepath.Join(staging, DevicesFolder), 0o755); err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(staging)
+	tmp := filepath.Join(staging, DatabaseFile)
 	// VACUUM INTO refuses to run inside a transaction and wants the target
 	// absent; it reads one consistent snapshot of the database and the WAL, and
 	// a connection that only reads may do it, so that no command waits.
@@ -82,27 +101,28 @@ func (s *Store) Export(ctx context.Context, w io.Writer, info ExportInfo) (*Mani
 		ExportedAt: time.Now().UTC().Round(time.Second), LastSeq: lastSeq,
 		DatabaseSHA256: sum, DatabaseSize: size,
 	}
+	// The devices folder is copied before anything is written, so that the
+	// manifest can say what of it is missing.
+	devices, leftOut := stageDevices(ctx, filepath.Join(s.location, DevicesFolder), filepath.Join(staging, DevicesFolder), info.Devices)
+	m.DevicesLeftOut = leftOut
+	// An export that was ended, as a backup is when the program stops, writes
+	// nothing: from here it reads only its own copies, but what it would write
+	// is a file nobody waits for.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
 	zw := zip.NewWriter(w)
 	if err := writeManifest(zw, m); err != nil {
 		return nil, err
 	}
-	if err := addFile(zw, DatabaseFile, tmp); err != nil {
+	if err := addFile(ctx, zw, DatabaseFile, tmp); err != nil {
 		return nil, err
 	}
-	devices := filepath.Join(s.location, DevicesFolder)
-	err = filepath.WalkDir(devices, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
+	for _, name := range devices {
+		if err := addFile(ctx, zw, path.Join(DevicesFolder, name), filepath.Join(staging, DevicesFolder, filepath.FromSlash(name))); err != nil {
+			return nil, fmt.Errorf("adding the devices folder: %w", err)
 		}
-		rel, err := filepath.Rel(devices, p)
-		if err != nil {
-			return err
-		}
-		return addFile(zw, path.Join(DevicesFolder, filepath.ToSlash(rel)), p)
-	})
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("adding the devices folder: %w", err)
 	}
 	if err := zw.Close(); err != nil {
 		return nil, err
@@ -110,10 +130,136 @@ func (s *Store) Export(ctx context.Context, w io.Writer, info ExportInfo) (*Mani
 	return m, nil
 }
 
+// stagingPrefix begins the name of the folder an export stages its copies in,
+// inside the location. staleStaging is how old one is before another export
+// takes it for what a program that ended mid-export left, and removes it; an
+// export in progress in another program, as `tpz export` beside a server, is
+// never that old.
+const (
+	stagingPrefix = ".export-"
+	staleStaging  = time.Hour
+)
+
+func sweepStaging(location string) {
+	entries, err := os.ReadDir(location)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), stagingPrefix) {
+			continue
+		}
+		if fi, err := e.Info(); err == nil && time.Since(fi.ModTime()) > staleStaging {
+			os.RemoveAll(filepath.Join(location, e.Name()))
+		}
+	}
+}
+
+// databaseSuffix marks a file of the devices folder as a database, which the
+// program that owns it may be writing: the monitor's health history (design
+// §2.6). journalSuffixes are the files SQLite keeps beside one. They are never
+// copied: a copy of a database's files as they lie is not a state it was ever
+// in, and on Windows the file of its locks cannot be read while it is written.
+const databaseSuffix = ".sqlite"
+
+var journalSuffixes = []string{databaseSuffix + "-wal", databaseSuffix + "-shm", databaseSuffix + "-journal"}
+
+// stageDevices copies the devices folder into the folder to, a database as
+// one consistent snapshot and anything else as it is, and returns the names
+// copied, with forward slashes, and those left out with the reason for each.
+// Nothing here fails the export: a competition log file without its health
+// history restores the competition all the same (17.5, 19.8), where a file
+// not written at all restores nothing.
+func stageDevices(ctx context.Context, from, to string, prepare func(name, copy string) error) (copied, leftOut []string) {
+	leave := func(name string, err error) { leftOut = append(leftOut, fmt.Sprintf("%s: %v", name, err)) }
+	err := filepath.WalkDir(from, func(p string, d fs.DirEntry, err error) error {
+		rel, rerr := filepath.Rel(from, p)
+		if rerr != nil {
+			return rerr
+		}
+		name := filepath.ToSlash(rel)
+		if err != nil {
+			if p == from {
+				return err
+			}
+			leave(name, err)
+			return nil
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if d.IsDir() || slices.ContainsFunc(journalSuffixes, func(s string) bool { return strings.HasSuffix(name, s) }) {
+			return nil
+		}
+		dst := filepath.Join(to, rel)
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			leave(name, err)
+			return nil
+		}
+		if !strings.HasSuffix(name, databaseSuffix) {
+			if err := copyFile(p, dst); err != nil {
+				os.Remove(dst)
+				leave(name, err)
+				return nil
+			}
+			copied = append(copied, name)
+			return nil
+		}
+		err = snapshotDatabase(ctx, p, dst)
+		if err == nil && prepare != nil {
+			err = prepare(name, dst)
+		}
+		if err != nil {
+			leave(name, err)
+			return nil
+		}
+		copied = append(copied, name)
+		return nil
+	})
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		leave(DevicesFolder, err)
+	}
+	return copied, leftOut
+}
+
+// snapshotDatabase copies a SQLite database that may be in use, through a
+// connection of its own that only reads: one consistent state, with what its
+// journal holds, and no page that is free.
+func snapshotDatabase(ctx context.Context, src, dst string) error {
+	db, err := openDB(src, true)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	_, err = db.ExecContext(ctx, "VACUUM INTO ?", filepath.ToSlash(dst))
+	return err
+}
+
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+// PartialSuffix ends the name of a competition log file while ExportFile
+// writes it.
+const PartialSuffix = ".partial"
+
 // ExportFile writes a competition log file to a path, replacing nothing until
 // the whole file has been written.
 func (s *Store) ExportFile(ctx context.Context, name string, info ExportInfo) (*Manifest, error) {
-	tmp := name + ".partial"
+	tmp := name + PartialSuffix
 	f, err := os.Create(tmp)
 	if err != nil {
 		return nil, err
@@ -164,7 +310,20 @@ func writeManifest(zw *zip.Writer, m *Manifest) error {
 	return enc.Encode(m)
 }
 
-func addFile(zw *zip.Writer, name, src string) error {
+// until reads from r until the context is done.
+type until struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (u until) Read(p []byte) (int, error) {
+	if err := u.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return u.r.Read(p)
+}
+
+func addFile(ctx context.Context, zw *zip.Writer, name, src string) error {
 	f, err := os.Open(src)
 	if err != nil {
 		return err
@@ -178,7 +337,7 @@ func addFile(zw *zip.Writer, name, src string) error {
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(w, f)
+	_, err = io.Copy(w, until{ctx, f})
 	return err
 }
 

@@ -180,10 +180,23 @@ func lastRingResult(q DB, ringID string) (entryID string, err error) {
 	return entryID, err
 }
 
-// comparisonFor builds a judge seat's post-publish comparison (7.8) for the
-// ring's last published routine, as the ruleset's after-publish
-// presentation allows.
-func (m *Model) comparisonFor(q DB, ringID string, seat *Seat) (*Comparison, error) {
+// lastPublished is the ring's last published routine as it was read, for
+// the comparison each judge seat is shown (7.8).
+type lastPublished struct {
+	entry      string
+	rec        *ResultRecord
+	competitor string
+	layout     *Layout
+	// sees is what the ruleset's after-publish presentation lets a judge
+	// see; inputs are the routine's, every position's, read when a judge
+	// sees the judge's own.
+	sees   map[string]bool
+	inputs *RoutineInputs
+}
+
+// readLastPublished reads the ring's last published routine, nil when there
+// is none to compare with.
+func (m *Model) readLastPublished(q DB, ringID string) (*lastPublished, error) {
 	entryID, err := lastRingResult(q, ringID)
 	if err != nil || entryID == "" {
 		return nil, err
@@ -205,34 +218,45 @@ func (m *Model) comparisonFor(q DB, ringID string, seat *Seat) (*Comparison, err
 	if err != nil || def == nil {
 		return nil, err
 	}
-	a := layout.Assignments[seat.Number]
-	if a.Standby() {
-		return nil, nil
-	}
-	cmp := &Comparison{Entry: entryID, Panel: a.Panel, Published: rec.PublishedWall}
+	l := &lastPublished{entry: entryID, rec: rec, layout: layout, sees: map[string]bool{}}
 	if comp, _ := GetCompetitor(q, entry.CompetitorID); comp != nil {
-		cmp.Competitor = comp.Name
+		l.competitor = comp.Name
 	}
-	sees := map[string]bool{}
 	if def.Presentation.AfterPublish != nil {
 		for _, s := range def.Presentation.AfterPublish.JudgesSee {
-			sees[s] = true
+			l.sees[s] = true
 		}
 	} else {
-		sees["own-input"], sees["panel-component"] = true, true
+		l.sees["own-input"], l.sees["panel-component"] = true, true
 	}
-	if sees["final"] {
-		cmp.Result = rec.Value
-	}
-	if sees["panel-component"] {
-		cmp.Component = rec.Components[a.Panel]
-	}
-	if sees["own-input"] {
-		in, err := GetInputs(q, entryID)
-		if err != nil {
+	if l.sees["own-input"] {
+		if l.inputs, err = GetInputs(q, entryID); err != nil {
 			return nil, err
 		}
-		own := ownInputs(in, a)
+	}
+	return l, nil
+}
+
+// comparison is a judge seat's post-publish comparison (7.8), as the
+// ruleset's after-publish presentation allows: nil with nothing published
+// and for a seat that stood by.
+func (l *lastPublished) comparison(seat *Seat) *Comparison {
+	if l == nil {
+		return nil
+	}
+	a := l.layout.Assignments[seat.Number]
+	if a.Standby() {
+		return nil
+	}
+	cmp := &Comparison{Entry: l.entry, Panel: a.Panel, Published: l.rec.PublishedWall, Competitor: l.competitor}
+	if l.sees["final"] {
+		cmp.Result = l.rec.Value
+	}
+	if l.sees["panel-component"] {
+		cmp.Component = l.rec.Components[a.Panel]
+	}
+	if l.sees["own-input"] {
+		own := ownInputs(l.inputs, a)
 		for _, s := range own.Scores {
 			cmp.Own = append(cmp.Own, s.Value)
 		}
@@ -251,7 +275,7 @@ func (m *Model) comparisonFor(q DB, ringID string, seat *Seat) (*Comparison, err
 			cmp.Own = append(cmp.Own, itoa(len(c.Outcomes)-n)+" confirmed, "+itoa(n)+" failed")
 		}
 	}
-	return cmp, nil
+	return cmp
 }
 
 // displayResult renders a result record for the display.

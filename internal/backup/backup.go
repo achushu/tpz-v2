@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"tpz/internal/domain"
+	"tpz/internal/folder"
 	"tpz/internal/store"
 )
 
@@ -68,6 +69,9 @@ type Record struct {
 	LastSeq   int64     `json:"last_seq"`
 	Size      int64     `json:"size"`
 	Scheduled bool      `json:"scheduled"`
+	// Warning says what of the devices folder the file does not hold, when a
+	// part of it could not be copied; the competition is whole in it.
+	Warning string `json:"warning,omitempty"`
 }
 
 // Status is what the organizer sees.
@@ -78,8 +82,12 @@ type Status struct {
 	NextDue   *time.Time `json:"next_due,omitempty"`
 	// Kept is the number of backup files in the location now.
 	Kept int `json:"kept"`
-	// Running says a backup is being written.
-	Running bool `json:"running"`
+	// Running says a backup is being written, and RunningSince since when.
+	Running      bool       `json:"running"`
+	RunningSince *time.Time `json:"running_since,omitempty"`
+	// Failures counts the scheduled backups that have failed in a row; NextDue
+	// is then when the next is tried, sooner than an interval away.
+	Failures int `json:"failures,omitempty"`
 }
 
 // Service takes the backups of one competition.
@@ -87,6 +95,11 @@ type Service struct {
 	store *store.Store
 	// Info supplies what the manifest records about the server.
 	Info func() store.ExportInfo
+	// Thin, when set, thins the copy of a database of the devices folder in a
+	// scheduled backup (see store.ExportInfo's Devices). There is one of those
+	// every interval and Keep of them are kept, so each carries the health
+	// history at a sample a minute; a backup taken on demand carries it whole.
+	Thin func(name, copy string) error
 	Logf func(format string, args ...any)
 
 	mu       sync.Mutex
@@ -99,12 +112,33 @@ type Service struct {
 	changed  bool
 	kept     int
 	keptScan time.Time
+	scanning bool
+	// A scheduled backup that failed is tried again after a wait that doubles
+	// with each failure in a row, counted from lastTry: tried at every tick, a
+	// drive that was full had the whole competition copied for it every three
+	// seconds.
+	failures int
+	lastTry  time.Time
+	// well says the last backup to end in this program was written: with no
+	// failures counted, that is what tells a schedule known to work from one
+	// that has not been tried yet.
+	well bool
+	// The backup being written: when it began, what ends its reading of the
+	// store, and what is closed when it has ended. closed says Close was
+	// called, after which none begins.
+	since  time.Time
+	cancel context.CancelFunc
+	done   chan struct{}
+	closed bool
+	// probe writes to the location for Check, now and then and without
+	// waiting for a drive that has stopped answering.
+	probe *folder.Probe
 }
 
 // New makes a service over a store. Nothing runs until Configure gives it a
 // location.
 func New(s *store.Store) *Service {
-	return &Service{store: s, Info: func() store.ExportInfo { return store.ExportInfo{Program: "tpz"} }, Logf: func(string, ...any) {}, now: time.Now}
+	return &Service{store: s, Info: func() store.ExportInfo { return store.ExportInfo{Program: "tpz"} }, Logf: func(string, ...any) {}, now: time.Now, probe: folder.NewProbe()}
 }
 
 // SetClock replaces the clock, for tests.
@@ -130,32 +164,79 @@ func (b *Service) Configure(c Config) {
 // Config returns the configuration in force.
 func (b *Service) Config() Config { b.mu.Lock(); defer b.mu.Unlock(); return b.cfg }
 
-// Tick runs a scheduled backup when one is due (17.5). It returns at once
-// when none is; the backup itself runs on the caller's goroutine, which is
-// the server's ticker and not a connection.
+// The wait before a scheduled backup that failed is tried again: retryFirst
+// after the first failure, twice as long after each further one, and never
+// longer than the interval.
+const retryFirst = 30 * time.Second
+
+// lateAfter is how long a backup may be written before the readiness item
+// says so: a drive that does not answer keeps it for ever.
+const lateAfter = time.Minute
+
+// nextTry is when the next scheduled backup is to be tried. The caller holds
+// the lock.
+func (b *Service) nextTry() time.Time {
+	from := b.lastRun
+	if from.IsZero() {
+		from = b.now()
+	}
+	due := from.Add(b.cfg.Interval)
+	if b.failures == 0 {
+		return due
+	}
+	wait := b.cfg.Interval
+	if shift := b.failures - 1; shift < 16 && retryFirst<<shift < wait {
+		wait = retryFirst << shift
+	}
+	if retry := b.lastTry.Add(wait); retry.After(due) {
+		return retry
+	}
+	return due
+}
+
+// Tick starts a scheduled backup when one is due (17.5), and returns at once
+// whether or not one is. The backup is written on a goroutine of its own: on
+// the server's ticker it kept the devices' evaluation, the relays' check and
+// the organizer's operations view waiting for the drive, for as long as the
+// drive took (22.2). Wait waits for it, and Close ends it.
 func (b *Service) Tick(ctx context.Context) {
 	b.mu.Lock()
-	cfg, last, running, changed := b.cfg, b.lastRun, b.running, b.changed
-	if changed {
+	if b.changed {
 		// A new schedule counts from now, so that changing the interval
 		// does not fire a backup at once.
 		b.lastRun, b.changed = b.now(), false
-		last = b.lastRun
+		b.failures, b.lastTry = 0, time.Time{}
 	}
-	now := b.now()
-	b.mu.Unlock()
-	if cfg.Location == "" || cfg.Interval <= 0 || running {
+	if b.cfg.Location == "" || b.cfg.Interval <= 0 || b.running || b.closed || b.now().Before(b.nextTry()) {
+		b.mu.Unlock()
 		return
 	}
-	if last.IsZero() || now.Sub(last) >= cfg.Interval {
-		if _, err := b.run(ctx, true); err != nil {
-			b.Logf("scheduled backup: %v", err)
-		}
-	}
+	ctx = b.begin(ctx)
+	b.mu.Unlock()
+	go b.run(ctx, true)
+}
+
+// begin marks a backup as being written and returns the context it reads the
+// store under. The caller holds the lock and has seen that none is running.
+func (b *Service) begin(ctx context.Context) context.Context {
+	ctx, b.cancel = context.WithCancel(ctx)
+	b.running, b.since, b.done = true, b.now(), make(chan struct{})
+	return ctx
 }
 
 // Now takes a backup on demand (17.5) into the configured location.
 func (b *Service) Now(ctx context.Context) (*Record, error) {
+	b.mu.Lock()
+	switch {
+	case b.closed:
+		b.mu.Unlock()
+		return nil, fmt.Errorf("the server is stopping")
+	case b.running:
+		b.mu.Unlock()
+		return nil, fmt.Errorf("a backup is already being written")
+	}
+	ctx = b.begin(ctx)
+	b.mu.Unlock()
 	return b.run(ctx, false)
 }
 
@@ -165,36 +246,84 @@ func (b *Service) NowTo(ctx context.Context, dir string) (*Record, error) {
 	return b.write(ctx, dir, false)
 }
 
+// Wait returns when no backup is being written.
+func (b *Service) Wait() {
+	b.mu.Lock()
+	running, done := b.running, b.done
+	b.mu.Unlock()
+	if running {
+		<-done
+	}
+}
+
+// Close ends the service before the store closes: no backup begins after it,
+// and the one being written stops reading the store. It waits that long for
+// the backup to end. One that is still writing then is left behind and said
+// so: it is waiting for its drive, and has nothing of the store left to read,
+// only its own copy and the drive.
+func (b *Service) Close(wait time.Duration) {
+	b.mu.Lock()
+	b.closed = true
+	running, done, location := b.running, b.done, b.cfg.Location
+	if running {
+		b.cancel()
+	}
+	b.mu.Unlock()
+	if !running {
+		return
+	}
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case <-done:
+	case <-t.C:
+		b.Logf("a backup to %s had not ended after %s and was left behind", location, wait)
+	}
+}
+
 var namePattern = regexp.MustCompile(`^competition-log-\d{8}-\d{6}(-manual)?\.zip$`)
 
-func (b *Service) run(ctx context.Context, scheduled bool) (*Record, error) {
+// run writes a backup that begin has marked, to the configured location.
+func (b *Service) run(ctx context.Context, scheduled bool) (rec *Record, err error) {
 	b.mu.Lock()
-	if b.running {
-		b.mu.Unlock()
-		return nil, fmt.Errorf("a backup is already being written")
-	}
 	cfg := b.cfg
-	b.running = true
 	b.mu.Unlock()
-	defer func() { b.mu.Lock(); b.running = false; b.mu.Unlock() }()
+	defer func() {
+		// Said before the backup counts as ended, so that whoever waits for
+		// it has what it said too.
+		if err != nil && scheduled {
+			b.Logf("scheduled backup: %v", err)
+		}
+		b.mu.Lock()
+		switch {
+		case err == nil:
+			b.lastRun, b.failures, b.well = rec.At, 0, true
+		case scheduled:
+			b.failures, b.lastTry, b.well = b.failures+1, b.now(), false
+		}
+		b.running = false
+		b.cancel()
+		close(b.done)
+		b.mu.Unlock()
+	}()
 	if cfg.Location == "" {
-		err := fmt.Errorf("no backup location is set")
+		err = fmt.Errorf("no backup location is set")
 		b.note(nil, err)
 		return nil, err
 	}
-	rec, err := b.write(ctx, cfg.Location, scheduled)
+	rec, err = b.write(ctx, cfg.Location, scheduled)
 	b.note(rec, err)
 	if err != nil {
 		return nil, err
 	}
-	b.mu.Lock()
-	b.lastRun = rec.At
-	b.mu.Unlock()
 	b.prune(cfg)
 	return rec, nil
 }
 
 func (b *Service) write(ctx context.Context, dir string, scheduled bool) (*Record, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("backup location: %w", err)
 	}
@@ -211,12 +340,21 @@ func (b *Service) write(ctx context.Context, dir string, scheduled bool) (*Recor
 		}
 		path = filepath.Join(dir, fmt.Sprintf("%s-%d.zip", name, i))
 	}
-	m, err := b.store.ExportFile(ctx, path, b.Info())
+	info := b.Info()
+	if scheduled {
+		info.Devices = b.Thin
+	}
+	m, err := b.store.ExportFile(ctx, path, info)
 	if err != nil {
 		return nil, err
 	}
 	fi, _ := os.Stat(path)
 	rec := &Record{Path: path, At: at, LastSeq: m.LastSeq, Scheduled: scheduled}
+	if len(m.DevicesLeftOut) > 0 {
+		// The competition is in the file; what is missing is said, not hidden.
+		rec.Warning = "left out of the devices folder: " + strings.Join(m.DevicesLeftOut, "; ")
+		b.Logf("backup %s: %s", filepath.Base(path), rec.Warning)
+	}
 	if fi != nil {
 		rec.Size = fi.Size()
 	}
@@ -235,9 +373,26 @@ func (b *Service) note(rec *Record, err error) {
 	b.keptScan = time.Time{}
 }
 
+// stalePartial is how old a backup's unfinished file is before prune takes it
+// for what a program that ended mid-backup left: no backup is written that
+// long.
+const stalePartial = time.Hour
+
 // prune keeps the newest Keep scheduled backups; manual ones are the
-// organizer's to delete (22.4).
+// organizer's to delete (22.4). It also removes the unfinished file of a
+// backup that a program which ended while writing it left behind.
 func (b *Service) prune(cfg Config) {
+	if entries, err := os.ReadDir(cfg.Location); err == nil {
+		for _, e := range entries {
+			name, ok := strings.CutSuffix(e.Name(), store.PartialSuffix)
+			if !ok || !namePattern.MatchString(name) {
+				continue
+			}
+			if fi, err := e.Info(); err == nil && time.Since(fi.ModTime()) > stalePartial {
+				os.Remove(filepath.Join(cfg.Location, e.Name()))
+			}
+		}
+	}
 	files := b.list(cfg.Location)
 	var scheduled []string
 	for _, f := range files {
@@ -269,48 +424,74 @@ func (b *Service) list(dir string) []string {
 // Status reports the schedule and the last backup (19.11).
 func (b *Service) Status() Status {
 	b.mu.Lock()
-	defer b.mu.Unlock()
-	st := Status{Config: b.cfg, Last: b.last, LastError: b.lastErr, Running: b.running}
+	st := Status{Config: b.cfg, Last: b.last, LastError: b.lastErr, Running: b.running, Failures: b.failures, Kept: b.kept}
+	if b.running {
+		since := b.since
+		st.RunningSince = &since
+	}
 	if b.cfg.Location != "" && b.cfg.Interval > 0 {
-		from := b.lastRun
-		if from.IsZero() {
-			from = b.now()
-		}
-		due := from.Add(b.cfg.Interval)
+		due := b.nextTry()
 		st.NextDue = &due
 	}
-	if b.cfg.Location != "" && b.now().Sub(b.keptScan) > time.Minute {
-		b.kept, b.keptScan = len(b.list(b.cfg.Location)), b.now()
+	scan := b.cfg.Location != "" && !b.scanning && b.now().Sub(b.keptScan) > time.Minute
+	if !scan {
+		b.mu.Unlock()
+		return st
 	}
-	st.Kept = b.kept
+	// The files are counted with the lock free, one count at a time: the
+	// location is a drive, the tick takes this lock, and a drive that does not
+	// answer must hold neither.
+	b.scanning = true
+	location := b.cfg.Location
+	b.mu.Unlock()
+	kept := len(b.list(location))
+	b.mu.Lock()
+	b.scanning = false
+	if location == b.cfg.Location {
+		b.kept, b.keptScan = kept, b.now()
+		st.Kept = kept
+	}
+	b.mu.Unlock()
 	return st
 }
 
+// Failing reports how many scheduled backups have failed in a row, with the
+// last failure's reason, and whether the schedule is known to be well: a
+// backup has been written since, or none is scheduled. A schedule not tried
+// yet is neither. It reads nothing of the location, for the tick.
+func (b *Service) Failing() (failures int, reason string, well bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	off := b.cfg.Location == "" || b.cfg.Interval <= 0
+	return b.failures, b.lastErr, b.failures == 0 && (b.well || off)
+}
+
 // Check is the readiness item (19.11): pass when the location is set,
-// writable and the last backup succeeded; warn when none is set or the
-// last one failed.
+// writable and the last backup succeeded; warn when none is set, the last
+// one failed or it left something of the devices folder out. It touches the
+// location and no store, and may take the probe's patience to answer: it is
+// not for a goroutine that holds a read of the store.
 func (b *Service) Check() (verdict, detail string) {
 	b.mu.Lock()
 	cfg, lastErr, last := b.cfg, b.lastErr, b.last
+	var writing time.Duration
+	if b.running {
+		writing = b.now().Sub(b.since)
+	}
 	b.mu.Unlock()
 	if cfg.Location == "" {
 		return "warn", "no backup location is set"
 	}
-	f, err := os.CreateTemp(cfg.Location, ".probe-*")
-	if err != nil {
-		if os.MkdirAll(cfg.Location, 0o755) != nil {
-			return "fail", fmt.Sprintf("cannot write to the backup location %s: %v", cfg.Location, err)
-		}
-		if f, err = os.CreateTemp(cfg.Location, ".probe-*"); err != nil {
-			return "fail", fmt.Sprintf("cannot write to the backup location %s: %v", cfg.Location, err)
-		}
+	if err := b.probe.Check(cfg.Location); err != nil {
+		return "fail", fmt.Sprintf("cannot write to the backup location %s: %v", cfg.Location, err)
 	}
-	name := f.Name()
-	f.Close()
-	os.Remove(name)
 	switch {
+	case writing > lateAfter:
+		return "warn", fmt.Sprintf("a backup to %s has been written for %s and has not ended: the location may have stopped answering", cfg.Location, writing.Round(time.Second))
 	case lastErr != "":
 		return "warn", "the last backup failed: " + lastErr
+	case last != nil && last.Warning != "":
+		return "warn", fmt.Sprintf("the last backup, at %s, %s", last.At.Local().Format("15:04:05"), last.Warning)
 	case last != nil:
 		return "pass", fmt.Sprintf("backups to %s; last at %s", cfg.Location, last.At.Local().Format("15:04:05"))
 	case cfg.Interval <= 0:

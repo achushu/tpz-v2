@@ -7,4 +7,7 @@ estimate, heartbeats with health figures, the connection indicator, the notice a
 
 It is bundled into every application by `web/build.mjs` (see [web/README.md](../README.md) for the
 tooling). The protocol semantics are tested on the server side with simulated Go clients
-(`internal/gateway`); the browser build is exercised by the Playwright scenarios in `web/e2e`.
+(`internal/gateway`); the browser build is exercised by the Playwright scenarios in `web/e2e`. The clock
+estimator alone is tested without a browser, in `web/e2e/clock.spec.ts`, as the Go reference is in
+`internal/clock`. What it does when heartbeats go unanswered is tried in `web/e2e/heartbeat.spec.ts`,
+which stands in a page's connection to lose the answers.

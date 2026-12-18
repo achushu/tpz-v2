@@ -195,8 +195,12 @@ func (g *Server) serveExportFile(w http.ResponseWriter, r *http.Request) {
 func (g *Server) serveExportLog(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="competition-log-%s.zip"`, time.Now().Format("20060102-150405")))
-	if _, err := g.store.Export(r.Context(), w, g.exportInfo()); err != nil {
+	m, err := g.store.Export(r.Context(), w, g.exportInfo())
+	switch {
+	case err != nil:
 		g.Logf("export: %v", err)
+	case len(m.DevicesLeftOut) > 0:
+		g.Logf("export: left out of the devices folder: %s", strings.Join(m.DevicesLeftOut, "; "))
 	}
 }
 
@@ -240,8 +244,12 @@ func (g *Server) serveReadiness(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{})
 		return
 	}
+	// The server's checks touch folders, and are asked with no read of the
+	// store open: a backup drive that does not answer would hold one of the
+	// two connections that requests have, and the journal with it.
+	server := health.ServerItems(g.Checks)
 	rep, err := requestValue(r.Context(), g.store, func(tx *sql.Tx) (*health.Report, error) {
-		return g.monitor.Readiness(tx, g.model, g.Checks, g.IsConnected)
+		return g.monitor.Readiness(tx, g.model, server, g.IsConnected)
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, userMessage(err))

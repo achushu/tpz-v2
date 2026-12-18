@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"archive/zip"
 	"bytes"
 	"database/sql"
 	"encoding/json"
@@ -48,6 +49,7 @@ func TestBackupsAndFirstStartRestoreMoveACompetition(t *testing.T) {
 	ts.g.Tick()
 	now = now.Add(10 * time.Minute)
 	ts.g.Tick()
+	ts.g.Backups.Wait()
 	var st backup.Status
 	org.getJSON("/api/backup", &st)
 	if st.Last == nil || !st.Last.Scheduled || st.Config.Location != dir {
@@ -144,6 +146,139 @@ func TestBackupsAndFirstStartRestoreMoveACompetition(t *testing.T) {
 	// So is a restore into the original, which has log entries.
 	if code, _ := upload(t, ts.http.URL, "/api/restore", archive); code != 409 {
 		t.Errorf("restore over the original: %d", code)
+	}
+}
+
+// TestScheduledBackupCarriesTheHistoryThinned (17.5, 19.8): beside a monitor
+// that is writing its history, a scheduled backup holds it as one database
+// with a sample a minute for each device, and a backup taken on demand holds
+// every sample.
+func TestScheduledBackupCarriesTheHistoryThinned(t *testing.T) {
+	ts := newTestServer(t)
+	ts.g.Backups = backup.New(ts.Store)
+	ts.g.Backups.Thin = health.ThinCopy // as the server program sets it
+	now := time.Now()
+	ts.g.Backups.SetClock(func() time.Time { return now })
+	dir := filepath.Join(t.TempDir(), "backups")
+	ts.Do(organizer, &domain.CompetitionUpdate{Settings: domain.Settings{backup.SettingLocation: dir, backup.SettingInterval: 10.0}})
+	const beats = 40
+	began := time.Now()
+	for range beats {
+		ts.mon.Heartbeat("tablet-1", 20*time.Millisecond, health.Figures{Visible: true})
+	}
+	minutes := 1
+	if time.Now().Minute() != began.Minute() {
+		minutes = 2 // the heartbeats began in one minute and ended in the next
+	}
+	samples := func(archive string) int {
+		t.Helper()
+		zr, err := zip.OpenReader(archive)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer zr.Close()
+		n := -1
+		for _, f := range zr.File {
+			switch f.Name {
+			case "devices/health.sqlite":
+				rc, _ := f.Open()
+				b, _ := io.ReadAll(rc)
+				rc.Close()
+				copied := filepath.Join(t.TempDir(), "health.sqlite")
+				os.WriteFile(copied, b, 0o644)
+				db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(copied))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := db.QueryRow("SELECT count(*) FROM samples WHERE device='tablet-1'").Scan(&n); err != nil {
+					t.Errorf("the history in %s: %v", filepath.Base(archive), err)
+				}
+				db.Close()
+			case "devices/health.sqlite-wal", "devices/health.sqlite-shm":
+				t.Errorf("%s holds %s", filepath.Base(archive), f.Name)
+			}
+		}
+		return n
+	}
+	ts.g.Tick()
+	now = now.Add(10 * time.Minute)
+	ts.g.Tick()
+	ts.g.Backups.Wait()
+	st := ts.g.Backups.Status()
+	if st.Last == nil || !st.Last.Scheduled || st.Last.Warning != "" {
+		t.Fatalf("the scheduled backup: %+v", st)
+	}
+	if n := samples(st.Last.Path); n < 1 || n > minutes {
+		t.Errorf("the scheduled backup holds %d samples of a device heard %d times in %d minutes", n, beats, minutes)
+	}
+	now = now.Add(time.Minute)
+	rec, err := ts.g.Backups.Now(ctx)
+	if err != nil || rec.Warning != "" {
+		t.Fatalf("on demand: %+v %v", rec, err)
+	}
+	if n := samples(rec.Path); n != beats {
+		t.Errorf("the backup taken on demand holds %d samples of %d", n, beats)
+	}
+}
+
+// TestAFailingScheduleRaisesOneAlert (17.5, 19.5): a scheduled backup that
+// fails raises an alert, one however many times it is tried again, and the
+// first backup written clears it.
+func TestAFailingScheduleRaisesOneAlert(t *testing.T) {
+	ts := newTestServer(t)
+	ts.g.Backups = backup.New(ts.Store)
+	now := time.Now()
+	ts.g.Backups.SetClock(func() time.Time { return now })
+	blocker := filepath.Join(t.TempDir(), "file")
+	os.WriteFile(blocker, []byte("x"), 0o644)
+	dir := filepath.Join(blocker, "sub")
+	ts.Do(organizer, &domain.CompetitionUpdate{Settings: domain.Settings{backup.SettingLocation: dir, backup.SettingInterval: 10.0}})
+	alerts := func() (open, cleared int) {
+		for _, a := range ts.mon.Alerts() {
+			switch {
+			case a.Kind != "backup":
+			case a.Cleared == nil:
+				open++
+				if !strings.Contains(a.Message, dir) || a.Remedy == "" {
+					t.Errorf("the alert: %+v", a)
+				}
+			default:
+				cleared++
+			}
+		}
+		return
+	}
+	// tick is a tick of the server, the backup it started, and the tick after.
+	tick := func() {
+		ts.g.Tick()
+		ts.g.Backups.Wait()
+		ts.g.Tick()
+		ts.g.Backups.Wait()
+	}
+	tick()
+	if open, _ := alerts(); open != 0 {
+		t.Fatal("an alert before any backup was due")
+	}
+	for range 12 { // the first failure and those of the hour after it
+		now = now.Add(10 * time.Minute)
+		tick()
+	}
+	if n, _, _ := ts.g.Backups.Failing(); n < 3 {
+		t.Fatalf("%d failures counted", n)
+	}
+	if open, cleared := alerts(); open != 1 || cleared != 0 {
+		t.Fatalf("%d open and %d cleared alerts of a failing schedule, want one open", open, cleared)
+	}
+	if err := os.Remove(blocker); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(10 * time.Minute)
+	tick()
+	if open, cleared := alerts(); open != 0 || cleared != 1 {
+		t.Errorf("%d open and %d cleared alerts after a backup was written", open, cleared)
+	}
+	if files, _ := filepath.Glob(filepath.Join(dir, "*.zip")); len(files) != 1 {
+		t.Errorf("backups written: %v", files)
 	}
 }
 

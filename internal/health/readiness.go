@@ -2,11 +2,11 @@ package health
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"time"
 
 	"tpz/internal/domain"
+	"tpz/internal/folder"
 )
 
 // Verdicts of a readiness item (19.11).
@@ -64,10 +64,14 @@ type DefaultServerChecks struct {
 	// LastAddress and Address compare the competition's recorded address
 	// with the one served now.
 	LastAddress, Address string
+	// Probe writes to the folders. The server gives one that does not write
+	// again to a folder it has just found writable, nor wait for one that
+	// does not answer; with none each check writes, and waits.
+	Probe *folder.Probe
 }
 
 func (c DefaultServerChecks) StoreWritable() (string, string) {
-	return probeWrite(c.Location, "the competition store's folder")
+	return c.probeWrite(c.Location, "the competition store's folder")
 }
 
 func (c DefaultServerChecks) BackupLocation() (string, string) {
@@ -77,20 +81,16 @@ func (c DefaultServerChecks) BackupLocation() (string, string) {
 	if c.BackupDir == "" {
 		return Warn, "no backup location is set"
 	}
-	return probeWrite(c.BackupDir, "the backup location")
+	return c.probeWrite(c.BackupDir, "the backup location")
 }
 
-func probeWrite(dir, what string) (string, string) {
+func (c DefaultServerChecks) probeWrite(dir, what string) (string, string) {
 	if dir == "" {
 		return Fail, what + " is not set"
 	}
-	f, err := os.CreateTemp(dir, ".probe-*")
-	if err != nil {
+	if err := c.Probe.Check(dir); err != nil {
 		return Fail, fmt.Sprintf("cannot write to %s: %v", what, err)
 	}
-	name := f.Name()
-	f.Close()
-	os.Remove(name)
 	return Pass, what + " is writable"
 }
 
@@ -148,11 +148,36 @@ func (c DefaultServerChecks) AddressUnchanged() (string, string) {
 // Connected tells the readiness check which devices are connected.
 type Connected func(device string) bool
 
-// Readiness computes the check (19.11): server items, then for each active
-// ring the seats its next event's layout needs, the state of every seated
-// device and that of the ring's display. Checking a ring is the organizer's; a head judge's part is the
-// "Ready?" answer, shown per seat.
-func (m *Monitor) Readiness(q domain.DB, model *domain.Model, checks ServerChecks, connected Connected) (*Report, error) {
+// ServerItems asks the server's own checks, in the order the check lists
+// them; none for no checks. They write to the store's folder and to the
+// backup location, which may be a drive that is slow or gone, and read
+// nothing of the store: they are asked before Readiness's read begins, so
+// that no connection to the store is held meanwhile.
+func ServerItems(checks ServerChecks) []Item {
+	if checks == nil {
+		return nil
+	}
+	var items []Item
+	for _, c := range []struct {
+		subject string
+		fn      func() (string, string)
+	}{
+		{"store", checks.StoreWritable}, {"disk", checks.FreeDisk}, {"backup", checks.BackupLocation},
+		{"power", checks.MainsAndSleep}, {"address", checks.AddressUnchanged},
+	} {
+		v, d := c.fn()
+		items = append(items, Item{Subject: c.subject, Verdict: v, Detail: d})
+	}
+	return items
+}
+
+// Readiness computes the check (19.11): the server's items, which ServerItems
+// gave, then for each active ring the seats its next event's layout needs, the
+// state of every seated device and that of the ring's display. Checking a ring
+// is the organizer's; a head judge's part is the "Ready?" answer, shown per
+// seat. It is asked every few seconds while the organizer's operations page
+// is open, so what it reads of a ring does not grow with the day.
+func (m *Monitor) Readiness(q domain.DB, model *domain.Model, server []Item, connected Connected) (*Report, error) {
 	rep := &Report{At: m.now(), Worst: Pass}
 	add := func(ring, subject, verdict, detail string) {
 		rep.Items = append(rep.Items, Item{Ring: ring, Subject: subject, Verdict: verdict, Detail: detail})
@@ -160,17 +185,8 @@ func (m *Monitor) Readiness(q domain.DB, model *domain.Model, checks ServerCheck
 			rep.Worst = verdict
 		}
 	}
-	if checks != nil {
-		for _, c := range []struct {
-			subject string
-			fn      func() (string, string)
-		}{
-			{"store", checks.StoreWritable}, {"disk", checks.FreeDisk}, {"backup", checks.BackupLocation},
-			{"power", checks.MainsAndSleep}, {"address", checks.AddressUnchanged},
-		} {
-			v, d := c.fn()
-			add("", c.subject, v, d)
-		}
+	for _, i := range server {
+		add(i.Ring, i.Subject, i.Verdict, i.Detail)
 	}
 	rings, err := domain.ListRings(q)
 	if err != nil {
@@ -185,24 +201,9 @@ func (m *Monitor) Readiness(q domain.DB, model *domain.Model, checks ServerCheck
 			return nil, err
 		}
 		// The next event: the current one, or the first with an unpublished entry.
-		order, err := domain.RunningOrder(q, r.ID)
+		next, err := domain.NextEvent(q, r.ID)
 		if err != nil {
 			return nil, err
-		}
-		var next *domain.Event
-		cur, _ := domain.GetCursor(q, r.ID)
-		for _, o := range order {
-			if o.Entry.ID == cur.EntryID {
-				ev := o.Event
-				next = &ev
-				break
-			}
-			rt, _ := domain.GetRoutine(q, o.Entry.ID)
-			if rt != nil && rt.State != domain.RoutinePublished {
-				ev := o.Event
-				next = &ev
-				break
-			}
 		}
 		needed := map[int]bool{}
 		if next != nil {

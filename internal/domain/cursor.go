@@ -344,6 +344,46 @@ func passedOver(q DB, cur *Cursor) (map[string]bool, error) {
 	return skip, nil
 }
 
+// nextInOrder is where "next" goes from the entry at i (-1 at the start): the
+// first entry after it whose routine is unpublished and not passed over
+// (5.3), or -1 when the ring has none left. states are the ring's, as
+// orderStates reads them, and skip is passedOver's. The command and the ring
+// view both ask here.
+func nextInOrder(order []OrderedEntry, i int, states map[string]string, skip map[string]bool) int {
+	for j := i + 1; j < len(order); j++ {
+		if id := order[j].Entry.ID; !skip[id] && stateIn(states, id) != RoutinePublished {
+			return j
+		}
+	}
+	return -1
+}
+
+// NextEvent is the event a ring is at or comes to: that of the first entry in
+// running order that is current or whose routine is unpublished, nil when the
+// ring has none. The readiness check asks it for the seats the event's layout
+// needs (19.11). It reads the states once for the ring, not once for each
+// routine the ring has behind it.
+func NextEvent(q DB, ringID string) (*Event, error) {
+	order, err := RunningOrder(q, ringID)
+	if err != nil {
+		return nil, err
+	}
+	cur, err := GetCursor(q, ringID)
+	if err != nil {
+		return nil, err
+	}
+	states, err := orderStates(q, ringID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range order {
+		if id := order[i].Entry.ID; id == cur.EntryID || stateIn(states, id) != RoutinePublished {
+			return &order[i].Event, nil
+		}
+	}
+	return nil, nil
+}
+
 func (c *RingNext) Kind() string   { return "ring.next" }
 func (c *RingNext) Target() string { return c.Ring }
 
@@ -356,21 +396,18 @@ func (c *RingNext) prepare(p *prep) error {
 	if err != nil {
 		return err
 	}
-	for j := i + 1; j < len(order); j++ {
-		o := order[j]
-		if skip[o.Entry.ID] {
-			continue
-		}
-		r, err := GetRoutine(p.tx, o.Entry.ID)
-		if err != nil {
-			return err
-		}
-		if r != nil && r.State == RoutinePublished {
-			continue
-		}
-		return c.finish(p, order, cur, o)
+	// The states are read once for the ring: asked for each entry passed, a
+	// "next" from an early routine of a ring nearly finished asked as many
+	// queries as the ring had published, with every ring waiting (22.2).
+	states, err := orderStates(p.tx, c.Ring)
+	if err != nil {
+		return err
 	}
-	return reject(CodeWrongState, "ring", "the ring has no unpublished entries left after this one")
+	j := nextInOrder(order, i, states, skip)
+	if j < 0 {
+		return reject(CodeWrongState, "ring", "the ring has no unpublished entries left after this one")
+	}
+	return c.finish(p, order, cur, order[j])
 }
 
 // RingPrevious makes current the entry before the cursor in running order,

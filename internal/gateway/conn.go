@@ -628,10 +628,51 @@ func (c *conn) refresh(cache *viewCache) {
 // every view used to read its device's seat again in a transaction of its
 // own. seats is nil when they could not be read; each connection then reads
 // its own.
+//
+// rings is what the ring views of the refresh are made from, by ring: a
+// ring's seats each have a view of their own, and all of them are made from
+// one read of the ring (see domain.RingState). A nil cache keeps nothing.
 type viewCache struct {
 	mu    sync.Mutex
 	data  map[string]built
 	seats map[string]*domain.Seat // by the device holding the seat
+	rings map[string]ringRead
+}
+
+// ringRead is a ring as it was read at a state of the log.
+type ringRead struct {
+	seq   int64
+	state *domain.RingState
+}
+
+// ringAt returns the ring as the refresh read it, when that was at the state
+// of the log a build sees now; nil otherwise. A command can be committed
+// between two builds of one refresh, and a view made from the earlier read
+// would be stamped with the later state (16.2).
+func (cache *viewCache) ringAt(ring string, seq int64) *domain.RingState {
+	if cache == nil {
+		return nil
+	}
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	if r := cache.rings[ring]; r.seq == seq {
+		return r.state
+	}
+	return nil
+}
+
+// keepRing keeps a ring as it was read at a state of the log, for the
+// builds of the refresh that follow.
+func (cache *viewCache) keepRing(ring string, seq int64, state *domain.RingState) {
+	if cache == nil {
+		return
+	}
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	if cache.rings == nil {
+		cache.rings = map[string]ringRead{}
+	}
+	cache.rings[ring] = ringRead{seq: seq, state: state}
 }
 
 // newViewCache starts a refresh's cache with the seats held now.
@@ -665,6 +706,12 @@ func (c *conn) compute(view string, cache *viewCache) (built, error) {
 		}
 	}
 	key := view + "|" + actor.Kind + "|" + actor.ID
+	if view == ViewJoin {
+		// The join screen's list is the same for whoever asks, so a refresh
+		// builds it once for all the devices without a seat, where each had
+		// its own: some sixty queries a tablet, on the commands' connection.
+		key = view
+	}
 	if cache != nil {
 		cache.mu.Lock()
 		d, ok := cache.data[key]
@@ -745,7 +792,7 @@ func (c *conn) compute(view string, cache *viewCache) (built, error) {
 			if !organizer && (viewer.Seat == nil || viewer.Seat.RingID != ring) {
 				return errors.New("this device may only see its own ring")
 			}
-			v, err = c.g.ringView(tx, ring, viewer)
+			v, err = c.g.ringView(tx, ring, viewer, b.stamp.seq, cache)
 		default:
 			return fmt.Errorf("unknown view")
 		}
@@ -801,14 +848,20 @@ func (g *Server) meView(tx *sql.Tx, device string, replaced bool) (*MeView, erro
 	return v, nil
 }
 
-// ringView adds what the store does not hold to the ring view: connection
-// state on its seats (11.10) and, for the head judge and organizer, the
-// ring's pending auto-advance (5.12).
-func (g *Server) ringView(tx *sql.Tx, ring string, viewer domain.Viewer) (*domain.RingView, error) {
-	v, err := g.model.BuildRingView(tx, ring, viewer)
-	if err != nil {
-		return nil, err
+// ringView makes a viewer's view of the ring, from what the refresh has read
+// of it when that is the state this read sees (seq), and adds what the store
+// does not hold: connection state on its seats (11.10) and, for the head
+// judge and organizer, the ring's pending auto-advance (5.12).
+func (g *Server) ringView(tx *sql.Tx, ring string, viewer domain.Viewer, seq int64, cache *viewCache) (*domain.RingView, error) {
+	state := cache.ringAt(ring, seq)
+	if state == nil {
+		var err error
+		if state, err = g.model.ReadRing(tx, ring); err != nil {
+			return nil, err
+		}
+		cache.keepRing(ring, seq, state)
 	}
+	v := state.View(viewer)
 	for i := range v.Seats {
 		v.Seats[i].Connected = v.Seats[i].Device != "" && g.IsConnected(v.Seats[i].Device)
 	}

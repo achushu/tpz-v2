@@ -10,6 +10,7 @@ package health
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/url"
@@ -163,6 +164,13 @@ func (m *Monitor) seatingOf(device string) seating {
 }
 
 // Monitor is the health monitor for one competition.
+//
+// Its lock is taken by what the rings wait for: a view of a head judge is
+// built with its seats' ratings, and a view is sent with Sent. So the lock is
+// never held while the history is written, which takes as long as the disk
+// does: a heartbeat writes its sample after releasing it, the compaction runs
+// beside it, and Sent has a lock of its own. What is written under it is
+// rare: an alert, a notice, a device seen for the first time.
 type Monitor struct {
 	mu         sync.Mutex
 	location   string
@@ -176,9 +184,16 @@ type Monitor struct {
 	// ServerVersion is compared with each device's application version.
 	ServerVersion string
 	now           func() time.Time
-	lastCompact   time.Time
-	// Revisions sent per device per view, for the unconfirmed count.
-	sent map[string]map[string]int
+	// Revisions sent per device per view, for the unconfirmed count, under
+	// a lock of their own: every view sent to a device is noted here, on the
+	// goroutine that committed the command. It is taken after mu when both are.
+	sentMu sync.Mutex
+	sent   map[string]map[string]int
+	// How far the history has been thinned (see compactStep), in nanoseconds
+	// and on a whole minute; zero until the first step has looked. The lock
+	// keeps a step to itself and is taken before mu.
+	compactMu sync.Mutex
+	compacted int64
 	// The ring displays (19.11), see displays.go.
 	displays map[displayKey]*display
 }
@@ -227,6 +242,8 @@ func (m *Monitor) open() error {
 	for _, stmt := range []string{
 		`CREATE TABLE IF NOT EXISTS samples (device TEXT NOT NULL, at INTEGER NOT NULL, rtt_ms INTEGER NOT NULL, figures TEXT NOT NULL)`,
 		`CREATE INDEX IF NOT EXISTS samples_device ON samples(device, at)`,
+		// For the compaction, which takes the history a few minutes at a time.
+		`CREATE INDEX IF NOT EXISTS samples_at ON samples(at)`,
 		`CREATE TABLE IF NOT EXISTS alerts (id INTEGER PRIMARY KEY, device TEXT, seat TEXT, ring TEXT, kind TEXT NOT NULL, message TEXT NOT NULL, remedy TEXT, raised INTEGER NOT NULL, cleared INTEGER, dismissed INTEGER NOT NULL DEFAULT 0)`,
 		`CREATE TABLE IF NOT EXISTS notices (id INTEGER PRIMARY KEY, device TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, created INTEGER NOT NULL, delivered INTEGER NOT NULL DEFAULT 0)`,
 		`CREATE TABLE IF NOT EXISTS seen (device TEXT PRIMARY KEY, label TEXT NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL)`,
@@ -268,6 +285,9 @@ func (m *Monitor) Close() error { return m.db.Close() }
 // devices reappear as they reconnect. A restored competition with no
 // history leaves an empty database.
 func (m *Monitor) Replace(from string) error {
+	m.compactMu.Lock()
+	defer m.compactMu.Unlock()
+	m.compacted = 0 // another history, thinned as far as it was
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.db.Close(); err != nil {
@@ -284,7 +304,9 @@ func (m *Monitor) Replace(from string) error {
 		}
 	}
 	m.devices = map[string]*state{}
+	m.sentMu.Lock()
 	m.sent = map[string]map[string]int{}
+	m.sentMu.Unlock()
 	return m.open()
 }
 
@@ -358,21 +380,22 @@ func (m *Monitor) Offline(device string) (time.Duration, bool) {
 // measured, and rates the device.
 func (m *Monitor) Heartbeat(device string, rtt time.Duration, f Figures) Rating {
 	seat := m.seatingOf(device)
+	fig, _ := json.Marshal(f)
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	now := m.now()
 	st := m.dev(device)
 	st.lastSeen, st.connected, st.missed = now, true, 0
 	st.add(Sample{At: now, RTT: rtt, Figures: f}, m.thresholds.Window)
-	fig, _ := json.Marshal(f)
-	m.db.Exec("INSERT INTO samples(device, at, rtt_ms, figures) VALUES (?, ?, ?, ?)", device, now.UnixNano(), rtt.Milliseconds(), string(fig))
-	m.db.Exec("UPDATE seen SET last=? WHERE device=?", now.UnixNano(), device)
 	m.evaluate(device, st, seat)
-	if now.Sub(m.lastCompact) > time.Hour {
-		m.lastCompact = now
-		m.compact(now)
-	}
-	return st.rating
+	rating, db := st.rating, m.db
+	m.mu.Unlock()
+	// The history is written with the lock released (see Monitor): some
+	// thirty devices a second write here, and each would hold up the rings'
+	// views for as long as the disk took. A history exchanged meanwhile
+	// (Replace) refuses the sample, which was the old competition's.
+	db.Exec("INSERT INTO samples(device, at, rtt_ms, figures) VALUES (?, ?, ?, ?)", device, now.UnixNano(), rtt.Milliseconds(), string(fig))
+	db.Exec("UPDATE seen SET last=? WHERE device=?", now.UnixNano(), device)
+	return rating
 }
 
 // add keeps a sample, and drops those that have left the rolling window.
@@ -385,10 +408,11 @@ func (st *state) add(s Sample, window time.Duration) {
 }
 
 // Sent records that a view revision was sent to a device, for the count of
-// updates not yet confirmed (19.2).
+// updates not yet confirmed (19.2). It waits for nothing but another Sent
+// (see Monitor).
 func (m *Monitor) Sent(device, view string, revision int) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.sentMu.Lock()
+	defer m.sentMu.Unlock()
 	if m.sent[device] == nil {
 		m.sent[device] = map[string]int{}
 	}
@@ -396,8 +420,14 @@ func (m *Monitor) Sent(device, view string, revision int) {
 }
 
 // Tick evaluates every device against the clock: missed heartbeats and
-// alerts that should clear. The gateway calls it every heartbeat interval.
+// alerts that should clear. Then it thins a part of the history that is due
+// (22.4). The gateway calls it every heartbeat interval.
 func (m *Monitor) Tick() {
+	m.evaluateAll()
+	m.compactStep()
+}
+
+func (m *Monitor) evaluateAll() {
 	// Seats are read before the lock is taken (see Seated). A device first
 	// heard from in between is evaluated by its own connection.
 	m.mu.Lock()
@@ -682,11 +712,13 @@ func (m *Monitor) statusOf(device string, st *state) Status {
 			rtts[i] = x.RTT
 		}
 		s.RTTMedian, s.Jitter = stats(rtts)
+		m.sentMu.Lock()
 		for view, sent := range m.sent[device] {
 			if sent > f.Applied[view] {
 				s.Unconfirmed++
 			}
 		}
+		m.sentMu.Unlock()
 	}
 	return s
 }
@@ -724,16 +756,111 @@ func (m *Monitor) History(device string, since time.Time) ([]Sample, error) {
 	return out, rows.Err()
 }
 
-// compact down-samples history older than an hour to one sample per minute
-// per device, so that a long idle period does not grow storage (22.4).
-func (m *Monitor) compact(now time.Time) {
-	cut := now.Add(-time.Hour).UnixNano()
-	m.db.Exec(`DELETE FROM samples WHERE at < ? AND rowid NOT IN (
-		SELECT min(rowid) FROM samples WHERE at < ? GROUP BY device, at / 60000000000)`, cut, cut)
+// The history keeps every sample of the last hour and, of what is older, one
+// a minute for each device, so that neither a long day nor a long idle period
+// grows storage (22.4).
+const (
+	fullHistory = time.Hour
+	// compactSlice is about how many samples one step looks at. With 120
+	// devices a minute of history is 2,400, so a step in a running
+	// competition thins the one minute that has just become due.
+	compactSlice = 2000
+)
+
+// compactStep thins the next part of the history that is due, and reports
+// whether more is. A part is whole minutes, from where the step before ended,
+// holding about compactSlice samples: it takes milliseconds, however much
+// there is to catch up with after a start or a night without a tick, where
+// one statement over an hour of 120 devices' samples took a second and a half.
+//
+// No lock of the monitor is held while it writes (see Monitor). The
+// heartbeats' samples wait for it, each on its own goroutine, since the
+// history has one connection.
+//
+// Where the last run of the program ended is not kept: the first step starts
+// at the oldest sample, and goes through what is thinned already without
+// finding anything to remove.
+func (m *Monitor) compactStep() (more bool) {
+	m.compactMu.Lock()
+	defer m.compactMu.Unlock()
+	m.mu.Lock()
+	db, now := m.db, m.now()
+	m.mu.Unlock()
+	const minute = int64(time.Minute)
+	due := now.Add(-fullHistory).UnixNano() / minute * minute
+	if m.compacted == 0 {
+		var first sql.NullInt64
+		if err := db.QueryRow("SELECT min(at) FROM samples").Scan(&first); err != nil {
+			return false
+		}
+		m.compacted = due // with no sample older, there is nothing before it
+		if first.Valid && first.Int64 < due {
+			m.compacted = first.Int64 / minute * minute
+		}
+	}
+	if m.compacted >= due {
+		return false
+	}
+	// The part ends with the minute of the sample that fills it, so that no
+	// minute is thinned in two halves, which would leave it two samples.
+	end := due
+	var last int64
+	switch err := db.QueryRow("SELECT at FROM samples WHERE at >= ? AND at < ? ORDER BY at LIMIT 1 OFFSET ?", m.compacted, due, compactSlice).Scan(&last); {
+	case err == nil:
+		end = last/minute*minute + minute
+	case !errors.Is(err, sql.ErrNoRows):
+		return false
+	}
+	if _, err := db.Exec(thinSamples("at >= ? AND at < ?"), m.compacted, end, m.compacted, end); err != nil {
+		return false
+	}
+	m.compacted = end
+	return end < due
 }
 
-// Compact runs the compaction now, for tests.
-func (m *Monitor) Compact() { m.mu.Lock(); defer m.mu.Unlock(); m.compact(m.now()) }
+// thinSamples is the statement that leaves, of the samples the condition
+// selects, the first of each minute for each device. The condition stands in
+// it twice, and so do its arguments.
+func thinSamples(where string) string {
+	return "DELETE FROM samples WHERE " + where + " AND rowid NOT IN (SELECT min(rowid) FROM samples WHERE " + where + " GROUP BY device, at / 60000000000)"
+}
+
+// ThinHistory thins a copy of the history database all through, the last hour
+// too, to what the history keeps of anything older: one sample a minute for
+// each device. It is for the scheduled backups (17.5), which are taken every
+// quarter of an hour and kept by the hundred, and would each carry an hour of
+// every device's samples. A restored history is then what the history here
+// becomes within the hour; alerts, notices and the devices seen are as they
+// were. It is never the history in use: path is a copy nothing else has open.
+func ThinHistory(path string) error {
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path)+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(thinSamples("true")); err != nil {
+		return err
+	}
+	// The pages the samples left are given back, or the copy stays its size.
+	_, err = db.Exec("VACUUM")
+	return err
+}
+
+// ThinCopy is ThinHistory for store.ExportInfo's Devices: of the databases of
+// the devices folder it thins the history, by its name there.
+func ThinCopy(name, path string) error {
+	if name != HistoryFile {
+		return nil
+	}
+	return ThinHistory(path)
+}
+
+// Compact thins everything that is due now, for tests.
+func (m *Monitor) Compact() {
+	for m.compactStep() {
+	}
+}
 
 // ---- notices and ready requests ----
 

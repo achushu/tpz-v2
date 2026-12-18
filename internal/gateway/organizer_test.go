@@ -11,6 +11,7 @@ import (
 
 	"tpz/internal/domain"
 	"tpz/internal/health"
+	"tpz/internal/store"
 )
 
 // The organizer application's endpoints (Phase 6): import preview and
@@ -241,10 +242,81 @@ func TestReadinessCoversTheRingsDisplay(t *testing.T) {
 	disp.expect(MsgWelcome)
 	disp.heartbeat(health.Figures{Visible: true})
 	wait(health.Pass, "connected and good")
+	// A display is good before its first heartbeat too, and heartbeats are
+	// recorded beside their answers (see statusWhen): the next is sent once
+	// this one is recorded, or the two could be recorded the other way round.
+	eventually(t, "the display's heartbeat recorded", func() bool {
+		ds := ts.mon.Displays(ts.ring)
+		return len(ds) == 1 && ds[0].Last != nil
+	})
 	disp.heartbeat(health.Figures{Visible: false})
 	wait(health.Fail, "background")
 	disp.close()
 	wait(health.Warn, "no display")
+}
+
+// stuckChecks are a server's checks with a backup location that does not
+// answer until it is released.
+type stuckChecks struct {
+	health.DefaultServerChecks
+	asked, release chan struct{}
+}
+
+func (c stuckChecks) BackupLocation() (string, string) {
+	c.asked <- struct{}{}
+	<-c.release
+	return health.Pass, "answered at last"
+}
+
+// TestReadinessAsksTheFoldersWithNoReadOpen (19.11, 22.2): the server's
+// checks write to the store's folder and the backup location, which may be a
+// drive that has stopped answering. They are asked before the store is read:
+// asked inside the read, as they were, the check held one of the two
+// connections that requests have for as long as the drive took, and two open
+// pages held both.
+func TestReadinessAsksTheFoldersWithNoReadOpen(t *testing.T) {
+	ts := newTestServer(t)
+	c := &httpClient{t: t, base: ts.http.URL, token: ts.organizerToken()}
+	checks := stuckChecks{
+		DefaultServerChecks: health.DefaultServerChecks{Location: ts.Store.Location(), Address: ts.http.URL},
+		asked:               make(chan struct{}, 2), release: make(chan struct{}),
+	}
+	ts.g.Checks = checks
+	reports := make(chan health.Report, 2)
+	for range 2 {
+		go func() {
+			var rep health.Report
+			c.getJSON("/api/ops/readiness", &rep)
+			reports <- rep
+		}()
+	}
+	for range 2 {
+		select {
+		case <-checks.asked:
+		case <-time.After(patience(10 * time.Second)):
+			t.Fatal("the backup location was not asked")
+		}
+	}
+	// Both checks wait for the drive, and requests have both their connections.
+	free := make(chan func(), 1)
+	go func() { free <- ts.hold(store.Requests, 2) }()
+	select {
+	case release := <-free:
+		release()
+	case <-time.After(patience(10 * time.Second)):
+		t.Error("a check that waits for a folder holds a connection to the store")
+	}
+	close(checks.release)
+	for range 2 {
+		select {
+		case rep := <-reports:
+			if item := find(rep.Items, "backup"); item == nil || item.Detail != "answered at last" || find(rep.Items, "store") == nil || len(rep.Items) < 6 {
+				t.Errorf("the check once the drive answered: %+v", rep.Items)
+			}
+		case <-time.After(patience(10 * time.Second)):
+			t.Fatal("no answer once the drive answered")
+		}
+	}
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }

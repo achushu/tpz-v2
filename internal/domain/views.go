@@ -212,15 +212,18 @@ type RingView struct {
 	// judge and organizer: set while the ring is about to move on by itself
 	// from its published current routine. Like a seat's Connected it is not
 	// the store's to know: the gateway fills it from the ring runtime.
-	Advance      *ViewAdvance `json:"advance,omitempty"`
-	Seats        []ViewSeat   `json:"seats,omitempty"`
-	NextEvent    *ViewEvent   `json:"next_event,omitempty"`
-	HasNext      bool         `json:"has_next"`
-	RunningOrder []ViewOrder  `json:"running_order,omitempty"`
+	Advance   *ViewAdvance `json:"advance,omitempty"`
+	Seats     []ViewSeat   `json:"seats,omitempty"`
+	NextEvent *ViewEvent   `json:"next_event,omitempty"`
+	HasNext   bool         `json:"has_next"`
+	// RunningOrder is the ring's whole order, for the head judge and the
+	// organizer, whose screens show it; a judge's and the timekeeper's
+	// views have none.
+	RunningOrder []ViewOrder `json:"running_order,omitempty"`
 	// OrderEvents names the events of the running order, in the order they
 	// run, so that it can be shown under event headings. Names are sent
-	// once per event rather than on every row: every device is sent the
-	// order, and a long day's order is hundreds of rows.
+	// once per event rather than on every row: a long day's order is
+	// hundreds of rows.
 	OrderEvents []ViewOrderEvent `json:"order_events,omitempty"`
 	TimeLimits  []string         `json:"time_limits,omitempty"`
 }
@@ -250,8 +253,65 @@ type ViewOrder struct {
 	Pairable bool `json:"pairable,omitempty"`
 }
 
-// BuildRingView builds the ring view for a viewer.
+// BuildRingView builds the ring view for a viewer: ReadRing, then View.
+// Whoever builds it for more than one viewer of the same state reads once.
 func (m *Model) BuildRingView(q DB, ringID string, v Viewer) (*RingView, error) {
+	s, err := m.ReadRing(q, ringID)
+	if err != nil {
+		return nil, err
+	}
+	return s.View(v), nil
+}
+
+// RingState is what a ring's views are made from: everything they take from
+// the store, which is the same whoever looks. The view is built for each of
+// a ring's seats after every command, and built one by one a dozen seats
+// asked the same fifty queries a dozen times (22.2): ReadRing asks them once,
+// and View makes a viewer's view of what was read without asking anything.
+//
+// It holds every position's inputs, and View is what keeps a judge to the
+// judge's own (judging is independent, 8.10). Nothing in it changes once it is
+// read: a view has slices of its own where something is filled in afterwards
+// (the seats' connections, the order's pairable entries) and shares the rest,
+// which is therefore not to be changed in a view either.
+type RingState struct {
+	ring          Ring
+	cursor        Cursor
+	status, theme string
+	pair          *Pair
+	current       []ringRoutine
+	// event is the current event, nil with no routine on the floor; def and
+	// layout are its ruleset's, and seats, last and limits are read with it.
+	event  *Event
+	def    *ruleset.Definition
+	layout *Layout
+	seats  []Seat
+	last   *lastPublished
+	limits []string
+	// The running order as every viewer sees it. pairing says whether the
+	// current entry may take a partner, and pairable which entries it may
+	// take (nil when none), for the viewers who are told.
+	order       []ViewOrder
+	orderEvents []ViewOrderEvent
+	pairing     bool
+	pairable    []bool
+	hasNext     bool
+	nextEvent   *ViewEvent
+}
+
+// ringRoutine is a current routine as it was read, for every viewer.
+type ringRoutine struct {
+	entry      string
+	calc       *Calculation
+	competitor *Competitor
+	routine    *Routine
+	published  *ResultRecord
+	timedBy    *ViewTimedBy
+	problems   []Problem
+}
+
+// ReadRing reads what the views of a ring are made from.
+func (m *Model) ReadRing(q DB, ringID string) (*RingState, error) {
 	ring, err := GetRing(q, ringID)
 	if err != nil {
 		return nil, err
@@ -263,85 +323,46 @@ func (m *Model) BuildRingView(q DB, ringID string, v Viewer) (*RingView, error) 
 	if err != nil {
 		return nil, err
 	}
-	view := &RingView{Ring: *ring, Cursor: *cur}
-	if v.Seat != nil {
-		s := *v.Seat
-		view.Seat = &s
-	}
+	s := &RingState{ring: *ring, cursor: *cur}
 	if comp, _ := GetCompetition(q); comp != nil {
-		view.Status, view.Theme = comp.Status, comp.Theme
+		s.status, s.theme = comp.Status, comp.Theme
 	}
 	current, err := CurrentEntries(q, ringID)
 	if err != nil {
 		return nil, err
 	}
 	if cur.PairID != "" {
-		view.Pair, _ = GetPair(q, cur.PairID)
+		s.pair, _ = GetPair(q, cur.PairID)
 	}
-	var event *Event
 	for _, id := range current {
-		vr, ev, err := m.viewRoutine(q, id, v, view.Pair)
+		rr, err := m.readRoutine(q, id)
 		if err != nil {
 			return nil, err
 		}
-		if event == nil {
-			event = ev
+		if s.event == nil {
+			s.event = rr.calc.Event
 		}
-		view.Current = append(view.Current, *vr)
+		s.current = append(s.current, rr)
 	}
-	// The viewer's position and the seats' positions under the current
-	// event's layout.
-	if event != nil {
-		def, _ := m.rulesets.Get(q, event.Ruleset)
-		layout, err := LayoutFor(q, m.rulesets, ringID, event.Ruleset)
-		if err != nil {
+	// What the current event's ruleset and layout say, the seats under that
+	// layout, and the routine the judges compare their own input with.
+	if s.event != nil {
+		s.def, _ = m.rulesets.Get(q, s.event.Ruleset)
+		if s.layout, err = LayoutFor(q, m.rulesets, ringID, s.event.Ruleset); err != nil {
 			return nil, err
 		}
-		if v.Seat != nil && v.Seat.Kind == SeatJudge {
-			a := layout.Assignments[v.Seat.Number]
-			if a.Standby() {
-				view.Position = "standby"
-			} else {
-				view.Position = a.String()
-				if def != nil {
-					if p := def.Panel(a.Panel); p != nil {
-						view.Input = p.Input
-						vp := viewPanel(def, p)
-						view.Panel = &vp
-					}
-				}
-			}
-			view.LastPublished, err = m.comparisonFor(q, ringID, v.Seat)
-			if err != nil {
-				return nil, err
-			}
+		if s.last, err = m.readLastPublished(q, ringID); err != nil {
+			return nil, err
 		}
-		if def != nil && (v.Organizer || (v.Seat != nil && v.Seat.Kind == SeatHead)) {
-			view.Panels = viewPanels(def)
-			view.Pairing = def.Pairing && event.PairingAllowed && cur.PairID == ""
-			view.AdjustmentIncrement = def.Result.Adjustments.Increment.String()
+		if s.seats, err = ListSeats(q, ringID); err != nil {
+			return nil, err
 		}
-		if def != nil {
-			for _, tl := range def.Result.TimeLimits {
-				if len(tl.StyleGroups) == 0 || slices.Contains(tl.StyleGroups, def.StyleGroupOf(event.Style)) {
-					view.TimeLimits = append(view.TimeLimits, describeLimit(tl))
+		if s.def != nil {
+			s.pairing = s.def.Pairing && s.event.PairingAllowed && cur.PairID == ""
+			for _, tl := range s.def.Result.TimeLimits {
+				if len(tl.StyleGroups) == 0 || slices.Contains(tl.StyleGroups, s.def.StyleGroupOf(s.event.Style)) {
+					s.limits = append(s.limits, describeLimit(tl))
 				}
-			}
-		}
-		if v.Organizer || (v.Seat != nil && v.Seat.Kind == SeatHead) {
-			seats, err := ListSeats(q, ringID)
-			if err != nil {
-				return nil, err
-			}
-			submitted := submittedPositions(view.Current)
-			for _, s := range seats {
-				vs := ViewSeat{Seat: s}
-				if s.Kind == SeatJudge {
-					a := layout.Assignments[s.Number]
-					vs.Position = a.String()
-					vs.Submitted = submitted[a.String()]
-				}
-				view.Seats = append(view.Seats, vs)
 			}
 		}
 	}
@@ -350,8 +371,7 @@ func (m *Model) BuildRingView(q DB, ringID string, v Viewer) (*RingView, error) 
 		return nil, err
 	}
 	// The states and names of the whole order are read at once: a ring has
-	// some hundreds of entries, and this view is built for each of its seats
-	// after every command (22.2).
+	// some hundreds of entries (22.2).
 	states, err := orderStates(q, ringID)
 	if err != nil {
 		return nil, err
@@ -361,29 +381,166 @@ func (m *Model) BuildRingView(q DB, ringID string, v Viewer) (*RingView, error) 
 		return nil, err
 	}
 	i := indexOf(order, cur.EntryID)
-	// The current entry can take a partner while pairing is open to this
-	// viewer and its own routine is unpublished (23.1).
 	skip, err := passedOver(q, cur)
 	if err != nil {
 		return nil, err
 	}
-	pairing := view.Pairing && i >= 0 && stateIn(states, cur.EntryID) != RoutinePublished
+	// The current entry can take a partner while pairing is open and its own
+	// routine is unpublished (23.1).
+	if s.pairing && i >= 0 && stateIn(states, cur.EntryID) != RoutinePublished {
+		s.pairable = make([]bool, len(order))
+	}
 	for j, o := range order {
 		state := stateIn(states, o.Entry.ID)
-		vo := ViewOrder{Entry: o.Entry.ID, Event: o.Event.ID, Competitor: names[o.Entry.CompetitorID], State: state, Current: j == i}
-		if n := len(view.OrderEvents); n == 0 || view.OrderEvents[n-1].ID != o.Event.ID {
-			view.OrderEvents = append(view.OrderEvents, ViewOrderEvent{ID: o.Event.ID, Name: o.Event.Name})
+		s.order = append(s.order, ViewOrder{Entry: o.Entry.ID, Event: o.Event.ID, Competitor: names[o.Entry.CompetitorID], State: state, Current: j == i})
+		if n := len(s.orderEvents); n == 0 || s.orderEvents[n-1].ID != o.Event.ID {
+			s.orderEvents = append(s.orderEvents, ViewOrderEvent{ID: o.Event.ID, Name: o.Event.Name})
 		}
-		vo.Pairable = pairing && j != i && state != RoutinePublished && pairableEvents(order[i].Event, o.Event)
-		view.RunningOrder = append(view.RunningOrder, vo)
-		if j > i && !view.HasNext && state != RoutinePublished && !skip[o.Entry.ID] {
-			view.HasNext = true
-			if event != nil && o.Event.ID != event.ID {
-				view.NextEvent = viewEvent(&o.Event)
+		if s.pairable != nil {
+			s.pairable[j] = j != i && state != RoutinePublished && pairableEvents(order[i].Event, o.Event)
+		}
+	}
+	if j := nextInOrder(order, i, states, skip); j >= 0 {
+		s.hasNext = true
+		if next := order[j].Event; s.event != nil && next.ID != s.event.ID {
+			s.nextEvent = viewEvent(&next)
+		}
+	}
+	return s, nil
+}
+
+// readRoutine reads a current routine for every viewer.
+func (m *Model) readRoutine(q DB, entryID string) (ringRoutine, error) {
+	rr := ringRoutine{entry: entryID}
+	var err error
+	if rr.calc, err = m.Calculate(q, entryID); err != nil {
+		return rr, err
+	}
+	if rr.competitor, err = GetCompetitor(q, rr.calc.Entry.CompetitorID); err != nil {
+		return rr, err
+	}
+	if rr.routine, err = GetRoutine(q, entryID); err != nil {
+		return rr, err
+	}
+	if rr.routine.State == RoutinePublished {
+		rr.published, _ = LatestResult(q, entryID)
+	}
+	if rr.timedBy, err = timedBy(q, rr.calc.Timer); err != nil {
+		return rr, err
+	}
+	rr.problems, _ = PublishProblems(q, rr.calc)
+	return rr, nil
+}
+
+// View is the ring as a viewer sees it. It reads nothing.
+func (s *RingState) View(v Viewer) *RingView {
+	view := &RingView{Ring: s.ring, Cursor: s.cursor, Status: s.status, Theme: s.theme, Pair: s.pair, HasNext: s.hasNext}
+	if v.Seat != nil {
+		seat := *v.Seat
+		view.Seat = &seat
+	}
+	for i := range s.current {
+		view.Current = append(view.Current, s.current[i].view(v, s.pair))
+	}
+	head := v.Organizer || (v.Seat != nil && v.Seat.Kind == SeatHead)
+	// The viewer's position and the seats' positions under the current
+	// event's layout.
+	if s.event != nil {
+		if v.Seat != nil && v.Seat.Kind == SeatJudge {
+			a := s.layout.Assignments[v.Seat.Number]
+			if a.Standby() {
+				view.Position = "standby"
+			} else {
+				view.Position = a.String()
+				if s.def != nil {
+					if p := s.def.Panel(a.Panel); p != nil {
+						view.Input = p.Input
+						vp := viewPanel(s.def, p)
+						view.Panel = &vp
+					}
+				}
+			}
+			view.LastPublished = s.last.comparison(v.Seat)
+		}
+		if s.def != nil && head {
+			view.Panels = viewPanels(s.def)
+			view.Pairing = s.pairing
+			view.AdjustmentIncrement = s.def.Result.Adjustments.Increment.String()
+		}
+		view.TimeLimits = slices.Clone(s.limits)
+		if head {
+			submitted := submittedPositions(view.Current)
+			for _, seat := range s.seats {
+				vs := ViewSeat{Seat: seat}
+				if seat.Kind == SeatJudge {
+					a := s.layout.Assignments[seat.Number]
+					vs.Position = a.String()
+					vs.Submitted = submitted[a.String()]
+				}
+				view.Seats = append(view.Seats, vs)
 			}
 		}
 	}
-	return view, nil
+	// The order is for the screens that show it, the head judge's and the
+	// organizer's. It is nine tenths of the view for a ring of some hundreds
+	// of entries, and a timer's start sent it to every seat of the ring.
+	if head {
+		view.RunningOrder, view.OrderEvents = slices.Clone(s.order), slices.Clone(s.orderEvents)
+		if view.Pairing && s.pairable != nil {
+			for j := range view.RunningOrder {
+				view.RunningOrder[j].Pairable = s.pairable[j]
+			}
+		}
+	}
+	if s.nextEvent != nil {
+		next := *s.nextEvent
+		view.NextEvent = &next
+	}
+	return view
+}
+
+// view is the routine for the viewer, with a judge's inputs kept to the
+// judge's own position (independent judging).
+func (rr *ringRoutine) view(v Viewer, pair *Pair) ViewRoutine {
+	calc, r := rr.calc, rr.routine
+	vr := ViewRoutine{Entry: rr.entry, State: r.State, Review: r.Review, Declared: calc.Entry.Declared, Timer: calc.Timer, Time: calc.Time,
+		Event: *viewEvent(calc.Event), Published: rr.published}
+	if rr.competitor != nil {
+		vr.Competitor = viewCompetitor(rr.competitor)
+	}
+	if pair != nil {
+		vr.Floor = pair.Position(rr.entry)
+	}
+	if calc.Result.DeclarationProblem != nil {
+		vr.NoDeclaration = calc.Result.DeclarationProblem.Error()
+	}
+	// A judge's screen says nothing of who timed.
+	if v.Organizer || (v.Seat != nil && v.Seat.Kind != SeatJudge) {
+		vr.TimedBy = rr.timedBy
+	}
+	switch {
+	case v.Organizer, v.Seat != nil && v.Seat.Kind == SeatHead:
+		vr.Inputs = calc.Inputs
+		vr.Result = calc.Final()
+		vr.Components = componentValues(calc)
+		vr.Missing = calc.Result.Missing
+		vr.Explanation = calc.Result.Explain(calc.Def)
+		vr.Problems = rr.problems
+		vr.MarkTimelines = markTimelines(calc)
+		vr.TimeDeductions = timeDeductions(calc.Inputs)
+		vr.Declaration = viewElements(calc.Result.Declaration, checklistPanel(calc.Def))
+	case v.Seat != nil && v.Seat.Kind == SeatJudge:
+		a := calc.Layout.Assignments[v.Seat.Number]
+		if !a.Standby() {
+			vr.Inputs = ownInputs(calc.Inputs, a)
+			vr.MarkTimelines = ownMarkTimelines(calc, a)
+			vr.Hint = hintFor(calc.Def, a.Panel, calc.Event.Labels)
+			if p := calc.Def.Panel(a.Panel); p != nil && p.Input == "checklist" {
+				vr.Declaration = viewElements(calc.Result.Declaration, p)
+			}
+		}
+	}
+	return vr
 }
 
 // describeLimit renders a time limit for the timekeeper and head judge (6.7).
@@ -418,66 +575,6 @@ func submittedPositions(routines []ViewRoutine) map[string]bool {
 		}
 	}
 	return out
-}
-
-// viewRoutine builds one current routine for the viewer, filtering inputs
-// to the viewer's own position for a judge (independent judging).
-func (m *Model) viewRoutine(q DB, entryID string, v Viewer, pair *Pair) (*ViewRoutine, *Event, error) {
-	calc, err := m.Calculate(q, entryID)
-	if err != nil {
-		return nil, nil, err
-	}
-	comp, err := GetCompetitor(q, calc.Entry.CompetitorID)
-	if err != nil {
-		return nil, nil, err
-	}
-	r, err := GetRoutine(q, entryID)
-	if err != nil {
-		return nil, nil, err
-	}
-	vr := &ViewRoutine{Entry: entryID, State: r.State, Review: r.Review, Declared: calc.Entry.Declared, Timer: calc.Timer, Time: calc.Time,
-		Event: *viewEvent(calc.Event)}
-	if comp != nil {
-		vr.Competitor = viewCompetitor(comp)
-	}
-	if pair != nil {
-		vr.Floor = pair.Position(entryID)
-	}
-	if calc.Result.DeclarationProblem != nil {
-		vr.NoDeclaration = calc.Result.DeclarationProblem.Error()
-	}
-	if r.State == RoutinePublished {
-		vr.Published, _ = LatestResult(q, entryID)
-	}
-	// A judge's screen says nothing of who timed.
-	if v.Organizer || (v.Seat != nil && v.Seat.Kind != SeatJudge) {
-		if vr.TimedBy, err = timedBy(q, calc.Timer); err != nil {
-			return nil, nil, err
-		}
-	}
-	switch {
-	case v.Organizer, v.Seat != nil && v.Seat.Kind == SeatHead:
-		vr.Inputs = calc.Inputs
-		vr.Result = calc.Final()
-		vr.Components = componentValues(calc)
-		vr.Missing = calc.Result.Missing
-		vr.Explanation = calc.Result.Explain(calc.Def)
-		vr.Problems, _ = PublishProblems(q, calc)
-		vr.MarkTimelines = markTimelines(calc)
-		vr.TimeDeductions = timeDeductions(calc.Inputs)
-		vr.Declaration = viewElements(calc.Result.Declaration, checklistPanel(calc.Def))
-	case v.Seat != nil && v.Seat.Kind == SeatJudge:
-		a := calc.Layout.Assignments[v.Seat.Number]
-		if !a.Standby() {
-			vr.Inputs = ownInputs(calc.Inputs, a)
-			vr.MarkTimelines = ownMarkTimelines(calc, a)
-			vr.Hint = hintFor(calc.Def, a.Panel, calc.Event.Labels)
-			if p := calc.Def.Panel(a.Panel); p != nil && p.Input == "checklist" {
-				vr.Declaration = viewElements(calc.Result.Declaration, p)
-			}
-		}
-	}
-	return vr, calc.Event, nil
 }
 
 // ownInputs keeps one position's inputs only.
@@ -645,11 +742,64 @@ func (m *Model) publishedCalculation(q DB, rec *ResultRecord) *Calculation {
 	return calc
 }
 
+// publishedCalculations is publishedCalculation for the latest result of
+// every routine of an event, in the entries' order and without those it has
+// nothing for. It asks once for the event. The timers are not read: no
+// calculation it returns has one, nor an assessment of the time.
+func (m *Model) publishedCalculations(q DB, ev *Event) ([]*Calculation, error) {
+	results, err := eventResults(q, ev.ID)
+	if err != nil || len(results) == 0 {
+		return nil, err
+	}
+	def, _ := m.rulesets.Get(q, ev.Ruleset)
+	if def == nil {
+		return nil, nil // a ruleset that does not load costs its own events' detail only
+	}
+	layout, err := LayoutFor(q, m.rulesets, ev.RingID, ev.Ruleset)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := ListEntries(q, ev.ID)
+	if err != nil {
+		return nil, err
+	}
+	states, err := queryMap(q, "SELECT entry_id, state FROM routines WHERE "+ofEvent, ev.ID)
+	if err != nil {
+		return nil, err
+	}
+	inputs, err := eventInputs(q, ev.ID)
+	if err != nil {
+		return nil, err
+	}
+	var out []*Calculation
+	for i := range entries {
+		e := &entries[i]
+		rec, ok := results[e.ID]
+		if !ok || rec.Status != ResultOfficial || states[e.ID] != RoutinePublished {
+			continue
+		}
+		calc := &Calculation{Entry: e, Event: ev, Def: def, Layout: layout, Inputs: inputs[e.ID]}
+		if calc.Inputs == nil {
+			calc.Inputs = &RoutineInputs{}
+		}
+		if err := calc.compute(); err != nil || calc.Final() != rec.Value {
+			continue
+		}
+		out = append(out, calc)
+	}
+	return out, nil
+}
+
 // displayDeductions lists the deductions that counted on a panel's score of
 // a published result and, apart from them, the head judge's adjustments of
 // the result (14.3); none for a result publishedCalculation has nothing for.
 func (m *Model) displayDeductions(q DB, rec *ResultRecord) (deductions, adjustments []DisplayDeduction) {
-	calc := m.publishedCalculation(q, rec)
+	return countedAgainst(m.publishedCalculation(q, rec))
+}
+
+// countedAgainst lists what displayDeductions does of a calculation, nil for
+// none.
+func countedAgainst(calc *Calculation) (deductions, adjustments []DisplayDeduction) {
 	if calc == nil {
 		return nil, nil
 	}
@@ -849,10 +999,11 @@ type StandingDeductions struct {
 // ones the results view ranks. An entry with nothing to list is left out, as
 // is a result under review, whose inputs are being changed (15.8).
 //
-// It is kept out of the results view on purpose. Each entry costs a
-// calculation, and the view is rebuilt for the organizer on every commit, on
-// the path that pushes every ring's views (22.2); this is asked for only by an
-// organizer looking at the standings.
+// It is kept out of the results view on purpose. It reads every input of the
+// competition, and the view is rebuilt whenever anything was accepted; this is
+// asked for only by an organizer looking at the standings. What it needs of an
+// event's entries it asks for once for the event: entry by entry it was some
+// fourteen queries each, a second late in the day.
 func (m *Model) ResultDeductions(q DB) (map[string]StandingDeductions, error) {
 	out := map[string]StandingDeductions{}
 	rings, err := ListRings(q)
@@ -871,21 +1022,17 @@ func (m *Model) ResultDeductions(q DB) (map[string]StandingDeductions, error) {
 			if ev.Status != StatusActive {
 				continue
 			}
-			entries, err := ListEntries(q, ev.ID)
+			calcs, err := m.publishedCalculations(q, &ev)
 			if err != nil {
 				return nil, err
 			}
-			for _, e := range entries {
-				if e.Status != StatusActive {
+			for _, calc := range calcs {
+				if calc.Entry.Status != StatusActive {
 					continue
 				}
-				rec, err := LatestResult(q, e.ID)
-				if err != nil {
-					return nil, err
-				}
-				ds, as := m.displayDeductions(q, rec)
+				ds, as := countedAgainst(calc)
 				if len(ds) > 0 || len(as) > 0 {
-					out[e.ID] = StandingDeductions{Deductions: ds, Adjustments: as}
+					out[calc.Entry.ID] = StandingDeductions{Deductions: ds, Adjustments: as}
 				}
 			}
 		}

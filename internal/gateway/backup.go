@@ -14,6 +14,7 @@ import (
 	"tpz/internal/auth"
 	"tpz/internal/backup"
 	"tpz/internal/domain"
+	"tpz/internal/health"
 	"tpz/internal/store"
 )
 
@@ -21,6 +22,29 @@ import (
 // the organizer takes one on demand, and a competition log file can be
 // restored in place at first start, before any credential or log entry
 // exists, which is how a replacement machine takes over (design §8.6).
+
+// backupAlert is the kind of the alert for a schedule that is failing. It
+// has no device, as the server's clock has none.
+const backupAlert = "backup"
+
+// checkBackups raises one alert when a scheduled backup fails, however many
+// times it is tried again, and clears it when a backup has been written or
+// none is scheduled any more (17.5, 19.5): a schedule that failed all day was
+// said only by the readiness check, to whoever opened it.
+func (g *Server) checkBackups() {
+	if g.monitor == nil {
+		return
+	}
+	failures, reason, well := g.Backups.Failing()
+	open := g.monitor.Open("", backupAlert)
+	switch {
+	case failures > 0 && !open:
+		g.monitor.Raise(health.Alert{Kind: backupAlert, Message: fmt.Sprintf("the scheduled backup to %s failed: %s", g.Backups.Config().Location, reason),
+			Remedy: "check that the backup drive is connected and has room, or choose another location on the Setup page; the server tries again by itself"})
+	case well && open:
+		g.monitor.Clear("", backupAlert)
+	}
+}
 
 // configureBackups applies the backup settings to the service.
 func (g *Server) configureBackups(tx *sql.Tx) {

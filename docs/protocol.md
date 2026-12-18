@@ -140,12 +140,21 @@ moving on (14.3, D24).
 ```
 
 The client keeps the sample with the least round trip as its anchor and estimates server time as anchor
-server time plus its own monotonic time elapsed (design §6.4). Its wall clock is never used. Every timed
+server time plus its own monotonic time elapsed (design §6.4). An anchor stands for a minute at most: the
+next sample then replaces it whatever its round trip, since the device's timer and the server's do not run
+at quite the same rate and an old anchor is wrong by what they have parted. Its wall clock is never used. Every timed
 input carries the estimated server time and the uncertainty (half the round trip). A client without an
 estimate — after loading, after a gap, after a reconnect — refuses to time until it has one (6.6,
 22.7). Timed marks alone carry on through a network gap: the client keeps the anchor it had, stamps
 each mark from it, and sends the marks when the connection returns (8.1); it has no anchor to keep
 after loading or after the device may have slept. A `run` other than the anchor's means the server restarted; the anchor is replaced.
+
+A heartbeat not answered before the next is due puts only the clock in doubt. The client sets its anchor
+aside, shows "not ready" until an answer comes, and asks for nothing again: the connection delivers in
+order, and a view that was lost shows as a gap in its revisions (16.2). After three heartbeats in a row
+with no answer it takes the connection for dead, though it may still read as open, and connects again
+with the delays of any reconnect. A page that becomes visible again may have slept through anything: it
+discards the anchor and subscribes again, for fresh snapshots (design §6.8).
 
 The figures are design §6.5's: unacknowledged commands, queued inputs, applied revisions, reconnects and
 reloads since the last heartbeat (each load of the page counts once), time since load, errors, wall offset and jump, application version,
@@ -210,7 +219,7 @@ All need the session token as `Authorization: Bearer <token>` (21.1) and answer 
 | `POST /api/check` `{source}` | Validates a file against the open competition without importing (2.14): problems with record, key, path, line and message (2.5) |
 | `GET /api/export/competition-file` | The setup as a competition file (2.12) |
 | `GET /api/export/log` | The whole competition as a competition log file, zip (2.12, 17.5) |
-| `GET /api/backup`, `POST /api/backup` `[{location}]` | The backup schedule's status — configuration, last backup, last error, next due, files kept — and a backup on demand into the configured location or the folder given (17.5) |
+| `GET /api/backup`, `POST /api/backup` `[{location}]` | The backup schedule's status — configuration, last backup, last error, next due, files kept — and a backup on demand into the configured location or the folder given (17.5). A backup's record carries `warning` when a part of the devices folder could not be copied into it; the competition is whole in the file. While one is written the status has `running` and `running_since`; after scheduled backups have failed it has `failures`, how many in a row, and `next_due` is when the next is tried |
 | `GET /api/update` | Whether this program can be updated from here: `available` (it runs from an installation), `local` (the request comes from the server machine), the `version` serving, the `previous` version kept, and the outcome of the `last` update — `updated`, `rolled-back` or `failed`, with `from`, `to`, `at` and a `detail` (1.9, 1.10) |
 | `POST /api/update/package` (body: an update package's zip) | Keeps the package in the installation, verifies every file against its manifest and answers with the preview: `digest` (the zip's SHA-256), `from` and `to` with their build times, `added`, `replaced`, `removed`, `older`, `store_format`, `converts`, the rings `judging`, and `refused` with the reason when it cannot be applied. A package that fails a check is discarded with 400 (1.8). Only from the server machine: 403 otherwise (21.7); 409 when the program does not run from an installation |
 | `POST /api/update/apply` `{digest, confirm_judging}` | Applies the package waiting, when `digest` names it: answers `{restarting, from, to}` and then the server stops, installs the package and starts the new version (design §14). 409 with `code: "judging"` and the rings while a routine is being judged, unless `confirm_judging` is set (1.9); 409 when the package is refused or is not the one shown; 403 from another machine (21.7) |

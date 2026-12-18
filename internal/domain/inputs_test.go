@@ -522,7 +522,7 @@ func TestReopenTimedMarksWithdrawsDone(t *testing.T) {
 	check := func(step, want string) {
 		t.Helper()
 		r.read(func(tx *sql.Tx) error {
-			dones, err := CurrentDones(tx, a)
+			dones, err := currentDones(tx, ofRoutine, a)
 			if err != nil {
 				return err
 			}
@@ -889,5 +889,67 @@ func TestDeductionCodesIgnoreCase(t *testing.T) {
 	// The head judge's time graph names it apart from the agreed deductions (11.14).
 	if tl := markTimelines(c); len(tl) != 1 || len(tl[0].Deductions) != 1 || len(tl[0].HeadJudge) != 1 || tl[0].HeadJudge[0].Code != "70B" {
 		t.Errorf("timelines %+v", tl)
+	}
+}
+
+// A routine's adjustments, and an event's, are reached by the index of their
+// entries: read without it they cost as much as the day has adjustments, for
+// every view of every ring (22.3).
+func TestAdjustmentsAreReadByTheirEntry(t *testing.T) {
+	r := newRing(t)
+	r.read(func(tx *sql.Tx) error {
+		for name, of := range map[string]string{"a routine's": ofRoutine, "an event's": ofEvent} {
+			steps, err := queryPlan(tx, adjustmentsQuery(of), "x")
+			if err != nil {
+				return err
+			}
+			if !strings.Contains(steps, "SEARCH adjustments USING INDEX adjustments_entry") {
+				t.Errorf("the plan for %s adjustments:\n%s", name, steps)
+			}
+		}
+		return nil
+	})
+}
+
+// A location written before the index has it once it is opened again: the
+// store creates what is missing of the model's schema, so the index needs no
+// new store format.
+func TestAnOlderLocationGainsTheAdjustmentsIndex(t *testing.T) {
+	dir := t.TempDir()
+	open := func() *store.Store {
+		t.Helper()
+		s, err := store.Open(dir, New(nil, &Counter{}), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	indexed := func(s *store.Store) (n int) {
+		t.Helper()
+		if err := s.Read(ctx, func(tx *sql.Tx) (err error) {
+			n, err = count(tx, "SELECT count(*) FROM sqlite_master WHERE type='index' AND name='adjustments_entry'")
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	s := open()
+	if _, err := s.Transact(ctx, func(tx *store.Tx) error {
+		_, err := tx.Exec("DROP INDEX adjustments_entry")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if indexed(s) != 0 {
+		t.Fatal("the index was not taken away")
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = open()
+	defer s.Close()
+	if indexed(s) != 1 {
+		t.Error("the location opened again has no index of the adjustments' entries")
 	}
 }

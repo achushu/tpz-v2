@@ -102,6 +102,12 @@ const monoMicros = () => Math.round(performance.now() * 1000);
  * server time to performance.now(); a gap ends it as a fresh estimate. This
  * mirrors the Go reference in internal/clock, which has no held estimate:
  * that is this client's allowance for timed marks through a network gap.
+ *
+ * An anchor stands for anchorMaxAgeMs at most (MaxAge in the reference). The
+ * device's timer and the server's do not run at the same rate, so an estimate
+ * is wrong by as much as they have parted since its anchor: with the one
+ * anchor of a day that never lost a heartbeat, a second or two by the
+ * evening, in judges' marks that must agree within three.
  */
 export class ClockEstimator {
   private anchor: Anchor | null = null;
@@ -110,7 +116,8 @@ export class ClockEstimator {
 
   add(send: number, recv: number, server: ServerTime): void {
     const rtt = recv - send;
-    if (!this.anchor || this.anchor.server.run !== server.run || rtt <= this.anchor.recv - this.anchor.send) {
+    const a = this.anchor;
+    if (!a || a.server.run !== server.run || rtt <= a.recv - a.send || recv - a.recv > anchorMaxAgeMs) {
       this.anchor = { send, recv, server };
       this.held = null;
     }
@@ -165,6 +172,24 @@ interface Anchor { send: number; recv: number; server: ServerTime }
 
 /** How far the wall and monotonic clocks may part before a held estimate is dropped. */
 const heldToleranceMs = 2000;
+
+/**
+ * How long an anchor stands before the next sample replaces it whatever its
+ * round trip. In a minute two timers part by a few milliseconds at most, less
+ * than half the round trip that the sample may be wrong by; and a better
+ * sample replaces that one with the next heartbeat.
+ */
+export const anchorMaxAgeMs = 60000;
+
+/**
+ * How many heartbeats in a row may go unanswered before the client gives the
+ * connection up and connects again: nine seconds or so of silence. A
+ * connection whose other end has gone without saying so reads as open for as
+ * long as the device's network stack waits, minutes sometimes, and what is
+ * written to it meanwhile reaches the server at once if it returns. Fewer,
+ * and a server that is slow for a few seconds has every device connect again.
+ */
+const missedBeforeReconnect = 3;
 
 function at(a: Anchor, clientMono: number): Instant {
   const rtt = a.recv - a.send;
@@ -259,7 +284,6 @@ export class Sync {
   private wallJump = 0;
   private lastWall = { perf: performance.now(), wall: Date.now() };
   private heartbeatTimer: number | null = null;
-  private heartbeatMissed = false;
   private lastPing: { ms: number; at: number } | null = null;
   private unanswered = 0;
   private wakeLock: { release(): Promise<void> } | null = null;
@@ -278,7 +302,7 @@ export class Sync {
     window.addEventListener('error', () => { this.errors++; });
     window.addEventListener('unhandledrejection', () => { this.errors++; });
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') this.onGap('page visible again', true);
+      if (document.visibilityState === 'visible') this.onWake();
     });
   }
 
@@ -348,26 +372,35 @@ export class Sync {
       else { if (this.identity) hello.device = this.identity; if (this.opts.label) hello.label = this.opts.label; }
       ws.send(JSON.stringify(hello));
     };
-    ws.onmessage = (ev) => this.onMessage(JSON.parse(ev.data as string) as Outbound);
-    ws.onclose = () => {
-      if (this.ws !== ws) return;
-      this.ws = null;
-      if (this.heartbeatTimer !== null) { clearInterval(this.heartbeatTimer); this.heartbeatTimer = null; }
-      if (this.state !== 'replaced') this.setState('offline');
-      // Timer taps need a fresh estimate after any outage; timed marks go on
-      // with the held one and queue until the connection returns (design §6.4).
-      this.clock.hold();
-      if (this.stopped) return;
-      // Capped backoff so a device waking after hours is not waiting out a long delay (§6.8).
-      // Spread by a fifth either way: every device loses a restarted server
-      // at the same instant, and without it they would all come back at the
-      // same instants too, attempt after attempt.
-      const delay = Math.round(this.backoffMs * (0.8 + 0.4 * Math.random()));
-      this.backoffMs = Math.min(this.backoffMs * 2, 4000);
-      this.reconnects++;
-      window.setTimeout(() => this.connect(), delay);
-    };
+    // A connection given up (see dropped) may still deliver what was on its
+    // way: that belongs to no state this client holds any more.
+    ws.onmessage = (ev) => { if (this.ws === ws) void this.onMessage(JSON.parse(ev.data as string) as Outbound); };
+    ws.onclose = () => this.dropped(ws);
     ws.onerror = () => { /* onclose follows */ };
+  }
+
+  /**
+   * The connection ended, or was given up for dead: the client is offline
+   * and connects again after the backoff. It is called once for a
+   * connection; the close of one already given up finds another in its place.
+   */
+  private dropped(ws: WebSocket): void {
+    if (this.ws !== ws) return;
+    this.ws = null;
+    if (this.heartbeatTimer !== null) { clearInterval(this.heartbeatTimer); this.heartbeatTimer = null; }
+    if (this.state !== 'replaced') this.setState('offline');
+    // Timer taps need a fresh estimate after any outage; timed marks go on
+    // with the held one and queue until the connection returns (design §6.4).
+    this.clock.hold();
+    if (this.stopped) return;
+    // Capped backoff so a device waking after hours is not waiting out a long delay (§6.8).
+    // Spread by a fifth either way: every device loses a restarted server
+    // at the same instant, and without it they would all come back at the
+    // same instants too, attempt after attempt.
+    const delay = Math.round(this.backoffMs * (0.8 + 0.4 * Math.random()));
+    this.backoffMs = Math.min(this.backoffMs * 2, 4000);
+    this.reconnects++;
+    window.setTimeout(() => this.connect(), delay);
   }
 
   private async onMessage(m: Outbound): Promise<void> {
@@ -420,7 +453,6 @@ export class Sync {
       case 'clock': {
         const recv = performance.now();
         this.clock.add(m.t! / 1000, recv, m.server!);
-        this.heartbeatMissed = false;
         this.lastPing = { ms: Math.max(0, recv - m.t! / 1000), at: Date.now() };
         this.unanswered = 0;
         if (this.clock.ready() && this.state === 'not-ready') this.setState('connected');
@@ -587,10 +619,20 @@ export class Sync {
 
   private startHeartbeat(): void {
     if (this.heartbeatTimer !== null) clearInterval(this.heartbeatTimer);
+    // A new connection owes nothing for the heartbeats the last one lost.
+    this.unanswered = 0;
     const interval = this.opts.heartbeatMs || 3000;
     const beat = () => {
-      if (this.heartbeatMissed) this.onGap('missed heartbeat');
-      this.heartbeatMissed = true;
+      const ws = this.ws;
+      if (ws && this.unanswered >= missedBeforeReconnect) {
+        // Nothing has answered for that many heartbeats: the connection is
+        // taken for dead, though it still reads as open. A browser can wait
+        // long for the close of one that is, so the client does not.
+        ws.close();
+        this.dropped(ws);
+        return;
+      }
+      if (this.unanswered > 0) this.onLate();
       this.unanswered++;
       this.detectWallJump();
       this.send({ type: 'heartbeat', t: monoMicros(), figures: this.figures() });
@@ -632,12 +674,26 @@ export class Sync {
   // ---- wake handling (design §6.8) ----
 
   /**
-   * On any sign of a gap: the estimate is no longer fresh, timer taps are
-   * refused, and the client resyncs. A gap the device may have slept through
-   * discards the estimate; a network gap holds it for timed marks.
+   * A heartbeat was not answered before the next was due, on a connection
+   * that is still open. Only the clock is in doubt: the estimate is no longer
+   * fresh, so it is set aside for timed marks and timer taps are refused
+   * until an answer comes. Nothing is asked for again. A connection delivers
+   * in order, and a view that was lost shows as a gap in its revisions
+   * (16.2); and an answer is late when the server is slow, which is no time
+   * to have every device ask it for every view.
    */
-  private onGap(reason: string, mayHaveSlept = false): void {
-    if (mayHaveSlept) this.clock.reset(); else this.clock.hold();
+  private onLate(): void {
+    this.clock.hold();
+    if (this.state === 'connected') this.setState('not-ready');
+  }
+
+  /**
+   * The page is visible again, so the device may have slept: the estimate is
+   * discarded, timer taps are refused, and the client asks for its views
+   * afresh instead of trusting what it holds.
+   */
+  private onWake(): void {
+    this.clock.reset();
     if (this.state === 'connected') this.setState('not-ready');
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       // Fresh snapshots rather than cached state; the clock re-anchors with the next heartbeats.
@@ -647,7 +703,6 @@ export class Sync {
     } else if (this.ws) {
       this.ws.close();
     }
-    void reason;
     void this.acquireWakeLock();
   }
 

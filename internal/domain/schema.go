@@ -191,6 +191,10 @@ var schema = []string{
 		by_id    TEXT NOT NULL,
 		removed  INTEGER NOT NULL DEFAULT 0
 	)`,
+	// A routine's adjustments are read with its other inputs for every view
+	// of its ring (22.3). An existing location gains the index when it is
+	// opened: the store creates what is missing of the schema.
+	`CREATE INDEX IF NOT EXISTS adjustments_entry ON adjustments(entry_id)`,
 	`CREATE TABLE IF NOT EXISTS results (
 		id              TEXT PRIMARY KEY,
 		entry_id        TEXT NOT NULL REFERENCES entries(id),

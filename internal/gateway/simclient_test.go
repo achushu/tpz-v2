@@ -173,6 +173,22 @@ func eventually(t *testing.T, what string, cond func() bool) {
 	}
 }
 
+// statusWhen waits for the monitor's status of a device to be as wanted, and
+// returns it as it then is, or as it is when the wait is over, for the test to
+// check. A heartbeat is answered before it is recorded: the server measures
+// the round trip beside its answer (handleHeartbeat), so a status read straight
+// after heartbeat returns may not have it yet.
+func (ts *testServer) statusWhen(device string, wanted func(health.Status) bool) health.Status {
+	deadline := time.Now().Add(patience(5 * time.Second))
+	for {
+		st := ts.mon.Status(device)
+		if wanted(st) || time.Now().After(deadline) {
+			return st
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 // expect waits for the next message of a type, failing on timeout.
 func (c *client) expect(typ string) Outbound {
 	c.t.Helper()

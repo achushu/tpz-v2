@@ -4,14 +4,18 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 // populate writes a few entries and a devices file into a store.
@@ -142,11 +146,11 @@ func rewrite(t *testing.T, src, dst string, editDB func(dbPath string), editMani
 	if err := writeManifest(zw, m); err != nil {
 		t.Fatal(err)
 	}
-	if err := addFile(zw, DatabaseFile, dbPath); err != nil {
+	if err := addFile(context.Background(), zw, DatabaseFile, dbPath); err != nil {
 		t.Fatal(err)
 	}
 	for _, n := range others {
-		if err := addFile(zw, n, filepath.Join(work, filepath.FromSlash(n))); err != nil {
+		if err := addFile(context.Background(), zw, n, filepath.Join(work, filepath.FromSlash(n))); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -331,5 +335,234 @@ func TestManifestIsReadableJSON(t *testing.T) {
 	var generic map[string]any
 	if err := json.Unmarshal(raw, &generic); err != nil || generic["format"] != ManifestFormat || generic["store_version"] != float64(FormatVersion) {
 		t.Errorf("manifest %s: %v", raw, err)
+	}
+}
+
+// liveDatabase makes a database in a store's devices folder, in the journal
+// mode the health history has, and keeps a connection open on it as the
+// monitor does. write adds a row.
+func liveDatabase(t *testing.T, s *Store, name string) (db *sql.DB, write func()) {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(filepath.Join(s.Location(), DevicesFolder, name))+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	t.Cleanup(func() { db.Close() })
+	if _, err := db.Exec("CREATE TABLE samples (at INTEGER NOT NULL, figures TEXT NOT NULL)"); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	return db, func() {
+		n++
+		if _, err := db.Exec("INSERT INTO samples(at, figures) VALUES (?, ?)", n, strings.Repeat("x", 300)); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// members reads the names in a competition log file, and one member whole.
+func members(t *testing.T, archive []byte, want string) (names []string, content []byte) {
+	t.Helper()
+	zr := must(zip.NewReader(bytes.NewReader(archive), int64(len(archive))))
+	for _, f := range zr.File {
+		names = append(names, f.Name)
+		if f.Name == want {
+			rc := must(f.Open())
+			content = must(io.ReadAll(rc))
+			rc.Close()
+		}
+	}
+	return names, content
+}
+
+// TestExportCopiesALiveHistoryAsOneState (17.5, 19.8): a database of the
+// devices folder that is being written is in the file as one consistent
+// database, without the files SQLite keeps beside it. Copied as they lay,
+// those were no state the history was ever in, the file of its locks could
+// not always be read on Windows, which failed the backup, and each backup
+// carried the pages the history had freed.
+func TestExportCopiesALiveHistoryAsOneState(t *testing.T) {
+	ctx := context.Background()
+	s := open(t, t.TempDir(), &fakeClock{run: "run-a"})
+	populate(t, s)
+	_, write := liveDatabase(t, s, "health.sqlite")
+	for range 200 {
+		write()
+	}
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				write()
+			}
+		}
+	}()
+	end := sync.OnceFunc(func() { close(stop); <-stopped })
+	defer end()
+	var archives [][]byte
+	for range 20 {
+		var buf bytes.Buffer
+		m, err := s.Export(ctx, &buf, ExportInfo{})
+		if err != nil {
+			t.Fatalf("export beside a history that is written: %v", err)
+		}
+		if len(m.DevicesLeftOut) > 0 {
+			t.Fatalf("left out: %v", m.DevicesLeftOut)
+		}
+		archives = append(archives, buf.Bytes())
+	}
+	end()
+
+	last := 0
+	for i, archive := range archives {
+		names, content := members(t, archive, DevicesFolder+"/health.sqlite")
+		want := []string{ManifestFile, DatabaseFile, DevicesFolder + "/health.sqlite", DevicesFolder + "/health.txt"}
+		if slices.Sort(names); !slices.Equal(names, slices.Sorted(slices.Values(want))) {
+			t.Fatalf("export %d holds %v, want %v", i, names, want)
+		}
+		copied := filepath.Join(t.TempDir(), "health.sqlite")
+		if err := os.WriteFile(copied, content, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		db := must(sql.Open("sqlite", "file:"+filepath.ToSlash(copied)))
+		var check string
+		var rows, top int
+		if err := db.QueryRow("PRAGMA integrity_check").Scan(&check); err != nil || check != "ok" {
+			t.Errorf("export %d: the history's copy: %q %v", i, check, err)
+		}
+		if err := db.QueryRow("SELECT count(*), coalesce(max(at), 0) FROM samples").Scan(&rows, &top); err != nil {
+			t.Errorf("export %d: %v", i, err)
+		}
+		db.Close()
+		// One state of it: every row up to the last, none missing among them,
+		// and no earlier state than the export before had.
+		if rows != top || rows < 200 || rows < last {
+			t.Errorf("export %d holds %d samples, the last numbered %d, after an export with %d", i, rows, top, last)
+		}
+		last = rows
+	}
+	// The staging folder is gone, and the file restores.
+	if left, _ := filepath.Glob(filepath.Join(s.Location(), ".export-*")); len(left) > 0 {
+		t.Errorf("left behind: %v", left)
+	}
+	archive := filepath.Join(t.TempDir(), "backup.zip")
+	if err := os.WriteFile(archive, archives[len(archives)-1], 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(t.TempDir(), "restored")
+	if _, err := Restore(ctx, archive, dst, notes{}); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dst, DevicesFolder, "health.sqlite")); err != nil {
+		t.Error(err)
+	}
+}
+
+// TestExportIsWholeWithoutWhatCannotBeCopied (17.5): a part of the devices
+// folder that cannot be copied is left out and named in the manifest, and the
+// competition is in the file all the same. The export failed on it before,
+// and a backup that is not written restores nothing.
+func TestExportIsWholeWithoutWhatCannotBeCopied(t *testing.T) {
+	ctx := context.Background()
+	s := open(t, t.TempDir(), &fakeClock{run: "run-a"})
+	populate(t, s)
+	_, write := liveDatabase(t, s, "health.sqlite")
+	write()
+	if err := os.WriteFile(filepath.Join(s.Location(), DevicesFolder, "broken.sqlite"), []byte("this is no database, whatever its name says"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// What is given each database's copy may change it, and a copy it fails
+	// on is left out too.
+	var given []string
+	for _, c := range []struct {
+		prepare error
+		want    []string
+		leftOut []string
+	}{
+		{nil, []string{ManifestFile, DatabaseFile, DevicesFolder + "/health.sqlite", DevicesFolder + "/health.txt"}, []string{"broken.sqlite"}},
+		{errors.New("the disk is full"), []string{ManifestFile, DatabaseFile, DevicesFolder + "/health.txt"}, []string{"broken.sqlite", "health.sqlite: the disk is full"}},
+	} {
+		given = nil
+		archive := filepath.Join(t.TempDir(), "backup.zip")
+		m, err := s.ExportFile(ctx, archive, ExportInfo{Devices: func(name, copy string) error {
+			given = append(given, name)
+			if _, err := os.Stat(copy); err != nil {
+				t.Errorf("the copy of %s: %v", name, err)
+			}
+			return c.prepare
+		}})
+		if err != nil {
+			t.Fatalf("export: %v", err)
+		}
+		if !slices.Equal(given, []string{"health.sqlite"}) {
+			t.Errorf("the databases given to be prepared: %v", given)
+		}
+		if len(m.DevicesLeftOut) != len(c.leftOut) {
+			t.Fatalf("left out %v, want %v", m.DevicesLeftOut, c.leftOut)
+		}
+		for i, want := range c.leftOut {
+			if !strings.HasPrefix(m.DevicesLeftOut[i], want) {
+				t.Errorf("left out %q, want %q", m.DevicesLeftOut[i], want)
+			}
+		}
+		if read := must(ReadManifest(archive)); !slices.Equal(read.DevicesLeftOut, m.DevicesLeftOut) {
+			t.Errorf("the manifest in the file says %v", read.DevicesLeftOut)
+		}
+		names, _ := members(t, must(os.ReadFile(archive)), "")
+		if slices.Sort(names); !slices.Equal(names, slices.Sorted(slices.Values(c.want))) {
+			t.Errorf("the file holds %v, want %v", names, c.want)
+		}
+		dst := filepath.Join(t.TempDir(), "restored")
+		if _, err := Restore(ctx, archive, dst, notes{}); err != nil {
+			t.Fatalf("Restore: %v", err)
+		}
+		if err := open(t, dst, &fakeClock{run: "run-b"}).Verify(ctx); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// TestExportEndsAndSweeps (17.5, 22.4): an export whose context has ended
+// writes nothing and leaves nothing; an export removes the staging folder a
+// program that ended mid-export left, and not one that may be another
+// program's export in progress.
+func TestExportEndsAndSweeps(t *testing.T) {
+	s := open(t, t.TempDir(), &fakeClock{run: "run-a"})
+	populate(t, s)
+	old := filepath.Join(s.Location(), stagingPrefix+"1")
+	fresh := filepath.Join(s.Location(), stagingPrefix+"2")
+	for _, d := range []string{old, fresh} {
+		if err := os.MkdirAll(filepath.Join(d, DevicesFolder), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		os.WriteFile(filepath.Join(d, DatabaseFile), []byte("x"), 0o644)
+	}
+	long := time.Now().Add(-2 * staleStaging)
+	if err := os.Chtimes(old, long, long); err != nil {
+		t.Fatal(err)
+	}
+	ended, cancel := context.WithCancel(context.Background())
+	cancel()
+	archive := filepath.Join(t.TempDir(), "ended.zip")
+	if _, err := s.ExportFile(ended, archive, ExportInfo{}); !errors.Is(err, context.Canceled) {
+		t.Errorf("an export that was ended: %v", err)
+	}
+	if left, _ := filepath.Glob(archive + "*"); len(left) != 0 {
+		t.Errorf("an export that was ended left %v", left)
+	}
+	if _, err := s.ExportFile(context.Background(), filepath.Join(t.TempDir(), "whole.zip"), ExportInfo{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(old); err == nil {
+		t.Error("the staging folder of two hours ago is still there")
+	}
+	left, _ := filepath.Glob(filepath.Join(s.Location(), stagingPrefix+"*"))
+	if len(left) != 1 || left[0] != fresh {
+		t.Errorf("staging folders left: %v", left)
 	}
 }

@@ -504,9 +504,17 @@ func (g *Server) onCommit(entries []store.Entry) {
 // ring's devices and display. all refreshes every ring's; neither all nor
 // rings refreshes none, which is what the tick's health figures need. The
 // office's views, which span rings, follow every change by themselves.
+//
+// seatless says that the change can show on a device that holds no seat. Such
+// a device has its own status and the join screen's list: the competition,
+// the rings, their seats and who holds them, and the panel positions under
+// the layout of each ring's current event. Nothing a routine is judged with
+// is among them, and that is nearly every command of a day: with it a ring's
+// every score was a refresh of every idle tablet in the hall.
 type scope struct {
-	all   bool
-	rings map[string]bool
+	all      bool
+	rings    map[string]bool
+	seatless bool
 }
 
 // scopeOf derives the scope of a batch of log entries from what each
@@ -525,8 +533,9 @@ func (g *Server) scopeOf(entries []store.Entry) scope {
 			kind := e.Kind
 			switch {
 			case strings.HasPrefix(kind, "ring."), strings.HasPrefix(kind, "pair."), strings.HasPrefix(kind, "layout."), kind == "display.mode":
-				sc.rings[e.Target] = true
+				sc.rings[e.Target], sc.seatless = true, true
 			case strings.HasPrefix(kind, "seat."):
+				sc.seatless = true
 				s, _ := domain.GetSeat(tx, e.Target)
 				if s == nil {
 					sc.all = true
@@ -547,6 +556,9 @@ func (g *Server) scopeOf(entries []store.Entry) scope {
 				}
 			case kind == "score.submit", strings.HasPrefix(kind, "checklist."), kind == "publish", kind == "reopen", kind == "marks.done",
 				strings.HasPrefix(kind, "mark."), strings.HasPrefix(kind, "adjustment."), strings.HasPrefix(kind, "timer."), strings.HasPrefix(kind, "panel."):
+				// What a routine is judged with: none of it moves a ring to
+				// another entry, changes a seat or a layout, or is shown to
+				// a device without a seat (see scope).
 				en, _ := domain.GetEntry(tx, e.Target)
 				var ev *domain.Event
 				if en != nil {
@@ -627,10 +639,12 @@ func (g *Server) refreshRings(sc scope) {
 			}
 		case p.device != "":
 			// A seated device follows its ring; a device without a seat
-			// follows any change, since its join and status views are small.
-			// So does every device when the seats could not be read.
+			// follows the changes that can show on it (see scope), in
+			// whatever ring. Every device follows every change when the
+			// seats could not be read.
 			seat := cache.seats[p.device]
 			switch {
+			case seat == nil && cache.seats != nil && !sc.all && !sc.seatless:
 			case seat != nil && !sc.all && !sc.rings[seat.RingID]:
 			case seat != nil && seat.Kind == domain.SeatHead:
 				order[0] = append(order[0], c)
@@ -730,6 +744,7 @@ func (g *Server) Tick() {
 	if g.Backups != nil {
 		g.store.Read(context.Background(), func(tx *sql.Tx) error { g.configureBackups(tx); return nil })
 		g.Backups.Tick(context.Background())
+		g.checkBackups()
 	}
 	// Only the health figures changed: the organizer's operations view (19.2).
 	g.refreshOrganizers()

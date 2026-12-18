@@ -169,7 +169,7 @@ func (m *Model) Apply(tx *sql.Tx, e store.Entry) error {
 // prep is what a command's prepare step may use: the transaction, the
 // model, and who is issuing the command.
 type prep struct {
-	tx    *sql.Tx
+	tx    DB
 	model *Model
 	req   Request
 }

@@ -303,7 +303,8 @@ func TestDeviceClocksAreIrrelevant(t *testing.T) {
 		t.Errorf("tap stamped in run %q, server run %q", tm.Start.Run, ts.Store.Now().Run)
 	}
 	hjDevice := sc.hj.identity.ID
-	if st := ts.mon.Status(hjDevice); st.Rating != health.Degraded || !strings.Contains(strings.Join(st.Signals, ";"), "clock jumped") {
+	st := ts.statusWhen(hjDevice, func(st health.Status) bool { return st.Rating == health.Degraded })
+	if st.Rating != health.Degraded || !strings.Contains(strings.Join(st.Signals, ";"), "clock jumped") {
 		t.Errorf("clock jump not rated: %+v", st)
 	}
 	// A device that has not synchronised cannot time: the module refuses
@@ -332,6 +333,8 @@ func TestSimulatedPoorClientsThroughTheGateway(t *testing.T) {
 	low := 0.1
 	charging := false
 	sc.judges[1].heartbeat(health.Figures{AppVersion: "test", Visible: true, Battery: &low, Charging: &charging})
+	// The two heartbeats are recorded beside their answers (see statusWhen).
+	eventually(t, "the two alerts to be raised", func() bool { return len(ts.mon.Alerts()) >= 2 })
 	token := ts.organizerToken()
 	org := dial(t, ts)
 	org.helloSession(token)

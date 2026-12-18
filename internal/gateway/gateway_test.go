@@ -288,7 +288,8 @@ func TestHeartbeatClockAndNotices(t *testing.T) {
 		t.Errorf("estimate is %v off the server's clock", d)
 	}
 	// The monitor saw the heartbeats and rates the device.
-	if st := ts.mon.Status(w.Device.ID); st.Rating != health.Good || !st.Connected || st.Last == nil {
+	st := ts.statusWhen(w.Device.ID, func(st health.Status) bool { return st.Last != nil })
+	if st.Rating != health.Good || !st.Connected || st.Last == nil {
 		t.Errorf("status %+v", st)
 	}
 	// The organizer sends notices; a device away receives them on return.

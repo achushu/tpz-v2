@@ -10,7 +10,11 @@ health history. It is not a competition file; it never passes through import.
 - Written from a consistent online copy of the store (`VACUUM INTO`), so the competition never
   pauses and nothing acknowledged before the backup started is missing from it.
 - Complete: every log entry with its sequence, time, actor and device, plus the state snapshot a
-  restore is checked against, plus the `devices/` health history.
+  restore is checked against, plus the `devices/` health history. A scheduled backup carries the history
+  at one sample a minute for each device, as the server itself keeps anything older than an hour; a backup
+  taken with **Back up now**, a download and `tpz export` carry every sample. If the history cannot be
+  copied the backup is still written, `manifest.json` names what is missing (`devices_left_out`) and the
+  readiness check's *backup* item warns.
 - Self-describing: `manifest.json` carries the store format version, the competition's name, the
   server address it was served on, the last sequence number and the database's checksum.
 
@@ -27,7 +31,13 @@ On the organizer's **Setup** page, under *Backups*:
 Files are named `competition-log-YYYYMMDD-HHMMSS.zip`, with `-manual` for backups taken with
 **Back up now**. The readiness check's *backup* item passes when the location is writable and the
 last backup succeeded, warns when no location is set or the last backup failed, and fails when the
-location cannot be written.
+location cannot be written. It also warns when a backup has been written for more than a minute
+without ending, which is what a drive that has stopped answering looks like.
+
+A scheduled backup that fails raises an alert, one however long it goes on failing, and the first
+backup written clears it. The server tries again by itself: after half a minute, then after twice as
+long each time, and at least once an interval. The Setup page shows when the next try is. Judging is
+not held up while a backup is written or while its drive does not answer.
 
 From the command line, with or without the server running:
 

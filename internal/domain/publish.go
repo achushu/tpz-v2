@@ -30,15 +30,22 @@ type Adjustment struct {
 	Removed bool        `json:"removed,omitempty"`
 }
 
-// CurrentAdjustments returns a routine's adjustments that were not removed.
-func CurrentAdjustments(q DB, entryID string) ([]Adjustment, error) {
+// adjustmentsQuery asks for the adjustments that were not removed (see
+// ofRoutine), by the index of their entries.
+func adjustmentsQuery(of string) string {
+	return "SELECT id, entry_id, code, value, reason, by_kind, by_id, removed FROM adjustments WHERE " + of + " AND removed=0 ORDER BY rowid"
+}
+
+// currentAdjustments returns the adjustments that were not removed (see
+// ofRoutine).
+func currentAdjustments(q DB, of, id string) ([]Adjustment, error) {
 	return queryAll(q, func(row scanner) (Adjustment, error) {
 		var a Adjustment
 		if err := row.Scan(&a.ID, &a.EntryID, &a.Code, &a.Value, &a.Reason, &a.By.Kind, &a.By.ID, &a.Removed); err != nil {
 			return a, err
 		}
 		return a, nil
-	}, "SELECT id, entry_id, code, value, reason, by_kind, by_id, removed FROM adjustments WHERE entry_id=? AND removed=0 ORDER BY rowid", entryID)
+	}, adjustmentsQuery(of), id)
 }
 
 func init() {
@@ -258,12 +265,24 @@ func (m *Model) Calculate(q DB, entryID string) (*Calculation, error) {
 	if err != nil {
 		return nil, err
 	}
+	calc := &Calculation{Entry: entry, Event: event, Def: def, Layout: layout, Inputs: in, Timer: timer}
+	if err := calc.compute(); err != nil {
+		return nil, err
+	}
+	return calc, nil
+}
+
+// compute works the result out, and the assessment of the time, from the
+// rest of the calculation, which the caller has read: one routine's
+// (Calculate), or that of each routine of an event (publishedCalculations).
+func (c *Calculation) compute() error {
+	entry, event, def, layout, in := c.Entry, c.Event, c.Def, c.Layout, c.Inputs
 	ei := engine.Inputs{Style: event.Style, Declared: entry.Declared, PanelSizes: layout.Sizes,
 		Scores: map[string][]engine.Score{}, Marks: map[string][]engine.Mark{}, Checklists: map[string][]engine.Checklist{}}
 	for _, s := range in.Scores {
 		v, err := decimal.NewFromString(s.Value)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		ei.Scores[s.Panel] = append(ei.Scores[s.Panel], engine.Score{Position: parsePosition(s.Position), Value: v})
 	}
@@ -277,19 +296,19 @@ func (m *Model) Calculate(q DB, entryID string) (*Calculation, error) {
 	for _, a := range in.Adjustments {
 		v, err := decimal.NewFromString(a.Value)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		ei.Adjustments = append(ei.Adjustments, engine.Adjustment{ID: a.ID, Code: ruleset.Code(a.Code), Value: v, Reason: a.Reason})
 	}
 	res, err := engine.Compute(def, ei)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	calc := &Calculation{Entry: entry, Event: event, Def: def, Layout: layout, Inputs: in, Result: res, Timer: timer}
-	if d, ok, _ := timer.Duration(); ok {
-		calc.Time = engine.AssessTime(def, event.Style, d)
+	c.Result = res
+	if d, ok, _ := c.Timer.Duration(); ok {
+		c.Time = engine.AssessTime(def, event.Style, d)
 	}
-	return calc, nil
+	return nil
 }
 
 func parsePosition(s string) engine.Position {

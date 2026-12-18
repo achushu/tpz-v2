@@ -185,6 +185,107 @@ func TestCursorNavigation(t *testing.T) {
 	})
 }
 
+// "Next" asks no more of the store however many published routines it passes:
+// it is prepared with every ring waiting, and from an early routine of a ring
+// nearly finished it passed some hundreds (22.2).
+func TestNextDoesNotAskForEachEntryPassed(t *testing.T) {
+	r := newRing(t)
+	passed := []string{r.entries["e"]}
+	for _, key := range []string{"g", "h", "i", "j"} {
+		passed = append(passed, r.do(&EntryCreate{Key: "us/" + key, Event: r.us, Competitor: r.competitor("c"+key, "Competitor "+key)}))
+	}
+	last := r.do(&EntryCreate{Key: "us/k", Event: r.us, Competitor: r.competitor("ck", "Competitor k")})
+	d := r.entries["d"]
+	r.goTo(d)
+	next := func() (to string, asked int) {
+		t.Helper()
+		r.read(func(tx *sql.Tx) error {
+			q := &countingDB{DB: tx}
+			c := &RingNext{cursorCommon: cursorCommon{Ring: r.ring, Expect: d, Confirm: Confirmed}}
+			if err := c.prepare(&prep{tx: q, model: r.m, req: Request{Actor: r.head}}); err != nil {
+				return err
+			}
+			to, asked = c.Move.To, q.asked
+			return nil
+		})
+		return to, asked
+	}
+	to, before := next()
+	if to != passed[0] {
+		t.Fatalf("next goes to %s, want the entry after the current one", to)
+	}
+	for _, id := range passed {
+		r.setState(id, RoutinePublished)
+	}
+	to, after := next()
+	if to != last {
+		t.Fatalf("next goes to %s, want the one entry left unpublished", to)
+	}
+	if after != before {
+		t.Errorf("%d queries passing %d published routines, %d passing none", after, len(passed), before)
+	}
+}
+
+// TestNextEvent (19.11): the event a ring is at is that of its first entry
+// that is current or unpublished, and finding it asks no more of a ring with
+// more routines behind it. The readiness check, asked every few seconds,
+// asked once for each of them: some two thousand queries by the evening.
+func TestNextEvent(t *testing.T) {
+	r := newRing(t)
+	next := func() (event string, asked int) {
+		t.Helper()
+		r.read(func(tx *sql.Tx) error {
+			q := &countingDB{DB: tx}
+			ev, err := NextEvent(q, r.ring)
+			if err != nil {
+				return err
+			}
+			if ev != nil {
+				event = ev.ID
+			}
+			asked = q.asked
+			return nil
+		})
+		return event, asked
+	}
+	event, before := next()
+	if event != r.iw {
+		t.Fatalf("a ring that has not begun is at %s, want its first event", event)
+	}
+	// An unpublished routine before the current one still names its event.
+	r.goTo(r.entries["d"])
+	r.setState(r.entries["a"], RoutinePublished)
+	if event, _ := next(); event != r.iw {
+		t.Errorf("with b and c to come the ring is at %s, want the first event", event)
+	}
+	for _, l := range []string{"b", "c"} {
+		r.setState(r.entries[l], RoutinePublished)
+	}
+	event, after := next()
+	if event != r.us {
+		t.Errorf("with the first event published the ring is at %s, want the second", event)
+	}
+	if after != before {
+		t.Errorf("%d queries with three routines published, %d with none", after, before)
+	}
+	// The current entry's event, though its routine is published; and none
+	// when the ring has nothing current and nothing left.
+	r.setState(r.entries["d"], RoutinePublished)
+	r.setState(r.entries["e"], RoutinePublished)
+	if event, _ := next(); event != r.us {
+		t.Errorf("with every routine published the ring is at %s, want its current entry's event", event)
+	}
+	if _, err := r.s.Transact(ctx, func(tx *store.Tx) error {
+		_, err := tx.Exec("DELETE FROM cursors WHERE ring_id=?", r.ring)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if event, _ := next(); event != "" {
+		t.Errorf("a ring with nothing left is at %s", event)
+	}
+}
+
 func TestCursorRefusesAnEventTheRingCannotRun(t *testing.T) {
 	r := newRing(t)
 	r.do(&RingSeats{Ring: r.ring, Judges: 5, Timekeeper: true}) // IWUF needs 3+1+3

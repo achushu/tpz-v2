@@ -20,6 +20,7 @@ import (
 
 	"tpz/internal/backup"
 	"tpz/internal/domain"
+	"tpz/internal/folder"
 	"tpz/internal/gateway"
 	"tpz/internal/health"
 	"tpz/internal/power"
@@ -178,6 +179,8 @@ func serveOnce(args []string, next **handover) int {
 	// check reports them.
 	backups := backup.New(s)
 	backups.Logf = g.Logf
+	// A scheduled backup carries the health history at a sample a minute.
+	backups.Thin = health.ThinCopy
 	g.Backups = backups
 
 	// The system is asked not to sleep while the competition is open
@@ -193,7 +196,7 @@ func serveOnce(args []string, next **handover) int {
 	}
 	s.SetMeta(ctx, "last_address", address)
 	g.Checks = health.DefaultServerChecks{
-		Location: *location, LastAddress: last, Address: address, Backups: backups,
+		Location: *location, LastAddress: last, Address: address, Backups: backups, Probe: folder.NewProbe(),
 		Power:     func() (bool, bool, bool) { mains, known := power.OnMains(); return mains, known, hold.Held() },
 		FreeBytes: freeBytes,
 	}
@@ -297,6 +300,9 @@ func serveOnce(args []string, next **handover) int {
 	zip := <-stopped
 	close(quit)
 	ticking.Wait()
+	// A backup being written stops reading the store, and is waited for no
+	// longer than this: one held by its drive would hold a hand-over.
+	backups.Close(5 * time.Second)
 	adv.Stop()
 	g.Close()
 	if zip == "" {

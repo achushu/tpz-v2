@@ -344,8 +344,8 @@ func (g *Server) serveRoutineDetail(w http.ResponseWriter, r *http.Request, orga
 
 // serveResultDeductions lists, by entry, the deductions and adjustments that
 // counted against each ranked entry's result, for the organizer's standings
-// (15.8). It is a request and not part of the results view because each
-// entry costs a calculation: the organizer's page asks when it shows the
+// (15.8). It is a request and not part of the results view because it reads
+// every input of the competition: the organizer's page asks when it shows the
 // standings and again when they change. They follow from the log alone, so they
 // are worked out once for however many pages ask.
 func (g *Server) serveResultDeductions(w http.ResponseWriter, r *http.Request) {
