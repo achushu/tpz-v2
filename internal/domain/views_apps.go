@@ -278,21 +278,6 @@ func (l *lastPublished) comparison(seat *Seat) *Comparison {
 	return cmp
 }
 
-// displayResult renders a result record for the display.
-func displayResult(q DB, rec *ResultRecord) DisplayResult {
-	dr := DisplayResult{QueuedResult: QueuedResult{ResultID: rec.ID, EntryID: rec.EntryID, Published: rec.PublishedWall},
-		Ruleset: rec.Ruleset, Value: rec.Value, Components: rec.Components, Status: rec.Status}
-	if entry, _ := GetEntry(q, rec.EntryID); entry != nil {
-		if comp, _ := GetCompetitor(q, entry.CompetitorID); comp != nil {
-			dr.Competitor = viewCompetitor(comp)
-		}
-		if ev, _ := GetEvent(q, entry.EventID); ev != nil {
-			dr.Event = ev.Name
-		}
-	}
-	return dr
-}
-
 // displayStandings lists an event's standings for the display (14.5): the
 // ranking of 15.1 with shared ranks marked tied. Nil standings give none.
 func displayStandings(es *EventStandings) []DisplayStanding {

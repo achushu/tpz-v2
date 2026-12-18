@@ -165,8 +165,31 @@ func TestManageView(t *testing.T) {
 			us = &v.Events[i]
 		}
 	}
-	if us == nil || len(us.Entries) != 2 || !us.Entries[0].Current || !us.Entries[0].HasInputs || us.Entries[0].Competitor.Name != "Competitor D" || us.Layout == nil {
-		t.Errorf("event %+v", us)
+	if us == nil || len(us.Entries) != 2 || !us.Entries[0].Current || !us.Entries[0].HasInputs || us.Layout == nil {
+		t.Fatalf("event %+v", us)
+	}
+	// An entry names its competitor by identifier, and the record is in the
+	// view once, however many events the competitor is entered in.
+	names := map[string]string{}
+	for _, c := range v.Competitors {
+		names[c.ID] = c.Name
+	}
+	for _, ev := range v.Events {
+		for _, e := range ev.Entries {
+			if names[e.CompetitorID] == "" {
+				t.Errorf("entry %s: competitor %q is not among the view's competitors", e.Key, e.CompetitorID)
+			}
+		}
+	}
+	if names[us.Entries[0].CompetitorID] != "Competitor D" {
+		t.Errorf("the entry on the floor is %q's", names[us.Entries[0].CompetitorID])
+	}
+	sent, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(sent), `"name":"Competitor D"`); n != 1 {
+		t.Errorf("the view carries Competitor D's record %d times, want once", n)
 	}
 	if !v.Rulesets[0].Shipped || v.Rulesets[0].Name == "" {
 		t.Errorf("rulesets %+v", v.Rulesets)

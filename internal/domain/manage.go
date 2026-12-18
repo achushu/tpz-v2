@@ -233,14 +233,16 @@ type ManageEvent struct {
 	Layout   *Layout       `json:"layout,omitempty"`
 }
 
-// ManageEntry is an entry with its competitor and routine state.
+// ManageEntry is an entry with its routine's state. Its competitor is the
+// identifier the entry carries, to be found in the view's competitors: the
+// record itself in each entry would send every competitor once more for each
+// event they are entered in.
 type ManageEntry struct {
 	Entry
-	Competitor Competitor `json:"competitor_record"`
-	State      string     `json:"state"`
-	HasInputs  bool       `json:"has_inputs"`
-	Result     string     `json:"result,omitempty"`
-	Current    bool       `json:"current"`
+	State     string `json:"state"`
+	HasInputs bool   `json:"has_inputs"`
+	Result    string `json:"result,omitempty"`
+	Current   bool   `json:"current"`
 }
 
 // ManageRing is a ring with its seats, layouts and breaks.
@@ -312,10 +314,6 @@ func (m *Model) BuildManageView(q DB) (*ManageView, error) {
 	if v.Competitors, err = ListCompetitors(q); err != nil {
 		return nil, err
 	}
-	competitors := map[string]Competitor{}
-	for _, c := range v.Competitors {
-		competitors[c.ID] = c
-	}
 	events, err := ListEvents(q, "")
 	if err != nil {
 		return nil, err
@@ -341,7 +339,7 @@ func (m *Model) BuildManageView(q DB) (*ManageView, error) {
 	for _, ev := range events {
 		me := ManageEvent{Event: ev, RingName: ringNames[ev.RingID]}
 		for _, e := range entries[ev.ID] {
-			me.Entries = append(me.Entries, ManageEntry{Entry: e, Competitor: competitors[e.CompetitorID], State: stateIn(states, e.ID),
+			me.Entries = append(me.Entries, ManageEntry{Entry: e, State: stateIn(states, e.ID),
 				HasInputs: inputs[e.ID], Result: values[e.ID], Current: slices.Contains(current[ev.RingID], e.ID)})
 		}
 		if ev.Status == StatusActive {

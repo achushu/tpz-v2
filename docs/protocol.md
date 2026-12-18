@@ -77,7 +77,8 @@ ring; the organizer may name one as `ring:<id>`), `display:<ring id>`, `ops` (or
 and `me` (a device's own status: its seat and ring now, whether it stands by for a ring, and whether it
 was replaced in a seat it held, 4.8-4.10, 20.10), and `manage` (organizer only: every record including
 retired and withdrawn ones, with seats, layouts, breaks, the cursor, each entry's state and inputs, and
-the loaded rulesets; the boards are built from it), `results` (event standings with the ruleset's
+the loaded rulesets; an entry names its competitor by identifier, and the record is in `competitors`
+once; the boards are built from it), `results` (event standings with the ruleset's
 tie-breaks applied, shared ranks marked tied, manual resolutions, unranked entries, the all-around
 standings, each ring's events with their status and the competitors on the floor, and recent results;
 the organizer's copy carries tie-break values, on-behalf marks and the public settings, the public copy

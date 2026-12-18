@@ -8,7 +8,7 @@ import type { Answer, Connection, NoticeItem } from '../../sync/sync';
 import { t } from '../../shared/i18n';
 import { Store } from '../../shared/store';
 import { applyTheme } from '../../shared/theme';
-import type { ManageView, OpsView } from '../../shared/orgtypes';
+import type { CompetitorRecord, ManageView, OpsView } from '../../shared/orgtypes';
 import type { ResultsView } from '../../shared/results';
 import { appVersion, bearer, download as downloadFile, sessionToken, setSessionToken, storageKey, wsURL } from '../../shared/net';
 
@@ -146,6 +146,30 @@ export async function picture(path: string): Promise<Blob> {
 /** A download of an organizer endpoint, with the token sent as a header. */
 export function download(path: string, filename: string): Promise<void> {
   return downloadFile(path, filename, token());
+}
+
+// The competitors of the manage view last asked about, by identifier.
+let indexed: ManageView | null = null;
+let byID = new Map<string, CompetitorRecord>();
+
+/**
+ * A competitor of the manage view by identifier. An entry of that view carries
+ * its competitor's identifier only, and the record is here.
+ */
+export function competitorOf(id: string): CompetitorRecord | undefined {
+  const m = state.get().manage;
+  if (m !== indexed) {
+    indexed = m;
+    byID = new Map();
+    for (const c of (m && m.competitors) || []) byID.set(c.id, c);
+  }
+  return byID.get(id);
+}
+
+/** The name of an entry's competitor, as the boards show it. */
+export function competitorName(entry: { competitor: string }): string {
+  const c = competitorOf(entry.competitor);
+  return c ? c.name : '';
 }
 
 /**

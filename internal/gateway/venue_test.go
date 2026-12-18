@@ -442,6 +442,28 @@ func (v *venue) waitScores(r *vring, entry string, n int) {
 	})
 }
 
+// seen waits until every judge of the ring has been sent the entry as its
+// ring's current one. A command's answer comes when the ring's views were
+// queued for its connections, and says nothing of what the other devices
+// have read by then: a judge's view read at once can be the one from before.
+func (v *venue) seen(r *vring, entry string) {
+	v.t.Helper()
+	for _, j := range r.judges {
+		j.waitView(ViewRing, func(d json.RawMessage) bool {
+			var rv domain.RingView
+			if json.Unmarshal(d, &rv) != nil {
+				return false
+			}
+			for _, c := range rv.Current {
+				if c.Entry == entry {
+					return true
+				}
+			}
+			return false
+		})
+	}
+}
+
 // waitDisplayed waits until the ring's display shows the entry's result.
 func (v *venue) waitDisplayed(r *vring, entry string) {
 	v.t.Helper()

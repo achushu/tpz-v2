@@ -71,35 +71,15 @@ func IsCurrent(q DB, entryID string) (bool, *Entry, error) {
 	return false, entry, nil
 }
 
-// OrderedEntry is one place in a ring's running order.
+// OrderedEntry is one place in a ring's running order: an entry and its
+// event, with the state of its routine (scoring, until the routine has a
+// state of its own) and its competitor's name. Whoever walks the order has
+// them of every entry from the order's one read (22.2).
 type OrderedEntry struct {
-	Entry Entry
-	Event Event
-}
-
-// RunningOrder is the ring's active entries in order: active events in ring
-// order, each with its active entries in running order (5.9).
-func RunningOrder(q DB, ringID string) ([]OrderedEntry, error) {
-	events, err := ListEvents(q, ringID)
-	if err != nil {
-		return nil, err
-	}
-	var out []OrderedEntry
-	for _, ev := range events {
-		if ev.Status != StatusActive {
-			continue
-		}
-		entries, err := ListEntries(q, ev.ID)
-		if err != nil {
-			return nil, err
-		}
-		for _, en := range entries {
-			if en.Status == StatusActive {
-				out = append(out, OrderedEntry{Entry: en, Event: ev})
-			}
-		}
-	}
-	return out, nil
+	Entry      Entry
+	Event      Event
+	State      string
+	Competitor string
 }
 
 // ringEntries selects the entries of a ring's events. Its readers name the
@@ -108,26 +88,72 @@ func RunningOrder(q DB, ringID string) ([]OrderedEntry, error) {
 // reads every entry of the competition.
 const ringEntries = "FROM entries WHERE event_id IN (SELECT id FROM events WHERE ring_id=?)"
 
-// orderStates reads the state of every routine among a ring's entries, by
-// entry, in one query: a view that walks the running order asks once for the
-// ring, not once for each entry (22.2). Read the map with stateIn.
-func orderStates(q DB, ringID string) (map[string]string, error) {
-	return queryMap(q, "SELECT entry_id, state FROM routines WHERE entry_id IN (SELECT id "+ringEntries+")", ringID)
+// runningOrderQuery reads the entries of a ring's events that have a given
+// status, an event at a time and each event's in running order, each with its
+// routine's state and its competitor's name. The ring is named as in
+// ringEntries; the routine and the competitor are reached from the entry by
+// their keys.
+var runningOrderQuery = "SELECT e." + strings.ReplaceAll(entryColumns, ", ", ", e.") + `, r.state, c.name
+	FROM entries e LEFT JOIN routines r ON r.entry_id = e.id LEFT JOIN competitors c ON c.id = e.competitor_id
+	WHERE e.event_id IN (SELECT id FROM events WHERE ring_id=?) AND e.status=? ORDER BY e.event_id, e.ord`
+
+// RunningOrder is the ring's active entries in order: active events in ring
+// order, each with its active entries in running order (5.9). It asks twice,
+// for the ring's events and for their entries: the entries of each event, the
+// states and the names were seven queries more over the same rows, for every
+// command of the ring (22.2).
+func RunningOrder(q DB, ringID string) ([]OrderedEntry, error) {
+	events, err := ListEvents(q, ringID)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := queryAll(q, func(row scanner) (OrderedEntry, error) {
+		var state, name sql.NullString
+		en, err := scanEntryWith(row, &state, &name)
+		o := OrderedEntry{Entry: en, State: RoutineScoring, Competitor: name.String}
+		if state.Valid {
+			o.State = state.String
+		}
+		return o, err
+	}, runningOrderQuery, ringID, StatusActive)
+	if err != nil {
+		return nil, err
+	}
+	// Where each event's entries begin and end among the rows.
+	type span struct{ from, to int }
+	of := map[string]span{}
+	for i := range entries {
+		sp, ok := of[entries[i].Entry.EventID]
+		if !ok {
+			sp.from = i
+		}
+		sp.to = i + 1
+		of[entries[i].Entry.EventID] = sp
+	}
+	var out []OrderedEntry
+	for _, ev := range events {
+		if ev.Status != StatusActive {
+			continue
+		}
+		sp := of[ev.ID]
+		if out == nil && sp.to > sp.from {
+			out = make([]OrderedEntry, 0, len(entries))
+		}
+		for i := sp.from; i < sp.to; i++ {
+			entries[i].Event = ev
+			out = append(out, entries[i])
+		}
+	}
+	return out, nil
 }
 
-// stateIn is an entry's routine state among those orderStates read:
-// scoring, until the routine has a state of its own.
+// stateIn is an entry's routine state among the states a reader has by
+// entry: scoring, until the routine has a state of its own.
 func stateIn(states map[string]string, entryID string) string {
 	if s, ok := states[entryID]; ok {
 		return s
 	}
 	return RoutineScoring
-}
-
-// orderNames reads the name of every competitor entered in a ring's events,
-// by competitor, in one query.
-func orderNames(q DB, ringID string) (map[string]string, error) {
-	return queryMap(q, "SELECT id, name FROM competitors WHERE id IN (SELECT competitor_id "+ringEntries+")", ringID)
 }
 
 // eventEntries selects the entries of an event, for the readers that ask once
@@ -346,12 +372,11 @@ func passedOver(q DB, cur *Cursor) (map[string]bool, error) {
 
 // nextInOrder is where "next" goes from the entry at i (-1 at the start): the
 // first entry after it whose routine is unpublished and not passed over
-// (5.3), or -1 when the ring has none left. states are the ring's, as
-// orderStates reads them, and skip is passedOver's. The command and the ring
-// view both ask here.
-func nextInOrder(order []OrderedEntry, i int, states map[string]string, skip map[string]bool) int {
+// (5.3), or -1 when the ring has none left. The states are the order's own,
+// and skip is passedOver's. The command and the ring view both ask here.
+func nextInOrder(order []OrderedEntry, i int, skip map[string]bool) int {
 	for j := i + 1; j < len(order); j++ {
-		if id := order[j].Entry.ID; !skip[id] && stateIn(states, id) != RoutinePublished {
+		if !skip[order[j].Entry.ID] && order[j].State != RoutinePublished {
 			return j
 		}
 	}
@@ -361,8 +386,8 @@ func nextInOrder(order []OrderedEntry, i int, states map[string]string, skip map
 // NextEvent is the event a ring is at or comes to: that of the first entry in
 // running order that is current or whose routine is unpublished, nil when the
 // ring has none. The readiness check asks it for the seats the event's layout
-// needs (19.11). It reads the states once for the ring, not once for each
-// routine the ring has behind it.
+// needs (19.11). The states are the order's, read once for the ring, not once
+// for each routine the ring has behind it.
 func NextEvent(q DB, ringID string) (*Event, error) {
 	order, err := RunningOrder(q, ringID)
 	if err != nil {
@@ -372,12 +397,8 @@ func NextEvent(q DB, ringID string) (*Event, error) {
 	if err != nil {
 		return nil, err
 	}
-	states, err := orderStates(q, ringID)
-	if err != nil {
-		return nil, err
-	}
 	for i := range order {
-		if id := order[i].Entry.ID; id == cur.EntryID || stateIn(states, id) != RoutinePublished {
+		if order[i].Entry.ID == cur.EntryID || order[i].State != RoutinePublished {
 			return &order[i].Event, nil
 		}
 	}
@@ -396,14 +417,11 @@ func (c *RingNext) prepare(p *prep) error {
 	if err != nil {
 		return err
 	}
-	// The states are read once for the ring: asked for each entry passed, a
-	// "next" from an early routine of a ring nearly finished asked as many
-	// queries as the ring had published, with every ring waiting (22.2).
-	states, err := orderStates(p.tx, c.Ring)
-	if err != nil {
-		return err
-	}
-	j := nextInOrder(order, i, states, skip)
+	// The states are the order's, read once for the ring: asked for each
+	// entry passed, a "next" from an early routine of a ring nearly finished
+	// asked as many queries as the ring had published, with every ring
+	// waiting (22.2).
+	j := nextInOrder(order, i, skip)
 	if j < 0 {
 		return reject(CodeWrongState, "ring", "the ring has no unpublished entries left after this one")
 	}

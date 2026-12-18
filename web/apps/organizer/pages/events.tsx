@@ -14,7 +14,7 @@ import { Button, Confirm, Modal } from '../../../shared/ui';
 import type { CompetitorRecord, ManageEntry, ManageEvent, ManageRing } from '../../../shared/orgtypes';
 import { rejection } from '../../../sync/sync';
 import type { Answer } from '../../../sync/sync';
-import { command, labelCategories, newID, showError, slug, state } from '../org';
+import { command, competitorName, competitorOf, labelCategories, newID, showError, slug, state } from '../org';
 
 type Pending = { text: string; yes: string; run: (confirm: string) => Promise<unknown>; cancel: () => void; options?: { label: string; confirm: string }[] };
 
@@ -156,7 +156,7 @@ function EventDetail(props: { event: ManageEvent; rings: ManageRing[]; rulesets:
   const update = (payload: Record<string, unknown>, undo?: Record<string, unknown>, label?: string) =>
     props.guarded('event.update', e.id, { id: e.id, ...payload }, undo ? { label: label || t('org.undo.edit', { name: e.name }), kind: 'event.update', target: e.id, payload: { id: e.id, ...undo } } : undefined);
   const entryUpdate = (x: ManageEntry, payload: Record<string, unknown>, undo?: Record<string, unknown>, label?: string) =>
-    props.guarded('entry.update', x.id, { id: x.id, ...payload }, undo ? { label: label || t('org.undo.edit', { name: x.competitor_record.name }), kind: 'entry.update', target: x.id, payload: { id: x.id, ...undo } } : undefined);
+    props.guarded('entry.update', x.id, { id: x.id, ...payload }, undo ? { label: label || t('org.undo.edit', { name: competitorName(x) }), kind: 'entry.update', target: x.id, payload: { id: x.id, ...undo } } : undefined);
   // Moves entries to another event in order, and stops at the first that does not move, saying why
   // and how far it got. A confirmation is asked once for all the entries it is true of.
   const moveAll = async (list: ManageEntry[], event: string): Promise<boolean> => {
@@ -164,7 +164,7 @@ function EventDetail(props: { event: ManageEvent; rings: ManageRing[]; rulesets:
     for (const [n, x] of list.entries()) {
       const a = await props.guarded('entry.update', x.id, { id: x.id, event }, undefined, agreed);
       if (a.accepted) continue;
-      const why = a.code === 'needs-confirmation' ? '' : x.competitor_record.name + ': ' + rejection(a);
+      const why = a.code === 'needs-confirmation' ? '' : competitorName(x) + ': ' + rejection(a);
       showError([why, n ? t('org.events.move_stopped', { n, total: list.length }) : ''].filter(Boolean).join(' '));
       return false;
     }
@@ -191,7 +191,7 @@ function EventDetail(props: { event: ManageEvent; rings: ManageRing[]; rulesets:
     // A competitor has one entry in an event, so these could not move: nothing is moved before it is settled.
     const there = new Set((into.entries || []).map((x) => x.competitor));
     const both = active.filter((x) => there.has(x.competitor));
-    if (both.length) { showError(t('org.events.merge_both', { event: into.name, names: both.map((x) => x.competitor_record.name).join(', ') })); return; }
+    if (both.length) { showError(t('org.events.merge_both', { event: into.name, names: both.map((x) => competitorName(x)).join(', ') })); return; }
     if (!(await moveAll(active, into.id))) return;
     const a = await props.guarded('event.update', e.id, { id: e.id, status: 'retired' });
     if (!a.accepted) return;
@@ -232,16 +232,16 @@ function EventDetail(props: { event: ManageEvent; rings: ManageRing[]; rulesets:
           {entries.map((x, i) => (
             <tr key={x.id} data-testid={'entry-' + x.key} class={`${x.status !== 'active' ? 'retired' : ''} ${x.current ? 'current' : ''}`} data-state={x.state}>
               <td>{i + 1}</td>
-              <td>{x.competitor_record.name}{x.competitor_record.bib ? ' #' + x.competitor_record.bib : ''} {x.current ? <strong class="warn">· {t('org.events.on_floor')}</strong> : null}</td>
+              <td>{competitorName(x)}{bibOf(x)} {x.current ? <strong class="warn">· {t('org.events.on_floor')}</strong> : null}</td>
               <td class="muted">{x.status !== 'active' ? x.status : x.state}{x.result ? ' ' + x.result : ''}{x.has_inputs && x.state !== 'published' ? ' · ' + t('org.events.has_inputs') : ''}</td>
               <td class="muted">{x.declared ? x.declared.join(' | ') : ''}</td>
               <td>
                 {x.status === 'active' && i > 0 ? <Button onClick={() => void entryUpdate(x, { place: { before: entries[i - 1].id } })} testid="entry-up">↑</Button> : null}
                 {x.status === 'active' && i < entries.length - 1 ? <Button onClick={() => void entryUpdate(x, { place: { after: entries[i + 1].id } })} testid="entry-down">↓</Button> : null}
-                {x.status === 'active' ? <Button onClick={() => void entryUpdate(x, { status: 'withdrawn' }, { status: 'active' }, t('org.undo.withdraw', { name: x.competitor_record.name }))} testid="entry-withdraw">{t('org.events.withdraw')}</Button>
+                {x.status === 'active' ? <Button onClick={() => void entryUpdate(x, { status: 'withdrawn' }, { status: 'active' }, t('org.undo.withdraw', { name: competitorName(x) }))} testid="entry-withdraw">{t('org.events.withdraw')}</Button>
                   : <Button onClick={() => void entryUpdate(x, { status: 'active' }, { status: 'withdrawn' })} testid="entry-reinstate">{t('org.events.reinstate')}</Button>}
                 {x.status === 'active' ? (
-                  <select value="" onChange={(ev) => { const to = (ev.target as HTMLSelectElement).value; if (to) void entryUpdate(x, { event: to }, { event: e.id }, t('org.undo.move', { name: x.competitor_record.name })); }} data-testid="entry-move" aria-label={t('org.events.move')}>
+                  <select value="" onChange={(ev) => { const to = (ev.target as HTMLSelectElement).value; if (to) void entryUpdate(x, { event: to }, { event: e.id }, t('org.undo.move', { name: competitorName(x) })); }} data-testid="entry-move" aria-label={t('org.events.move')}>
                     <option value="">{t('org.events.move')}</option>
                     {props.events.filter((o) => o.id !== e.id && o.status === 'active').map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
                   </select>
@@ -272,7 +272,7 @@ function EventDetail(props: { event: ManageEvent; rings: ManageRing[]; rulesets:
           <h2>{t('org.events.split.title')}</h2>
           <p class="muted">{t('org.events.split.text')}</p>
           <label class="field"><span>{t('org.events.event.name')}</span><input type="text" value={split.name} onInput={(ev) => setSplit({ ...split, name: (ev.target as HTMLInputElement).value })} data-testid="split-name" /></label>
-          {active.map((x) => <label key={x.id} class="check"><input type="checkbox" checked={split.entries.has(x.id)} onChange={(ev) => { const set = new Set(split.entries); if ((ev.target as HTMLInputElement).checked) set.add(x.id); else set.delete(x.id); setSplit({ ...split, entries: set }); }} data-testid={'split-' + x.key} /> {x.competitor_record.name}</label>)}
+          {active.map((x) => <label key={x.id} class="check"><input type="checkbox" checked={split.entries.has(x.id)} onChange={(ev) => { const set = new Set(split.entries); if ((ev.target as HTMLInputElement).checked) set.add(x.id); else set.delete(x.id); setSplit({ ...split, entries: set }); }} data-testid={'split-' + x.key} /> {competitorName(x)}</label>)}
           <div class="actions"><Button onClick={() => setSplit(null)}>{t('head.cancel')}</Button><Button kind="primary" disabled={!split.entries.size || !split.name.trim()} onClick={() => void doSplit()} testid="split-go">{t('org.events.split')}</Button></div>
         </Modal>
       ) : null}
@@ -281,16 +281,22 @@ function EventDetail(props: { event: ManageEvent; rings: ManageRing[]; rulesets:
   );
 }
 
+/** An entry's bib as the board shows it after the name, or nothing. */
+function bibOf(x: ManageEntry): string {
+  const c = competitorOf(x.competitor);
+  return c && c.bib ? ' #' + c.bib : '';
+}
+
 function DeclarationDialog(props: { entry: ManageEntry; guarded: Guarded; onClose: () => void }) {
   const x = props.entry;
   const [texts, setTexts] = useState<string[]>(x.declared && x.declared.length ? x.declared.slice() : ['', '', '', '']);
   return (
     <Modal form onClose={props.onClose} testid="declaration-dialog">
-      <h2>{t('org.events.declaration')}: {x.competitor_record.name}</h2>
+      <h2>{t('org.events.declaration')}: {competitorName(x)}</h2>
       {texts.map((s, i) => <label class="field" key={i}><span>{t('head.declaration.section', { n: i + 1 })}</span><input type="text" value={s} onInput={(ev) => setTexts(texts.map((y, j) => (j === i ? (ev.target as HTMLInputElement).value : y)))} data-testid={'decl-' + i} /></label>)}
       <div class="actions">
         <Button onClick={props.onClose}>{t('head.cancel')}</Button>
-        <Button kind="primary" testid="decl-save" onClick={() => { void props.guarded('entry.update', x.id, { id: x.id, declared: texts.every((s) => s === '') ? [] : texts }, { label: t('org.undo.edit', { name: x.competitor_record.name }), kind: 'entry.update', target: x.id, payload: { id: x.id, declared: x.declared || [] } }); props.onClose(); }}>{t('org.setup.save')}</Button>
+        <Button kind="primary" testid="decl-save" onClick={() => { void props.guarded('entry.update', x.id, { id: x.id, declared: texts.every((s) => s === '') ? [] : texts }, { label: t('org.undo.edit', { name: competitorName(x) }), kind: 'entry.update', target: x.id, payload: { id: x.id, declared: x.declared || [] } }); props.onClose(); }}>{t('org.setup.save')}</Button>
       </div>
     </Modal>
   );

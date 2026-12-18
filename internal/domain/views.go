@@ -366,17 +366,9 @@ func (m *Model) ReadRing(q DB, ringID string) (*RingState, error) {
 			}
 		}
 	}
+	// The order comes with the states and names of all of it: a ring has some
+	// hundreds of entries (22.2).
 	order, err := RunningOrder(q, ringID)
-	if err != nil {
-		return nil, err
-	}
-	// The states and names of the whole order are read at once: a ring has
-	// some hundreds of entries (22.2).
-	states, err := orderStates(q, ringID)
-	if err != nil {
-		return nil, err
-	}
-	names, err := orderNames(q, ringID)
 	if err != nil {
 		return nil, err
 	}
@@ -387,20 +379,19 @@ func (m *Model) ReadRing(q DB, ringID string) (*RingState, error) {
 	}
 	// The current entry can take a partner while pairing is open and its own
 	// routine is unpublished (23.1).
-	if s.pairing && i >= 0 && stateIn(states, cur.EntryID) != RoutinePublished {
+	if s.pairing && i >= 0 && order[i].State != RoutinePublished {
 		s.pairable = make([]bool, len(order))
 	}
 	for j, o := range order {
-		state := stateIn(states, o.Entry.ID)
-		s.order = append(s.order, ViewOrder{Entry: o.Entry.ID, Event: o.Event.ID, Competitor: names[o.Entry.CompetitorID], State: state, Current: j == i})
+		s.order = append(s.order, ViewOrder{Entry: o.Entry.ID, Event: o.Event.ID, Competitor: o.Competitor, State: o.State, Current: j == i})
 		if n := len(s.orderEvents); n == 0 || s.orderEvents[n-1].ID != o.Event.ID {
 			s.orderEvents = append(s.orderEvents, ViewOrderEvent{ID: o.Event.ID, Name: o.Event.Name})
 		}
 		if s.pairable != nil {
-			s.pairable[j] = j != i && state != RoutinePublished && pairableEvents(order[i].Event, o.Event)
+			s.pairable[j] = j != i && o.State != RoutinePublished && pairableEvents(order[i].Event, o.Event)
 		}
 	}
-	if j := nextInOrder(order, i, states, skip); j >= 0 {
+	if j := nextInOrder(order, i, skip); j >= 0 {
 		s.hasNext = true
 		if next := order[j].Event; s.event != nil && next.ID != s.event.ID {
 			s.nextEvent = viewEvent(&next)
@@ -1105,25 +1096,117 @@ func DisplayOptionsOf(s Settings) DisplayOptions {
 	return o
 }
 
-// displayResults builds results as a display shows them. It works out an
-// event's standings once, for the rank of each of its results and for the
-// standings mode.
+// DisplayShows says whether a command of a kind can change what its ring's
+// display shows, with the displays' options as they are (22.2;
+// display-refresh-design.md §3). It is false only for a routine's inputs,
+// which are nearly every command of a day, and only where the options keep
+// that family of input off the display:
+//
+//   - the timer's taps show with the running time (14.10);
+//   - marks and the head judge's adjustments show with the live deductions
+//     (14.11), and checklists with the live difficulty;
+//   - a panel cleared shows with either;
+//   - a score shows on no display before its routine is published (14.3), and
+//     neither do a Done and a reopened position: they say how far a panel is
+//     and change nothing of what it has decided, since a reopened position
+//     keeps its score or its checklist until a new one comes.
+//
+// The routine's state need not be asked: every one of these is refused for a
+// published routine. The rule is by the kind and not by what one command
+// changed: an adjustment with a value is not listed with the live deductions
+// and one with a code is, and both follow the option. The kinds are named one
+// by one because a prefix is no family: marks.done is not a mark, and the two
+// panel kinds differ. Every other kind is shown, and so is a kind that is
+// added later: a display built for nothing costs a little work, and one that
+// is not built shows what is no longer so until its ring's next change. A
+// display that came to show a panel's progress would have to be built for a
+// Done and a reopened position.
+//
+// Whoever passes a display over by this must have options no older than the
+// command (see the gateway's onCommit).
+func DisplayShows(kind string, o DisplayOptions) bool {
+	switch kind {
+	case "score.submit", "marks.done", "panel.reopen":
+		return false
+	case "timer.start", "timer.stop", "timer.reset":
+		return o.ShowTimer
+	case "mark.add", "mark.code", "mark.remove", "adjustment.add", "adjustment.remove":
+		return o.LiveDeductions
+	case "checklist.mark", "checklist.submit":
+		return o.LiveDifficulty
+	case "panel.clear":
+		return o.LiveDeductions || o.LiveDifficulty
+	}
+	return true
+}
+
+// displayResults builds results as a display shows them. What it takes from
+// the store it reads once for the view it builds: an entry, its competitor,
+// its event and its results, the calculation a result came from, and an
+// event's standings, for the rank of each of its results and for the standings
+// mode. A ring's last result is as a rule the one its queue holds too, and
+// read for each it cost every command of the ring the same twenty queries
+// twice (22.2). Nothing it has read is changed: a result is made of copies.
 type displayResults struct {
-	m      *Model
-	q      DB
-	opts   DisplayOptions
-	ranked map[string]*EventStandings
+	m           *Model
+	q           DB
+	opts        DisplayOptions
+	ranked      map[string]*EventStandings
+	entries     map[string]*Entry
+	competitors map[string]*Competitor
+	events      map[string]*Event
+	results     map[string][]ResultRecord // by entry, oldest first
+	calcs       map[string]*Calculation   // by result
 }
 
 func (m *Model) newDisplayResults(q DB, opts DisplayOptions) *displayResults {
-	return &displayResults{m: m, q: q, opts: opts, ranked: map[string]*EventStandings{}}
+	return &displayResults{m: m, q: q, opts: opts, ranked: map[string]*EventStandings{}, entries: map[string]*Entry{},
+		competitors: map[string]*Competitor{}, events: map[string]*Event{}, results: map[string][]ResultRecord{}, calcs: map[string]*Calculation{}}
+}
+
+// readOnce reads a record the first time it is asked for and keeps it, nil
+// for one there is none of. A read that failed is not kept.
+func readOnce[T any](kept map[string]T, id string, read func(DB, string) (T, error), q DB) (T, error) {
+	if x, ok := kept[id]; ok {
+		return x, nil
+	}
+	x, err := read(q, id)
+	if err == nil {
+		kept[id] = x
+	}
+	return x, err
+}
+
+func (b *displayResults) entry(id string) (*Entry, error) {
+	return readOnce(b.entries, id, GetEntry, b.q)
+}
+
+func (b *displayResults) competitor(id string) (*Competitor, error) {
+	return readOnce(b.competitors, id, GetCompetitor, b.q)
+}
+
+func (b *displayResults) event(id string) (*Event, error) {
+	return readOnce(b.events, id, GetEvent, b.q)
+}
+
+// resultsOf are a routine's results, oldest first.
+func (b *displayResults) resultsOf(entryID string) ([]ResultRecord, error) {
+	return readOnce(b.results, entryID, ListResults, b.q)
+}
+
+// calculation is publishedCalculation, worked out once for a result.
+func (b *displayResults) calculation(rec *ResultRecord) *Calculation {
+	calc, _ := readOnce(b.calcs, rec.ID, func(q DB, _ string) (*Calculation, error) {
+		return b.m.publishedCalculation(q, rec), nil
+	}, b.q)
+	return calc
 }
 
 func (b *displayResults) standings(eventID string) (*EventStandings, error) {
 	if es, ok := b.ranked[eventID]; ok {
 		return es, nil
 	}
-	ev, err := GetEvent(b.q, eventID)
+	ev, err := b.event(eventID)
 	if err != nil || ev == nil {
 		return nil, err
 	}
@@ -1135,9 +1218,21 @@ func (b *displayResults) standings(eventID string) (*EventStandings, error) {
 	return es, nil
 }
 
+// named adds to a result its competitor and its event's name.
+func (b *displayResults) named(dr *DisplayResult) {
+	if entry, _ := b.entry(dr.EntryID); entry != nil {
+		if comp, _ := b.competitor(entry.CompetitorID); comp != nil {
+			dr.Competitor = viewCompetitor(comp)
+		}
+		if ev, _ := b.event(entry.EventID); ev != nil {
+			dr.Event = ev.Name
+		}
+	}
+}
+
 // detail adds to a result what the display shows beside its value.
 func (b *displayResults) detail(dr *DisplayResult, rec *ResultRecord) error {
-	calc := b.m.publishedCalculation(b.q, rec)
+	calc := b.calculation(rec)
 	if calc == nil {
 		return nil
 	}
@@ -1161,21 +1256,32 @@ func (b *displayResults) detail(dr *DisplayResult, rec *ResultRecord) error {
 	return nil
 }
 
+// latest is a routine's latest result as the display shows it, nil when it
+// has none.
+func (b *displayResults) latest(entryID string) (*DisplayResult, error) {
+	recs, _ := b.resultsOf(entryID)
+	if len(recs) == 0 {
+		return nil, nil
+	}
+	rec := &recs[len(recs)-1]
+	dr := DisplayResult{QueuedResult: QueuedResult{ResultID: rec.ID, EntryID: rec.EntryID, Published: rec.PublishedWall},
+		Ruleset: rec.Ruleset, Value: rec.Value, Components: rec.Components, Status: rec.Status}
+	b.named(&dr)
+	if err := b.detail(&dr, rec); err != nil {
+		return nil, err
+	}
+	return &dr, nil
+}
+
 // queued is a result of a display's queue with what is shown of it.
 func (b *displayResults) queued(qr QueuedResult) (DisplayResult, error) {
 	dr := DisplayResult{QueuedResult: qr}
-	if entry, _ := GetEntry(b.q, qr.EntryID); entry != nil {
-		if comp, _ := GetCompetitor(b.q, entry.CompetitorID); comp != nil {
-			dr.Competitor = viewCompetitor(comp)
-		}
-		if ev, _ := GetEvent(b.q, entry.EventID); ev != nil {
-			dr.Event = ev.Name
-		}
-	}
-	for _, rec := range mustResults(ListResults(b.q, qr.EntryID)) {
-		if rec.ID == qr.ResultID {
+	b.named(&dr)
+	recs, _ := b.resultsOf(qr.EntryID)
+	for i := range recs {
+		if rec := &recs[i]; rec.ID == qr.ResultID {
 			dr.Ruleset, dr.Value, dr.Components, dr.Status = rec.Ruleset, rec.Value, rec.Components, rec.Status
-			if err := b.detail(&dr, &rec); err != nil {
+			if err := b.detail(&dr, rec); err != nil {
 				return dr, err
 			}
 		}
@@ -1224,7 +1330,7 @@ func (m *Model) BuildDisplayView(q DB, ringID string) (*DisplayView, error) {
 		if view.Event != nil {
 			eventID = view.Event.ID
 		} else if view.LastResult != nil {
-			if entry, _ := GetEntry(q, view.LastResult.EntryID); entry != nil {
+			if entry, _ := results.entry(view.LastResult.EntryID); entry != nil {
 				eventID = entry.EventID
 			}
 		}
@@ -1249,12 +1355,8 @@ func (b *displayResults) ring(ring Ring) (*DisplayView, error) {
 		view.Mode, view.Message = mode, message
 	}
 	if last, err := lastRingResult(q, ringID); err == nil && last != "" {
-		if rec, _ := LatestResult(q, last); rec != nil {
-			dr := displayResult(q, rec)
-			if err := b.detail(&dr, rec); err != nil {
-				return nil, err
-			}
-			view.LastResult = &dr
+		if view.LastResult, err = b.latest(last); err != nil {
+			return nil, err
 		}
 	}
 	current, err := CurrentEntries(q, ringID)
@@ -1263,11 +1365,11 @@ func (b *displayResults) ring(ring Ring) (*DisplayView, error) {
 	}
 	pair, _ := ActivePair(q, ringID)
 	for _, id := range current {
-		entry, _ := GetEntry(q, id)
+		entry, _ := b.entry(id)
 		if entry == nil {
 			continue
 		}
-		comp, _ := GetCompetitor(q, entry.CompetitorID)
+		comp, _ := b.competitor(entry.CompetitorID)
 		de := DisplayEntry{Entry: id}
 		if comp != nil {
 			de.Competitor = viewCompetitor(comp)
@@ -1283,19 +1385,12 @@ func (b *displayResults) ring(ring Ring) (*DisplayView, error) {
 		}
 		view.Current = append(view.Current, de)
 		if view.Event == nil {
-			if ev, _ := GetEvent(q, entry.EventID); ev != nil {
+			if ev, _ := b.event(entry.EventID); ev != nil {
 				view.Event = viewEvent(ev)
 			}
 		}
 	}
 	return view, nil
-}
-
-func mustResults(rs []ResultRecord, err error) []ResultRecord {
-	if err != nil {
-		return nil
-	}
-	return rs
 }
 
 // OpsRing is one ring in the operations view (19.1).
@@ -1350,19 +1445,12 @@ func (m *Model) BuildOpsView(q DB) (*OpsView, error) {
 		order, _ := RunningOrder(q, r.ID)
 		or.Total = len(order)
 		var layout *Layout
-		states, _ := orderStates(q, r.ID)
 		for _, o := range order {
-			state := stateIn(states, o.Entry.ID)
-			if state == RoutinePublished {
+			if o.State == RoutinePublished {
 				or.Published++
 			}
 			if slices.Contains(current, o.Entry.ID) {
-				comp, _ := GetCompetitor(q, o.Entry.CompetitorID)
-				name := ""
-				if comp != nil {
-					name = comp.Name
-				}
-				or.Current = append(or.Current, ViewOrder{Entry: o.Entry.ID, Event: o.Event.ID, Competitor: name, State: state, Current: true})
+				or.Current = append(or.Current, ViewOrder{Entry: o.Entry.ID, Event: o.Event.ID, Competitor: o.Competitor, State: o.State, Current: true})
 				if or.Event == nil {
 					or.Event = viewEvent(&o.Event)
 					layout, _ = LayoutFor(q, m.rulesets, r.ID, o.Event.Ruleset)

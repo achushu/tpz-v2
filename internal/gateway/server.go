@@ -97,6 +97,11 @@ type Server struct {
 	// (feed.go).
 	compression atomic.Pointer[domain.CompressionOptions]
 	feed        feedKept
+	// displays is what the organizer set for the displays, and settingsAt the
+	// state of the log at which it and compression were read (settings.go).
+	displays   atomic.Pointer[domain.DisplayOptions]
+	settings   sync.Mutex
+	settingsAt int64
 }
 
 type presence struct {
@@ -117,7 +122,7 @@ func New(s *store.Store, m *domain.Model, mon *health.Monitor) *Server {
 	}
 	s.Subscribe(g.onCommit)
 	g.syncPaused()
-	g.syncCompression()
+	g.syncSettings()
 	return g
 }
 
@@ -496,6 +501,20 @@ func (g *Server) offline(device string) (time.Duration, bool) {
 
 // onCommit refreshes the views a commit can have touched, and raises the
 // organizer alert for a head judge handover (4.9).
+//
+// The settings that are kept are read before the refresh, and that order is
+// not to be turned round. Two commits are followed up at once. The refresh of
+// a routine's input passes its ring's display over when the kept options do
+// not have the display show the input (scopeOf), and it may find them as they
+// were a moment before a change that turned them on. That is right only
+// because the refresh of that change, which builds every display, begins
+// when the new options are kept: an input whose refresh found the old ones
+// was committed before that, so the build shows it. With the options read
+// after the
+// refresh, the display it builds can be older than the input while the
+// input's refresh still finds the old options, and the display is left
+// without the input until its ring's next change (16.2;
+// display-refresh-design.md §4).
 func (g *Server) onCommit(entries []store.Entry) {
 	for _, e := range entries {
 		if e.Kind == "seat.claim" || e.Kind == "seat.assign" {
@@ -511,7 +530,7 @@ func (g *Server) onCommit(entries []store.Entry) {
 			g.syncPaused()
 		}
 		if e.Kind == "competition.create" || e.Kind == "competition.update" {
-			g.syncCompression()
+			g.syncSettings()
 		}
 	}
 	g.refresh(g.scopeOf(entries))
@@ -530,10 +549,37 @@ func (g *Server) onCommit(entries []store.Entry) {
 // the layout of each ring's current event. Nothing a routine is judged with
 // is among them, and that is nearly every command of a day: with it a ring's
 // every score was a refresh of every idle tablet in the hall.
+//
+// displays are the rings, among those touched, on whose display the change can
+// show. A ring's display is passed over for a routine's input that the
+// displays' options keep off it (domain.DisplayShows): its view would be built,
+// late in the day in some thirty queries, to read the same as before, ahead of
+// the views the ring's judges wait for. The head judge and the seats follow
+// every input.
 type scope struct {
 	all      bool
 	rings    map[string]bool
 	seatless bool
+	displays map[string]bool
+}
+
+// ringScope is the scope of a change to the rings given that can show on their
+// displays.
+func ringScope(rings ...string) scope {
+	sc := scope{rings: map[string]bool{}, displays: map[string]bool{}}
+	for _, ring := range rings {
+		sc.touch(ring, true)
+	}
+	return sc
+}
+
+// touch adds a ring to the scope, and its display when the change can show
+// on it.
+func (sc *scope) touch(ring string, display bool) {
+	sc.rings[ring] = true
+	if display {
+		sc.displays[ring] = true
+	}
 }
 
 // scopeOf derives the scope of a batch of log entries from what each
@@ -542,8 +588,14 @@ type scope struct {
 // whose ring could not be read: a scope that is too wide costs a little
 // work, and one that is too narrow leaves a ring's screens showing what is
 // no longer so until its next change.
+//
+// A ring's display is in the scope when any one command of the batch can show
+// on it: every kind but a routine's input that the displays' options, as they
+// are kept, keep off the display. The options must be no older than the batch
+// (see onCommit).
 func (g *Server) scopeOf(entries []store.Entry) scope {
-	sc := scope{rings: map[string]bool{}}
+	sc := ringScope()
+	shown := g.displayOptions()
 	err := g.store.Read(context.Background(), func(tx *sql.Tx) error {
 		for _, e := range entries {
 			if sc.all {
@@ -552,7 +604,8 @@ func (g *Server) scopeOf(entries []store.Entry) scope {
 			kind := e.Kind
 			switch {
 			case strings.HasPrefix(kind, "ring."), strings.HasPrefix(kind, "pair."), strings.HasPrefix(kind, "layout."), kind == "display.mode":
-				sc.rings[e.Target], sc.seatless = true, true
+				sc.touch(e.Target, true)
+				sc.seatless = true
 			case strings.HasPrefix(kind, "seat."):
 				sc.seatless = true
 				s, _ := domain.GetSeat(tx, e.Target)
@@ -560,7 +613,7 @@ func (g *Server) scopeOf(entries []store.Entry) scope {
 					sc.all = true
 					break
 				}
-				sc.rings[s.RingID] = true
+				sc.touch(s.RingID, true)
 				var p struct {
 					MovedFrom string `json:"moved_from"`
 				}
@@ -570,7 +623,7 @@ func (g *Server) scopeOf(entries []store.Entry) scope {
 						return err
 					}
 					if from != nil {
-						sc.rings[from.RingID] = true
+						sc.touch(from.RingID, true)
 					}
 				}
 			case kind == "score.submit", strings.HasPrefix(kind, "checklist."), kind == "publish", kind == "reopen", kind == "marks.done",
@@ -587,7 +640,7 @@ func (g *Server) scopeOf(entries []store.Entry) scope {
 					sc.all = true
 					break
 				}
-				sc.rings[ev.RingID] = true
+				sc.touch(ev.RingID, domain.DisplayShows(kind, shown))
 			default:
 				sc.all = true
 			}
@@ -604,13 +657,13 @@ func (g *Server) scopeOf(entries []store.Entry) scope {
 // refreshDevice refreshes after a device connected, disconnected or
 // answered: its ring's connections, and the organizer's.
 func (g *Server) refreshDevice(device string) {
-	sc := scope{rings: map[string]bool{}}
+	sc := ringScope()
 	seat, err := g.seatOf(context.Background(), device)
 	if err != nil {
 		// Its ring is not known, so every ring's views are looked at.
 		sc.all = true
 	} else if seat != nil {
-		sc.rings[seat.RingID] = true
+		sc.touch(seat.RingID, true)
 	}
 	g.refresh(sc)
 }
@@ -619,7 +672,7 @@ func (g *Server) refreshDevice(device string) {
 // something outside the log changed what their views show: an auto-advance
 // armed for the ring (5.12). A view that reads the same is not sent again.
 func (g *Server) RefreshRing(ringID string) {
-	g.refresh(scope{rings: map[string]bool{ringID: true}})
+	g.refresh(ringScope(ringID))
 }
 
 // refreshOrganizers refreshes the office's connections only, after something
@@ -653,7 +706,7 @@ func (g *Server) refreshRings(sc scope) {
 		switch {
 		case p.office():
 		case p.display != "":
-			if sc.all || sc.rings[p.display] {
+			if sc.all || sc.displays[p.display] {
 				order[1] = append(order[1], c)
 			}
 		case p.device != "":

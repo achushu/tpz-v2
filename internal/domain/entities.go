@@ -241,10 +241,14 @@ func ListEvents(q DB, ringID string) ([]Event, error) {
 
 const entryColumns = "id, key, event_id, competitor_id, ord, status, declared"
 
-func scanEntry(r scanner) (Entry, error) {
+func scanEntry(r scanner) (Entry, error) { return scanEntryWith(r) }
+
+// scanEntryWith reads an entry from a row that has more columns after the
+// entry's own, into more.
+func scanEntryWith(r scanner, more ...any) (Entry, error) {
 	var x Entry
 	var declared sql.NullString
-	err := r.Scan(&x.ID, &x.Key, &x.EventID, &x.CompetitorID, &x.Order, &x.Status, &declared)
+	err := r.Scan(append([]any{&x.ID, &x.Key, &x.EventID, &x.CompetitorID, &x.Order, &x.Status, &declared}, more...)...)
 	if err != nil {
 		return x, err
 	}

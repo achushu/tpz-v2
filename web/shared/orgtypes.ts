@@ -21,7 +21,8 @@ export interface ManageRing extends Ring { seats: Seat[] | null; layouts: Layout
 
 export interface Entry { id: string; key: string; event: string; competitor: string; order: string; status: string; declared?: string[] }
 
-export interface ManageEntry extends Entry { competitor_record: CompetitorRecord; state: string; has_inputs: boolean; result?: string; current: boolean }
+/** An entry with its routine's state. Its competitor is the identifier in `competitor`, found in the view's `competitors`. */
+export interface ManageEntry extends Entry { state: string; has_inputs: boolean; result?: string; current: boolean }
 
 export interface ManageEvent extends Event {
   key: string; ring: string; order: string; labels: Record<string, string>; pairing_allowed: boolean; status: string;

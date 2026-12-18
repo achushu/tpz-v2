@@ -6,7 +6,7 @@ import { t } from '../../../shared/i18n';
 import { useStore } from '../../../shared/store';
 import { Button, seatLabel } from '../../../shared/ui';
 import type { AuditEntry } from '../../../shared/orgtypes';
-import { api, download, showError, state } from '../org';
+import { api, competitorName, download, showError, state } from '../org';
 
 interface Published { seq: number; value: string }
 
@@ -38,13 +38,13 @@ export function AuditPage() {
   };
   const options = kind === 'ring' ? (m.rings || []).map((r) => ({ id: r.id, label: r.name }))
     : kind === 'event' ? (m.events || []).map((e) => ({ id: e.id, label: e.name }))
-    : kind === 'routine' ? (m.events || []).flatMap((e) => (e.entries || []).map((x) => ({ id: x.id, label: `${e.name} · ${x.competitor_record.name}` })))
+    : kind === 'routine' ? (m.events || []).flatMap((e) => (e.entries || []).map((x) => ({ id: x.id, label: `${e.name} · ${competitorName(x)}` })))
     : (m.rings || []).flatMap((r) => (r.seats || []).map((x) => ({ id: x.id, label: `${r.name} · ${seatLabel(x)}` })));
   // The results these entries published, of the routines chosen: a pair published together is one
   // command with a result for each (23.7).
   const chosen = kind === 'routine' ? [id] : kind === 'event' ? ((m.events || []).find((e) => e.id === id)?.entries || []).map((x) => x.id) : null;
   const names: Record<string, string> = {};
-  for (const e of m.events || []) for (const x of e.entries || []) names[x.id] = x.competitor_record.name;
+  for (const e of m.events || []) for (const x of e.entries || []) names[x.id] = competitorName(x);
   const publishes = (entries || []).filter((e) => e.kind === 'publish').flatMap((e) => {
     const p = e.payload as { entry: string; record?: Published; both?: { entry: string }; both_record?: Published };
     return [{ log: e.seq, entry: p.entry, record: p.record }, { log: e.seq, entry: p.both ? p.both.entry : '', record: p.both_record }];

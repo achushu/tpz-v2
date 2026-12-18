@@ -354,9 +354,8 @@ func (m *Model) BuildVenueView(q DB) (*VenueView, error) {
 		}
 		order, _ := RunningOrder(q, r.ID)
 		vr.Total = len(order)
-		states, _ := orderStates(q, r.ID)
 		for _, o := range order {
-			if stateIn(states, o.Entry.ID) == RoutinePublished {
+			if o.State == RoutinePublished {
 				vr.Published++
 			}
 		}
