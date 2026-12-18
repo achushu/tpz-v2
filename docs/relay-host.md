@@ -151,3 +151,10 @@ The relay holds no per-viewer state and answers a viewer that already has the cu
 304 and no body, so a phone polling every two seconds costs one small request. The load test run on a
 release candidate serves 500 simulated viewers (2,500 requests) from one relay in well under a second
 (25.13); on venue Wi-Fi the access point, not the relay, is the limit.
+
+The feed's revision moves only when what the public sees does, so between published results the phones
+download nothing. When it does move, every phone asks for the new copy within one interval: the relay
+compresses it once and sends that to all of them (about a tenth of its size at capacity), and the
+page's files the same way. The organizer can turn this off on **Setup → Compression** in the organizer
+application ("Compress the feed and what relays send") if a public network or a phone turns out not to
+take it; the relay follows with its next fetch, and compresses again whenever it is started.

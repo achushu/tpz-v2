@@ -4,6 +4,12 @@ How clients talk to the server (design §6, stack.md S4). One WebSocket per devi
 messages, one ordered writer per connection on the server. The semantics here are what the shared client
 sync module (`web/sync/sync.ts`) and the test clients implement; the transport is the detail.
 
+The server agrees to per-message compression (`permessage-deflate` with no context kept between
+messages) with a client that offers it, as every browser does: a view is JSON and the large ones cross
+the network at about a tenth of their size. Messages under 512 bytes go as they are. The organizer can
+turn it off on **Setup → Compression** (the setting `compress_websocket`); a connection keeps what it
+agreed when it was made, so the setting takes effect as each device next connects.
+
 ## Connection and identity
 
 The first message is `hello`. Three kinds of client:
@@ -206,6 +212,12 @@ affects no other connection (16.11). A connection that cannot keep up with its o
 | `/text/{lang}.json` | The text catalog (20.5) |
 | `/admin` | The organizer application |
 
+Every page and file of the applications is answered with `Cache-Control: no-cache` and an `ETag` made
+from its content: a browser asks each time whether what it holds is current, so that an update reaches
+it, and is answered 304 with no body while it is. To a browser that sends `Accept-Encoding: gzip` the
+pages, bundles, stylesheet and text catalogs are sent as gzip, compressed once when first asked for
+(the setting `compress_files`, on unless the organizer turns it off).
+
 ### Organizer endpoints
 
 All need the session token as `Authorization: Bearer <token>` (21.1) and answer JSON unless noted.
@@ -253,14 +265,29 @@ Served on its own listener (`tpz serve -feed-listen <addr>`, default `:8081`; 25
 relay key as `Authorization: Bearer <key>` (or `?key=`) and `?revision=<n>` for the revision the relay
 holds. Answers: 401 without a valid key; 404 while the public feed is off; 429 beyond one request a
 second per key (burst five); 304 when the revision named is current (25.7); else the feed document: the
-public results view with `format: "tpz-feed"`, `format_version: 1`, `revision` (the log's last sequence
-number) and `generated`, carrying nothing outside 25.2–25.4. Every fetch updates the relay's record;
-a relay that has not fetched for 15 s while the feed is on and the competition is not paused raises an
-alert (25.14).
+public results view with `format: "tpz-feed"`, `format_version: 1`, `revision` and `generated`, carrying
+nothing outside 25.2–25.4. Every fetch updates the relay's record; a relay that has not fetched for 15 s
+while the feed is on and the competition is not paused raises an alert (25.14).
+
+The `revision` is the log's sequence number at which the document's content last changed, and
+`generated` the time it was built then. A command that changes nothing the public sees (a judge's score
+before it is published, a seat, a setting) leaves both as they were, so a relay that holds the revision is
+answered 304 and its viewers download nothing. The revision never goes down; after the server restarts
+the document is built again under the log's current sequence number. The header `X-Feed-Revision`
+carries the revision with every answer. The relay's record for the operations view is of the log's
+sequence number at its last fetch, so "revisions behind" counts what the log has taken since.
+
+The document is sent as gzip to a relay that sends `Accept-Encoding: gzip`, compressed once for each
+revision. The header `X-Feed-Compression` (`on` or `off`) with every 200 and 304 is the organizer's
+setting `compress_relay`: `off` sends the feed as it is and tells the relay to send its own answers as
+they are. It is the one thing beside the feed that a relay is told (25.11); a relay that is told
+nothing compresses.
 
 In relay mode (`tpz relay`) the program serves `GET /relay/state?revision=<n>` (304 when unchanged, else
 the copy with `revision`, `fetched`, `contact`, `stale`), `GET /relay/status`, the results page at `/`
-and `/results`, and that page's files; every other path is 404 (25.9).
+and `/results`, and that page's files; every other path is 404 (25.9). The state is sent as gzip to a
+viewer that takes it, put together and compressed once for all the viewers that ask while the copy and
+its freshness stand, and the page's files are served as the server serves them (`ETag`, gzip).
 
 Organizer commands over the WebSocket beyond Phase 5's: `competitor.merge`, `ring.break`,
 `ring.break.remove`, `display.mode`, the record commands of design §7, and organizer notices

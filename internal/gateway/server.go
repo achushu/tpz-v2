@@ -92,6 +92,11 @@ type Server struct {
 	updating bool
 	// signIns limits the sign-ins a host may get wrong in a row.
 	signIns auth.Throttle
+	// compression is what the organizer set to be sent compressed
+	// (compress.go), and feed the feed's document as it was last built
+	// (feed.go).
+	compression atomic.Pointer[domain.CompressionOptions]
+	feed        feedKept
 }
 
 type presence struct {
@@ -112,6 +117,7 @@ func New(s *store.Store, m *domain.Model, mon *health.Monitor) *Server {
 	}
 	s.Subscribe(g.onCommit)
 	g.syncPaused()
+	g.syncCompression()
 	return g
 }
 
@@ -375,6 +381,16 @@ func (g *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 	if g.AllowInsecureOrigins {
 		opts.InsecureSkipVerify = true
 	}
+	// Per-message compression for a client that offers it, as every browser
+	// since the baseline does (D16): the views are JSON and the large ones
+	// shrink to a tenth (22.1). Each message stands alone (no context kept
+	// between them), so a connection holds no compressor while it is quiet,
+	// and messages under 512 bytes, the heartbeats, go as they are. The
+	// connection keeps what it agreed here; the organizer's setting is asked
+	// for the next one.
+	if g.Compression().WebSocket {
+		opts.CompressionMode = websocket.CompressionNoContextTakeover
+	}
 	ws, err := websocket.Accept(w, r, opts)
 	if err != nil {
 		return
@@ -493,6 +509,9 @@ func (g *Server) onCommit(entries []store.Entry) {
 		}
 		if e.Kind == "competition.status" || e.Kind == domain.KindCompetitionReset {
 			g.syncPaused()
+		}
+		if e.Kind == "competition.create" || e.Kind == "competition.update" {
+			g.syncCompression()
 		}
 	}
 	g.refresh(g.scopeOf(entries))

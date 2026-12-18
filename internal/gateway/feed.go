@@ -1,7 +1,9 @@
 package gateway
 
 import (
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -9,20 +11,99 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"tpz/internal/domain"
 	"tpz/internal/feed"
 	"tpz/internal/health"
+	"tpz/internal/httpgz"
 	"tpz/internal/store"
 )
 
 // The public feed (Requirement 25, design §10.1): the public results view,
-// revisioned by the log's last sequence number, served on its own listener
-// only to holders of a relay key, rate-limited per key, answering
-// "unchanged" when the relay already holds the current revision. Each fetch
-// updates the relay's record for the operations view; a relay that stops
-// fetching raises an alert (25.14).
+// revisioned by the log's sequence number at which what it shows last
+// changed, served on its own listener only to holders of a relay key,
+// rate-limited per key, answering "unchanged" when the relay already holds
+// the current revision. Each fetch updates the relay's record for the
+// operations view; a relay that stops fetching raises an alert (25.14).
+
+// CompressionHeader is the header of a feed answer that tells a relay
+// whether to compress what it sends to its viewers, "on" or "off": the
+// organizer's setting (domain.SettingCompressRelay), which is the one thing
+// beside the feed that a relay is told (25.11, design §10.2).
+const CompressionHeader = "X-Feed-Compression"
+
+// feedKept is the feed's document as it was last built. Most commands
+// change nothing the public sees (a judge's score, a seat, a setting), so
+// the document is given a new revision only when its content differs from
+// the one kept: a relay, and through it every viewer's phone, is then told
+// "unchanged" and downloads nothing (25.7, 25.13). It is built once for each
+// state of the log, however many relays fetch, and compressed once.
+type feedKept struct {
+	mu sync.Mutex
+	// seq is the log's sequence the content was last compared at; revision
+	// the sequence at which this content was first seen, the feed's revision.
+	seq, revision int64
+	content       [sha256.Size]byte // of the view without its revision and time
+	plain, packed []byte            // the document; packed when it was asked for
+}
+
+// feedDocument returns the feed as it stands: whether it is on, the log's
+// sequence it was read at, its revision and the document, with its
+// compressed form when the relays are sent one.
+func (g *Server) feedDocument(ctx context.Context, compress bool) (on bool, seq, rev int64, plain, packed []byte, err error) {
+	k := &g.feed
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	err = g.store.View(ctx, store.Requests, func(tx *sql.Tx) error {
+		comp, err := domain.GetCompetition(tx)
+		if err != nil {
+			return err
+		}
+		if comp == nil || !domain.PublicOptionsOf(comp.Settings).Feed {
+			return nil
+		}
+		on = true
+		if seq, err = revision(tx); err != nil {
+			return err
+		}
+		if k.plain != nil && k.seq == seq {
+			return nil
+		}
+		view, err := g.model.BuildResultsView(tx, domain.ResultsOptions{Public: true})
+		if err != nil {
+			return err
+		}
+		// The view as built carries neither revision nor time, so that it
+		// only differs when its content does.
+		body, err := json.Marshal(view)
+		if err != nil {
+			return err
+		}
+		if content := sha256.Sum256(body); k.plain == nil || content != k.content {
+			generated := time.Now().UTC()
+			view.Format, view.FormatVersion, view.Revision, view.Generated = domain.FeedFormat, domain.FeedFormatVersion, seq, &generated
+			doc, err := json.Marshal(view)
+			if err != nil {
+				return err
+			}
+			k.content, k.revision, k.plain, k.packed = content, seq, doc, nil
+		}
+		k.seq = seq
+		return nil
+	})
+	if err != nil || !on {
+		return on, seq, 0, nil, nil, err
+	}
+	if compress && k.packed == nil {
+		k.packed = httpgz.Pack(k.plain, gzip.DefaultCompression)
+	}
+	if compress {
+		packed = k.packed
+	}
+	return true, seq, k.revision, k.plain, packed, nil
+}
 
 // RelayStopped is how long after its last fetch a relay counts as stopped.
 const RelayStopped = 15 * time.Second
@@ -55,10 +136,10 @@ func (g *Server) limiter() *feed.Limiter {
 	return g.feedLimiter
 }
 
-// revision is the feed's current revision: the log's last sequence number,
-// which changes with every accepted command (25.7). It is read in the
-// transaction that builds what it numbers. A view's build is stamped with it
-// too.
+// revision is the log's last sequence number, which changes with every
+// accepted command. It is read in the transaction that builds what it
+// numbers: a view's build is stamped with it, and the feed's revision is the
+// one at which its content last changed (25.7, feedKept).
 func revision(tx *sql.Tx) (seq int64, err error) {
 	err = tx.QueryRow("SELECT coalesce(max(seq), 0) FROM log").Scan(&seq)
 	return seq, err
@@ -85,33 +166,17 @@ func (g *Server) serveFeed(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "too many requests; a relay fetches at most once a second")
 		return
 	}
-	var on bool
-	var view *domain.ResultsView
-	var rev int64
-	err := g.store.View(r.Context(), store.Requests, func(tx *sql.Tx) error {
-		comp, err := domain.GetCompetition(tx)
-		if err != nil {
-			return err
-		}
-		if comp == nil || !domain.PublicOptionsOf(comp.Settings).Feed {
-			return nil
-		}
-		on = true
-		if rev, err = revision(tx); err != nil {
-			return err
-		}
-		if have, _ := strconv.ParseInt(r.URL.Query().Get("revision"), 10, 64); have == rev {
-			return nil
-		}
-		view, err = g.model.BuildResultsView(tx, domain.ResultsOptions{Public: true})
-		return err
-	})
+	compress := g.Compression().Relay
+	on, seq, rev, doc, packed, err := g.feedDocument(r.Context(), compress)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "the feed could not be built")
 		return
 	}
+	// The record is of the log's sequence the relay is now current with,
+	// whether or not the feed changed at it: "revisions behind" counts what
+	// the log has taken since (25.14).
 	now := time.Now()
-	g.store.Aside(r.Context(), func(tx *sql.Tx) error { return feed.RecordFetch(tx, key.ID, now, rev) })
+	g.store.Aside(r.Context(), func(tx *sql.Tx) error { return feed.RecordFetch(tx, key.ID, now, seq) })
 	g.noteFetch(key.ID, now)
 	if !on {
 		writeError(w, http.StatusNotFound, "the public feed is off")
@@ -119,14 +184,14 @@ func (g *Server) serveFeed(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("X-Feed-Revision", strconv.FormatInt(rev, 10))
 	w.Header().Set("Cache-Control", "no-store")
-	if view == nil {
+	w.Header().Set(CompressionHeader, map[bool]string{true: "on", false: "off"}[compress])
+	if have, err := strconv.ParseInt(r.URL.Query().Get("revision"), 10, 64); err == nil && have == rev {
+		httpgz.Vary(w)
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
-	view.Format, view.FormatVersion, view.Revision = domain.FeedFormat, domain.FeedFormatVersion, rev
-	generated := now.UTC()
-	view.Generated = &generated
-	writeJSON(w, http.StatusOK, view)
+	w.Header().Set("Content-Type", "application/json")
+	httpgz.Write(w, r, http.StatusOK, doc, packed)
 }
 
 // noteFetch remembers a fetch for the stopped-fetching check.
@@ -253,5 +318,3 @@ func (g *Server) serveFeedKeyRevoke(w http.ResponseWriter, r *http.Request) {
 	g.settleOffice()
 	writeJSON(w, http.StatusOK, map[string]string{"revoked": id})
 }
-
-var _ = json.Marshal

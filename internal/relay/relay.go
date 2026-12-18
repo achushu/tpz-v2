@@ -9,6 +9,7 @@ package relay
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,14 +21,18 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.yaml.in/yaml/v3"
+
+	"tpz/internal/httpgz"
 )
 
 // Config is the relay's own configuration (25.11, 1.4): everything it
 // needs, with working defaults except the feed address and the key. It is
-// separate from the competition's settings, which the relay never sees.
+// separate from the competition's settings, which the relay never sees; the
+// one thing it is told beside the feed is whether to compress (Compress).
 type Config struct {
 	// Feed is the server's feed address, such as http://10.0.0.5:8081/feed.
 	Feed string `yaml:"feed"`
@@ -132,7 +137,30 @@ type Relay struct {
 	contact   time.Time // last successful contact with the feed, 200 or 304
 	failures  int
 	lastError string
+
+	// plain is set when the feed's last answer said not to compress.
+	plain atomic.Bool
+	// state is the answer to a viewer that holds nothing current, kept for
+	// as long as the copy and its freshness stay as they were.
+	state struct {
+		sync.Mutex
+		of            *Copy
+		status        []byte
+		plain, packed []byte
+	}
 }
+
+// compressionHeader is the header of a feed answer that says whether the
+// relay compresses what it sends to viewers, "on" or "off": the organizer's
+// setting for the relays (gateway.CompressionHeader). A server from before
+// the header sends none, which is "on".
+const compressionHeader = "X-Feed-Compression"
+
+// Compress reports whether the relay compresses what it sends to a viewer
+// that takes it: its state here, and the application's files, which are
+// served by whoever was given this to ask. It is on until a feed answer says
+// otherwise, and again when the relay starts.
+func (r *Relay) Compress() bool { return !r.plain.Load() }
 
 // New makes a relay; static serves the public results application for
 // every path the relay does not handle itself (nil serves none).
@@ -224,6 +252,9 @@ func (r *Relay) FetchOnce(ctx context.Context) error {
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 	if err != nil {
 		return r.failed(err)
+	}
+	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNotModified {
+		r.plain.Store(resp.Header.Get(compressionHeader) == "off")
 	}
 	switch resp.StatusCode {
 	case http.StatusNotModified:
@@ -332,6 +363,12 @@ func (r *Relay) Handler() http.Handler {
 
 // serveState answers the public application's poll: "unchanged" when it
 // names the revision held, else the copy with its freshness (25.11).
+//
+// The feed's revision moves only when what the public sees does, so most
+// polls end here in "unchanged". When it has moved every viewer asks for the
+// copy within one interval: the answer is put together and compressed once
+// and sent to all of them, so that the work does not grow with the number of
+// viewers (25.13).
 func (r *Relay) serveState(w http.ResponseWriter, req *http.Request) {
 	r.mu.Lock()
 	c := r.copy
@@ -343,17 +380,52 @@ func (r *Relay) serveState(w http.ResponseWriter, req *http.Request) {
 	}
 	w.Header().Set("X-Relay-Stale", strconv.FormatBool(st.Stale))
 	if have, err := strconv.ParseInt(req.URL.Query().Get("revision"), 10, 64); err == nil && c != nil && have == c.Revision && have != 0 {
+		httpgz.Vary(w)
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
-	out := struct {
-		Status
-		Feed json.RawMessage `json:"feed,omitempty"`
-	}{Status: st}
-	if c != nil {
-		out.Feed = c.Feed
+	plain, packed, err := r.stateBody(c, st, r.Compress())
+	if err != nil {
+		http.Error(w, "the relay's state could not be written", http.StatusInternalServerError)
+		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	w.Header().Set("Content-Type", "application/json")
+	httpgz.Write(w, req, http.StatusOK, plain, packed)
+}
+
+// stateBody returns the state document for a copy and a status: the
+// status's fields and, with a copy, the feed as "feed". The one kept is
+// returned while both are as they were, with its compressed form when one is
+// wanted. The status changes when the relay next reaches the feed, so a
+// document serves every viewer that asks within one interval.
+func (r *Relay) stateBody(c *Copy, st Status, compress bool) (plain, packed []byte, err error) {
+	status, err := json.Marshal(st)
+	if err != nil {
+		return nil, nil, err
+	}
+	k := &r.state
+	k.Lock()
+	defer k.Unlock()
+	if k.plain == nil || k.of != c || !bytes.Equal(k.status, status) {
+		body := status
+		if c != nil && len(c.Feed) > 0 {
+			// The status is an object with fields, and the feed was read as
+			// JSON when it was fetched or loaded.
+			body = make([]byte, 0, len(status)+len(c.Feed)+8)
+			body = append(body, status[:len(status)-1]...)
+			body = append(body, `,"feed":`...)
+			body = append(body, c.Feed...)
+			body = append(body, '}')
+		}
+		k.of, k.status, k.plain, k.packed = c, status, body, nil
+	}
+	if compress && k.packed == nil {
+		k.packed = httpgz.Pack(k.plain, gzip.DefaultCompression)
+	}
+	if compress {
+		packed = k.packed
+	}
+	return k.plain, packed, nil
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

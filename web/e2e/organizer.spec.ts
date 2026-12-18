@@ -100,6 +100,20 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     await expect(org.page.getByTestId('setting-display-rank-save')).toBeDisabled();
     await expect(org.page.getByTestId('setting-display-rank')).toHaveValue('off');
     await org.page.getByTestId('nav-setup').click();
+    // What is sent compressed (22.1): each on until the organizer turns it
+    // off, and the applications' files follow the setting at once.
+    await expect(org.page.getByTestId('setting-compress-files')).toHaveValue('on');
+    await expect(org.page.getByTestId('setting-compress-websocket')).toHaveValue('on');
+    await expect(org.page.getByTestId('setting-compress-relay')).toHaveValue('on');
+    const encoding = async () => (await org.page.request.get(server.url + '/app.css')).headers()['content-encoding'] || '';
+    expect(await encoding()).toBe('gzip');
+    await org.page.getByTestId('setting-compress-files').selectOption('off');
+    await org.page.getByTestId('setting-compress-files-save').click();
+    await expect(org.page.getByTestId('setting-compress-files-save')).toBeDisabled();
+    await expect.poll(encoding).toBe('');
+    await org.page.getByTestId('setting-compress-files').selectOption('on');
+    await org.page.getByTestId('setting-compress-files-save').click();
+    await expect.poll(encoding).toBe('gzip');
     // The theme (2.1, 20.6): the page keeps to the competition's, and a saved change shows at once.
     await expect(org.page.locator('html')).toHaveAttribute('data-theme', 'red');
     await org.page.getByTestId('comp-theme').selectOption('blue');

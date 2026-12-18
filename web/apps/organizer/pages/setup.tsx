@@ -1,7 +1,7 @@
 // Setup (2.1, 1.4): the competition's name, theme and labels; the settings
 // that steer the day (join code, auto-advance, head judge abandonment,
-// timing defaults; the displays' own are on the Display page); pause and
-// resume (19.10);
+// timing defaults; the displays' own are on the Display page); what is sent
+// compressed (22.1, 25.13); pause and resume (19.10);
 // exports (2.12, 17.5); the program's own update (1.9); the reset to before
 // any event was judged (13.10).
 import { useEffect, useState } from 'preact/hooks';
@@ -76,6 +76,15 @@ export function SetupPage() {
           <Setting label={t('org.setting.head_judge_abandon_seconds')} value={String(settings.head_judge_abandon_seconds ?? 120)} kind="number" onSave={(v) => setSetting('head_judge_abandon_seconds', Number(v))} testid="setting-abandon" />
           <Setting label={t('org.setting.default_cycle_seconds')} value={String(settings.default_cycle_seconds ?? 150)} kind="number" min={1} onSave={(v) => setSetting('default_cycle_seconds', Number(v))} testid="setting-cycle" />
           <Setting label={t('org.setting.timing_outlier_seconds')} value={String(settings.timing_outlier_seconds ?? 900)} kind="number" min={1} onSave={(v) => setSetting('timing_outlier_seconds', Number(v))} testid="setting-outlier" />
+        </section>
+      ) : null}
+      {comp ? (
+        <section class="card" data-testid="compression">
+          <h2>{t('org.setup.compression')}</h2>
+          <p class="muted">{t('org.setup.compression.text')}</p>
+          {(['compress_files', 'compress_websocket', 'compress_relay'] as const).map((key) => (
+            <Setting key={key} label={t('org.setting.' + key)} value={settings[key] === false ? 'off' : 'on'} kind="toggle" onSave={(v) => setSetting(key, v === 'on')} testid={'setting-' + key.replace('_', '-')} />
+          ))}
         </section>
       ) : null}
       {comp ? (

@@ -1,6 +1,8 @@
 package relay
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"tpz/internal/httpgz"
 	"tpz/internal/loadtest"
 )
 
@@ -34,8 +37,13 @@ type fakeFeed struct {
 	revision atomic.Int64
 	down     atomic.Bool
 	version  atomic.Int64
-	mu       sync.Mutex
-	paths    []string
+	// plain has the feed tell the relay not to compress, as the server
+	// does when the organizer turned it off; zipped counts the answers the
+	// feed itself sent as gzip.
+	plain  atomic.Bool
+	zipped atomic.Int64
+	mu     sync.Mutex
+	paths  []string
 }
 
 func newFakeFeed(t *testing.T) *fakeFeed {
@@ -60,12 +68,19 @@ func newFakeFeed(t *testing.T) *fakeFeed {
 			return
 		}
 		rev := f.revision.Load()
+		w.Header().Set(compressionHeader, map[bool]string{false: "on", true: "off"}[f.plain.Load()])
 		if have, _ := strconv.ParseInt(r.URL.Query().Get("revision"), 10, 64); have == rev {
 			w.WriteHeader(http.StatusNotModified)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"format":"tpz-feed","format_version":%d,"revision":%d,"generated":"2026-11-08T10:00:00Z","available":true,"competition":{"name":"Cup %d","theme":"red"},"rings":[],"events":[],"recent":[]}`, f.version.Load(), rev, rev)
+		doc := fmt.Sprintf(`{"format":"tpz-feed","format_version":%d,"revision":%d,"generated":"2026-11-08T10:00:00Z","available":true,"competition":{"name":"Cup %d","theme":"red"},"rings":[],"events":[],"recent":[]}`, f.version.Load(), rev, rev)
+		if !f.plain.Load() && httpgz.Accepts(r) {
+			f.zipped.Add(1)
+			httpgz.Write(w, r, http.StatusOK, []byte(doc), httpgz.Pack([]byte(doc), gzip.BestSpeed))
+			return
+		}
+		w.Write([]byte(doc))
 	}))
 	t.Cleanup(f.server.Close)
 	return f
@@ -165,6 +180,97 @@ func TestRelayFetchesServesAndStaysFresh(t *testing.T) {
 	json.NewDecoder(resp.Body).Decode(&st)
 	if st.Revision != 8 || st.IntervalS != 0.05 {
 		t.Errorf("status %+v", st)
+	}
+}
+
+// The relay takes the feed as gzip and sends its state as gzip to a viewer
+// that takes it, put together and compressed once for all of them (25.13),
+// until the feed's answer says the organizer turned compression off.
+func TestRelayStateIsCompressedOnceForItsViewers(t *testing.T) {
+	f := newFakeFeed(t)
+	r := newRelay(t, f, time.Hour, time.Minute)
+	web := httptest.NewServer(r.Handler())
+	defer web.Close()
+	if err := r.FetchOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if f.zipped.Load() != 1 || r.Status().Revision != 7 || !r.Compress() {
+		t.Fatalf("the feed was sent compressed %d times; relay at %d, compressing %v", f.zipped.Load(), r.Status().Revision, r.Compress())
+	}
+	// A viewer's request as a browser sends it; the body is read as sent.
+	raw := &http.Client{Transport: &http.Transport{DisableCompression: true}}
+	defer raw.CloseIdleConnections()
+	get := func(revision int64, accept string) (code int, zipped bool, vary string, body []byte) {
+		t.Helper()
+		req, _ := http.NewRequest("GET", fmt.Sprintf("%s/relay/state?revision=%d", web.URL, revision), nil)
+		if accept != "" {
+			req.Header.Set("Accept-Encoding", accept)
+		}
+		resp, err := raw.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, _ = io.ReadAll(resp.Body)
+		return resp.StatusCode, resp.Header.Get("Content-Encoding") == "gzip", resp.Header.Get("Vary"), body
+	}
+	code, zipped, vary, packed := get(0, "gzip, deflate, br")
+	if code != 200 || !zipped || vary != "Accept-Encoding" {
+		t.Fatalf("to a viewer that takes gzip: %d, compressed %v, vary %q", code, zipped, vary)
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(packed))
+	if err != nil {
+		t.Fatal(err)
+	}
+	unpacked, _ := io.ReadAll(zr)
+	code, zipped, _, plain := get(0, "")
+	if code != 200 || zipped || !bytes.Equal(plain, unpacked) {
+		t.Fatalf("to a viewer that does not: %d, compressed %v, the same %v", code, zipped, bytes.Equal(plain, unpacked))
+	}
+	var s stateDoc
+	if err := json.Unmarshal(plain, &s); err != nil || s.Revision != 7 || s.Stale || s.Fetched == nil || !strings.Contains(string(s.Feed), `"Cup 7"`) {
+		t.Fatalf("the state: %v %+v", err, s)
+	}
+	if code, _, vary, body := get(7, "gzip"); code != 304 || len(body) != 0 || vary != "Accept-Encoding" {
+		t.Errorf("unchanged: %d, %d bytes, vary %q", code, len(body), vary)
+	}
+	// One document for every viewer while the copy and its freshness stand,
+	// another once the relay has reached the feed again.
+	r.mu.Lock()
+	c, st := r.copy, r.status()
+	r.mu.Unlock()
+	p1, z1, _ := r.stateBody(c, st, true)
+	p2, z2, _ := r.stateBody(c, st, true)
+	if &p1[0] != &p2[0] || &z1[0] != &z2[0] || !bytes.Equal(p1, plain) {
+		t.Error("the state was put together again for the second viewer")
+	}
+	later := st
+	at := st.Contact.Add(2 * time.Second)
+	later.Contact = &at
+	if p3, _, _ := r.stateBody(c, later, true); &p3[0] == &p1[0] || !strings.Contains(string(p3), `"Cup 7"`) {
+		t.Error("the state kept does not follow the relay's status")
+	}
+	// The organizer turns compression off: the relay learns it with its next
+	// fetch, whether or not the feed changed, and sends its state as it is.
+	f.plain.Store(true)
+	if err := r.FetchOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if code, zipped, _, body := get(0, "gzip"); r.Compress() || code != 200 || zipped || !strings.Contains(string(body), `"Cup 7"`) {
+		t.Errorf("with compression off: compressing %v, %d, compressed %v", r.Compress(), code, zipped)
+	}
+	f.plain.Store(false)
+	f.revision.Store(8)
+	if err := r.FetchOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if code, zipped, _, _ := get(7, "gzip"); !r.Compress() || code != 200 || !zipped || f.zipped.Load() != 2 {
+		t.Errorf("with compression on again: compressing %v, %d, compressed %v, feed compressed %d times", r.Compress(), code, zipped, f.zipped.Load())
+	}
+	// Before anything was fetched there is a state with no feed in it.
+	empty := newRelay(t, f, time.Hour, time.Minute)
+	if b, _, err := empty.stateBody(nil, empty.Status(), false); err != nil || strings.Contains(string(b), `"feed"`) || json.Unmarshal(b, &s) != nil {
+		t.Errorf("with no copy: %v %s", err, b)
 	}
 }
 

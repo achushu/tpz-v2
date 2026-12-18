@@ -133,6 +133,15 @@ the feed address and the key ([relay-host.md](relay-host.md)), and watch it on t
 its last fetch and how many revisions behind it is. A silent relay raises an alert; revoke a key the
 moment a relay is lost.
 
+## Compression
+
+**Setup → Compression** has three settings, all *on* unless you turn one off: the applications' files,
+the devices' connections, and the feed with what the relays send to phones. Compressed, the same data
+crosses the network at a fraction of its size, which matters most on a busy or weak Wi-Fi; nothing
+shown on any screen depends on it. Leave them on. Turn one off only to rule compression out when a
+device or a network misbehaves: the files and the relays follow at once, and a device's connection the
+next time it connects (reload its page, or wait for it to reconnect).
+
 ## End of day
 
 1. Finish the last ring; export the results CSV and the competition log file (Setup → Exports).

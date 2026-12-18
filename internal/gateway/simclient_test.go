@@ -93,18 +93,28 @@ type client struct {
 
 func dial(t *testing.T, ts *testServer) *client {
 	t.Helper()
-	ws, _, err := websocket.Dial(ctx, ts.wsURL(), nil)
+	c, _ := dialWith(t, ts, nil)
+	return c
+}
+
+// dialWith connects as dial does, with the options given (nil: the
+// library's, which offer no compression), and returns the extensions the
+// server agreed to.
+func dialWith(t *testing.T, ts *testServer, opts *websocket.DialOptions) (c *client, extensions string) {
+	t.Helper()
+	ws, resp, err := websocket.Dial(ctx, ts.wsURL(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
+	extensions = resp.Header.Get("Sec-WebSocket-Extensions")
 	ws.SetReadLimit(-1) // a browser has none; the library would stop at 32 KB
 	start := time.Now()
-	c := &client{t: t, ws: ws, in: make(chan Outbound, 256), views: map[string]json.RawMessage{}, revs: map[string]int{}, mono: func() time.Duration { return time.Since(start) }}
+	c = &client{t: t, ws: ws, in: make(chan Outbound, 256), views: map[string]json.RawMessage{}, revs: map[string]int{}, mono: func() time.Duration { return time.Since(start) }}
 	rctx, cancel := context.WithCancel(ctx)
 	c.cancel = cancel
 	go c.reader(rctx)
 	t.Cleanup(func() { c.close() })
-	return c
+	return c, extensions
 }
 
 func (c *client) close() {

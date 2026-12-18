@@ -158,6 +158,7 @@ func (g *Server) serveRestore(w http.ResponseWriter, r *http.Request) {
 	if g.OnRestore != nil {
 		g.OnRestore()
 	}
+	g.syncCompression()
 	g.refreshAll()
 	g.settleOffice()
 	g.Logf("restored %q (%d log entries, exported %s)", m.Competition, m.LastSeq, m.ExportedAt.Format(time.RFC3339))

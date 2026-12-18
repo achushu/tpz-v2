@@ -142,7 +142,7 @@ func serveOnce(args []string, next **handover) int {
 	address := serveAddress(scheme, ln.Addr().String())
 	g := gateway.New(s, model, mon)
 	g.Address, g.Version = address, Version
-	g.Static = web.Handler(Version)
+	g.Static = web.Handler(Version, func() bool { return g.Compression().Files })
 	// The program can be updated from the organizer application when it runs
 	// from an installation (1.9); a build in a source checkout is not one.
 	updates := make(chan string, 1)

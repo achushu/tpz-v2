@@ -57,7 +57,7 @@ func (c *CompetitionCreate) prepare(p *prep) error {
 	if c.Settings == nil {
 		c.Settings = Settings{}
 	}
-	return nil
+	return checkCompression(c.Settings)
 }
 
 func (c *CompetitionCreate) apply(tx *sql.Tx) error {
@@ -95,7 +95,7 @@ func (c *CompetitionUpdate) prepare(p *prep) error {
 			return reject(CodeInvalid, "settings."+SettingJoinCode, "the join code must be text")
 		}
 	}
-	return nil
+	return checkCompression(c.Settings)
 }
 
 func (c *CompetitionUpdate) apply(tx *sql.Tx) error {

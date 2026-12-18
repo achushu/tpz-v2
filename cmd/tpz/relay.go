@@ -55,7 +55,8 @@ func relayMode(args []string) int {
 	if err := cfg.Validate(); err != nil {
 		return fail(err)
 	}
-	r := relay.New(cfg, web.RelayHandler(Version))
+	var r *relay.Relay
+	r = relay.New(cfg, web.RelayHandler(Version, func() bool { return r.Compress() }))
 	r.Logf = func(format string, a ...any) {
 		fmt.Fprintf(os.Stderr, time.Now().Format("15:04:05 ")+format+"\n", a...)
 	}
