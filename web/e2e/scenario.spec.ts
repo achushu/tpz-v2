@@ -5,7 +5,7 @@
 // context at its own size: tablets for judges and the timekeeper, a laptop
 // for the head judge, a TV for the display.
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { Server, joinInfo, scenario } from './server';
+import { Server, joinInfo, scenario, when } from './server';
 
 const tablet = { width: 1024, height: 768 };
 const laptop = { width: 1366, height: 768 };
@@ -806,6 +806,27 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     expect((await advance.boundingBox())!.height).toBe(advanceBox.height);
     expect(await pageY()).toBe(nextY);
     await expect(head.page.getByTestId('notices')).toContainText('Panel positions changed');
+    // The judges' screens are checked here, straight after the change: the notice of it stays for ten
+    // seconds (20.8), and the timers below take about as long on a slow machine.
+    const scoreJudges: Device[] = [];
+    for (const j of judges) {
+      if (j === b1) continue;
+      await expect(j.page.getByTestId('hdr-event')).toHaveText('Beginner Changquan');
+      const pos = await j.page.getByTestId('hdr-position').textContent();
+      if (pos && pos.startsWith('score')) {
+        scoreJudges.push(j);
+        await expect(j.page.getByTestId('score')).toBeVisible();
+        await expect(j.page.getByTestId('hint')).toContainText('6.00 to 7.00');
+      } else {
+        await expect(j.page.getByTestId('standby')).toBeVisible();
+      }
+    }
+    await expect(standby.page.getByTestId('hdr-event')).toHaveText('Beginner Changquan');
+    if ((await standby.page.getByTestId('hdr-position').textContent())!.startsWith('score')) scoreJudges.push(standby);
+    expect(scoreJudges).toHaveLength(5);
+    await expect(scoreJudges[0].page.getByTestId('notice-position-change')).toBeVisible();
+    // A notice that only tells of a change goes by itself after ten seconds (20.8).
+    await expect(scoreJudges[0].page.getByTestId('notice-position-change')).toHaveCount(0, { timeout: 15_000 });
     // Hide completed events (5.11): the IWUF event, both its routines published, leaves the event
     // order with its competitors; the rows that stay keep their places in the ring's order.
     const orderEvents = head.page.getByTestId('order-event');
@@ -882,25 +903,6 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     await expect(tkTimer.getByTestId('timer-state')).toHaveText('Not started');
     await expect(tkTimer.getByTestId('start')).toBeVisible();
     await expect(hjTimer.getByTestId('start')).toBeVisible();
-    const scoreJudges: Device[] = [];
-    for (const j of judges) {
-      if (j === b1) continue;
-      await expect(j.page.getByTestId('hdr-event')).toHaveText('Beginner Changquan');
-      const pos = await j.page.getByTestId('hdr-position').textContent();
-      if (pos && pos.startsWith('score')) {
-        scoreJudges.push(j);
-        await expect(j.page.getByTestId('score')).toBeVisible();
-        await expect(j.page.getByTestId('hint')).toContainText('6.00 to 7.00');
-      } else {
-        await expect(j.page.getByTestId('standby')).toBeVisible();
-      }
-    }
-    await expect(standby.page.getByTestId('hdr-event')).toHaveText('Beginner Changquan');
-    if ((await standby.page.getByTestId('hdr-position').textContent())!.startsWith('score')) scoreJudges.push(standby);
-    expect(scoreJudges).toHaveLength(5);
-    await expect(scoreJudges[0].page.getByTestId('notice-position-change')).toBeVisible();
-    // A notice that only tells of a change goes by itself after ten seconds (20.8).
-    await expect(scoreJudges[0].page.getByTestId('notice-position-change')).toHaveCount(0, { timeout: 15_000 });
 
     // ---- a pair (23): formed by the head judge, scored separately, published together ----
     // Pair is on the run-of-show rows that are valid partners of Kim Lee: the two other
@@ -963,7 +965,8 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     await head.page.getByTestId('publish-confirm').click();
     for (const e of entries) await expect(head.page.getByTestId('order-' + e)).toHaveAttribute('data-state', 'published');
     // Each result of the pair gets its full time on the display, in turn (23.11).
-    const first = (await display.page.getByTestId('display').getAttribute('data-showing'))!;
+    // The display follows the head judge's page by a moment, and names no entry until then.
+    const first = (await when(() => display.page.getByTestId('display').getAttribute('data-showing'), (shown) => !!shown, 'the display to show a result'))!;
     expect(entries).toContain(first);
     await expect(display.page.getByTestId('result')).toBeVisible();
     // The judges' scores are listed, none of them named; of the five, the highest and the lowest are

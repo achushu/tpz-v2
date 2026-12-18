@@ -107,7 +107,6 @@ func TestFullScriptedCompetition(t *testing.T) {
 	if e1 != r2.entries[iwuf][0] {
 		t.Fatalf("ring 2 current %s", e1)
 	}
-	v.seen(r2, e1)
 	hv := v.headView(r2)
 	if len(hv.Panels) != 3 {
 		t.Fatalf("IWUF panels %+v", hv.Panels)
@@ -127,7 +126,6 @@ func TestFullScriptedCompetition(t *testing.T) {
 		t.Fatalf("IWUF result %+v", rec)
 	}
 	e2 := v.next(r2)
-	v.seen(r2, e2)
 	// Day-of changes while the routine is being judged (13): an entry added
 	// to a later event and one withdrawn from it; neither touches the ring's
 	// current routine, so neither needs confirmation.
@@ -144,7 +142,6 @@ func TestFullScriptedCompetition(t *testing.T) {
 	}
 	v.runIWUF(r2, e2, 1)
 	e3 := v.next(r2)
-	v.seen(r2, e3)
 	v.runIWUF(r2, e3, 2)
 	var rv domain.ResultsView
 	org.getJSON("/api/results", &rv)
@@ -213,7 +210,6 @@ func TestFullScriptedCompetition(t *testing.T) {
 		t.Fatalf("ring 2 after IWUF: %s", a1)
 	}
 	for i, j := range r2.judges {
-		j.waitView(ViewRing, func(d json.RawMessage) bool { return strings.Contains(string(d), `"input":"score"`) })
 		if rv := ringViewOf(j); rv.Panel == nil || rv.Panel.Input != "score" {
 			t.Errorf("judge %d after the switch: %+v", i+1, rv.Panel)
 		}
@@ -222,7 +218,6 @@ func TestFullScriptedCompetition(t *testing.T) {
 
 	// ---- ring 1: a tablet off Wi-Fi with a queued score (16.4, 16.8) ----
 	f1 := v.next(r1)
-	v.seen(r1, f1)
 	if ans := r1.tk.command("timer.start", f1, domain.TimerStart{Entry: f1, At: r1.tk.now()}); !ans.Accepted {
 		t.Fatal(ans)
 	}

@@ -124,7 +124,6 @@ func TestImportPreviewApplyAndCheck(t *testing.T) {
 	if code := c.postJSON("/api/import/apply", map[string]any{"source": importFile, "id": "import-1", "options": opts}, &applied); code != 200 {
 		t.Fatalf("apply %d %s", code, applied.Error)
 	}
-	org.waitView(ViewManage, func(d json.RawMessage) bool { return strings.Contains(string(d), `"New Person"`) })
 	org.view(ViewManage, &mv)
 	if len(mv.Rings) != 2 || len(mv.Competitors) != 5 || len(mv.Events) != 2 {
 		t.Errorf("after import: %d rings %d competitors %d events", len(mv.Rings), len(mv.Competitors), len(mv.Events))

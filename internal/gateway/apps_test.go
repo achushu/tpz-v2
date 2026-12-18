@@ -33,7 +33,6 @@ func TestDeviceStatusViewAndReplacedNotice(t *testing.T) {
 	if ans := d1.command("seat.claim", "", domain.SeatClaim{Seat: ts.seats["Judge 1"].ID}); !ans.Accepted {
 		t.Fatalf("claim %+v", ans)
 	}
-	d1.waitView(ViewMe, func(d json.RawMessage) bool { return strings.Contains(string(d), `"seat":{`) })
 	d1.view(ViewMe, &me)
 	if me.Seat == nil || me.Seat.Label() != "Judge 1" || me.RingName != "Ring 1" {
 		t.Fatalf("status with a seat: %+v", me)
@@ -179,7 +178,6 @@ func TestJudgeViewPanelAndComparison(t *testing.T) {
 	if ans := hj.command("publish", ts.entries[0], domain.Publish{Entry: ts.entries[0], Result: conf["result"].(string), Confirm: domain.Confirmed}); !ans.Accepted {
 		t.Fatalf("publish %+v", ans)
 	}
-	j1.waitView(ViewRing, func(d json.RawMessage) bool { return strings.Contains(string(d), `"last_published"`) })
 	j1.view(ViewRing, &rv)
 	c := rv.LastPublished
 	if c == nil || c.Entry != ts.entries[0] || c.Competitor != "Competitor 0" || c.Panel != "score" || c.Component != "8.5" || len(c.Own) != 1 || c.Own[0] != "8.5" || c.Result != "" {
@@ -301,7 +299,6 @@ func TestRingViewCarriesThePendingAdvance(t *testing.T) {
 
 	// Unpublished, the armed advance would be refused: the view does not show it.
 	j1.command("score.submit", ts.entries[0], domain.ScoreSubmit{Entry: ts.entries[0], Value: "8.5"})
-	hj.waitView(ViewRing, func(d json.RawMessage) bool { return strings.Contains(string(d), `"value":"8.5"`) })
 	var hv domain.RingView
 	hj.view(ViewRing, &hv)
 	if hv.Advance != nil {
@@ -313,7 +310,6 @@ func TestRingViewCarriesThePendingAdvance(t *testing.T) {
 	if ans := hj.command("publish", ts.entries[0], domain.Publish{Entry: ts.entries[0], Result: conf["result"].(string), Confirm: domain.Confirmed}); !ans.Accepted {
 		t.Fatalf("publish %+v", ans)
 	}
-	hj.waitView(ViewRing, has)
 	hj.view(ViewRing, &hv)
 	if hv.Advance == nil || hv.Advance.At.Run != "run" || hv.Advance.At.Mono != due.Mono || !hv.Advance.At.Wall.Equal(due.Wall) {
 		t.Errorf("advance %+v", hv.Advance)
@@ -321,7 +317,6 @@ func TestRingViewCarriesThePendingAdvance(t *testing.T) {
 	// A refresh of the ring, as the runtime asks for when it arms an advance,
 	// reaches the judge's view too; that one stays without it.
 	ts.g.RefreshRing(ts.ring)
-	j1.waitView(ViewRing, func(d json.RawMessage) bool { return strings.Contains(string(d), `"last_published"`) })
 	var jv domain.RingView
 	j1.view(ViewRing, &jv)
 	if jv.Advance != nil {

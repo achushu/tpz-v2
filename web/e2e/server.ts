@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { expect } from '@playwright/test';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const root = resolve(here, '..', '..');
@@ -121,4 +122,23 @@ export interface JoinInfo { competition: string; join_code_required: boolean; ri
 export async function joinInfo(url: string): Promise<JoinInfo> {
   const r = await fetch(url + '/api/join');
   return (await r.json()) as JoinInfo;
+}
+
+/**
+ * Reads something from a page once it is what the step expects, and returns it.
+ *
+ * `expect(locator)` waits for what it expects; `textContent`, `getAttribute`, `count`, `evaluate`
+ * and `evaluateAll` read the page as it is at that instant. A read of that kind straight after
+ * something done on ANOTHER page can find the page as it was: a ring's other devices are sent
+ * their views a moment after the command is answered, and the organizer's, the public and the
+ * venue's pages by a pass that runs once a second (22.2). So such a read goes through here, with
+ * `ok` saying what tells the new state from the old: the entry just published is listed, the
+ * attribute is no longer empty. The read is made again until `ok` holds; `what` names it in the
+ * failure. A read on the page the step itself acted on, after an `expect` on that page, needs
+ * none of this.
+ */
+export async function when<T>(read: () => Promise<T>, ok: (value: T) => boolean, what = 'the page to show what the step expects'): Promise<T> {
+  let value!: T;
+  await expect.poll(async () => ok(value = await read()), { message: 'waiting for ' + what }).toBe(true);
+  return value;
 }

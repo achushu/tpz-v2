@@ -357,7 +357,6 @@ func TestSimulatedPoorClientsThroughTheGateway(t *testing.T) {
 	spare := dial(t, ts)
 	w := spare.hello("Spare laptop")
 	org.command("seat.assign", "", domain.SeatAssign{Seat: ts.seats["Head judge"].ID, Device: w.Device.ID})
-	org.waitView(ViewOps, func(d json.RawMessage) bool { return strings.Contains(string(d), `"kind":"handover"`) })
 	org.view(ViewOps, &ops)
 	found := false
 	for _, a := range ops.Alerts {

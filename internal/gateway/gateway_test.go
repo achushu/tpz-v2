@@ -156,7 +156,6 @@ func TestJoinClaimAndRingViewsByEntitlement(t *testing.T) {
 	if ans := j1.command("score.submit", ts.entries[0], domain.ScoreSubmit{Entry: ts.entries[0], Value: "8.5"}); !ans.Accepted {
 		t.Fatalf("score %+v", ans)
 	}
-	hj.waitView(ViewRing, func(d json.RawMessage) bool { return strings.Contains(string(d), `"value":"8.5"`) })
 	j1.waitView(ViewRing, func(d json.RawMessage) bool { return strings.Contains(string(d), `"value":"8.5"`) })
 	var hv domain.RingView
 	hj.view(ViewRing, &hv)

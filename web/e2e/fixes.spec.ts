@@ -6,7 +6,7 @@
 // the server is away.
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
-import { Server, joinInfo, root } from './server';
+import { Server, joinInfo, root, when } from './server';
 
 const tablet = { width: 1024, height: 768 };
 const laptop = { width: 1366, height: 768 };
@@ -128,7 +128,10 @@ test('a pair published in turn, a typed adjustment, devices changed over, age gr
     await expect(judges[1].getByTestId('connection')).toHaveAttribute('data-state', 'connected');
 
     // ---- a tie whose competitors change after an order was chosen (15.2) ----
-    // Three routines of the first event on 8.50; the order is chosen while two of them are tied.
+    // The pair and the next routine of the first event are on 8.50, and the order is chosen for the
+    // three. The organizer's page follows a publication from the ring within a second or so (22.2)
+    // and offers the tie of the pair before that, so each reading of the dialog is one made when
+    // it lists the routine just published.
     const next = async () => {
       const before = await head.locator('[data-testid^="hj-routine-"]').first().getAttribute('data-testid');
       await head.getByTestId('next').click();
@@ -142,12 +145,13 @@ test('a pair published in turn, a typed adjustment, devices changed over, age gr
       await head.getByTestId('publish-confirm').click();
       await expect(head.getByTestId('order-' + entry)).toHaveAttribute('data-state', 'published');
     };
-    await publish(await next());
+    const third = await next();
+    await publish(third);
     await org.getByTestId('nav-results').click();
     await expect(org.getByTestId('resolve-tie')).toHaveCount(1);
     await org.getByTestId('resolve-tie').click();
     const listed = () => org.getByTestId('resolve-dialog').locator('li').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')!.replace('resolve-', '')));
-    const tied = await listed();
+    const tied = await when(listed, (ids) => ids.includes(third), 'the tie to list the routine just published');
     await org.getByTestId('resolve-down').first().click();
     expect((await listed())[0]).toBe(tied[1]);
     await org.getByTestId('resolve-dialog').getByRole('button', { name: 'Cancel' }).click();
@@ -160,11 +164,11 @@ test('a pair published in turn, a typed adjustment, devices changed over, age gr
     await admin.getByTestId('event-beg-cq-y').getByTestId('event-open').click();
     await admin.locator('[data-testid^="entry-beg-cq-y"][data-state="published"]').first().getByTestId('entry-withdraw').click();
     await admin.getByTestId('guard-confirm').getByTestId('confirm-yes').click();
-    await publish(await next());
+    const fourth = await next();
+    await publish(fourth);
     await expect(org.getByTestId('resolve-tie')).toBeVisible();
     await org.getByTestId('resolve-tie').click();
-    await expect(org.getByTestId('resolve-dialog')).toBeVisible();
-    const now = await listed();
+    const now = await when(listed, (ids) => ids.includes(fourth), 'the tie to list the routine just published');
     expect(now).toHaveLength(tied.length);
     expect(now).not.toEqual(tied);
     await org.getByTestId('resolve-reason').fill('drawn by lot');

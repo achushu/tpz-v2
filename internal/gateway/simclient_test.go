@@ -5,10 +5,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -83,6 +85,13 @@ type client struct {
 	views map[string]json.RawMessage
 	revs  map[string]int
 	gaps  int
+	// received is the last revision of each view the reader took off the
+	// connection, and ended says that it has stopped; server is the server's
+	// side of the connection and g its gateway (see caughtUp).
+	received map[string]int
+	ended    bool
+	server   *conn
+	g        *Server
 	// identity the device holds, as a browser would in IndexedDB
 	identity *Identity
 	est      clock.Estimator
@@ -102,6 +111,15 @@ func dial(t *testing.T, ts *testServer) *client {
 // server agreed to.
 func dialWith(t *testing.T, ts *testServer, opts *websocket.DialOptions) (c *client, extensions string) {
 	t.Helper()
+	// One client connects at a time, so that the connection the server gains
+	// meanwhile is this client's (see caughtUp).
+	dialing.Lock()
+	defer dialing.Unlock()
+	all := func(peer) bool { return true }
+	before := map[*conn]bool{}
+	for _, sc := range ts.connsWhere(all) {
+		before[sc] = true
+	}
 	ws, resp, err := websocket.Dial(ctx, ts.wsURL(), opts)
 	if err != nil {
 		t.Fatal(err)
@@ -109,7 +127,20 @@ func dialWith(t *testing.T, ts *testServer, opts *websocket.DialOptions) (c *cli
 	extensions = resp.Header.Get("Sec-WebSocket-Extensions")
 	ws.SetReadLimit(-1) // a browser has none; the library would stop at 32 KB
 	start := time.Now()
-	c = &client{t: t, ws: ws, in: make(chan Outbound, 256), views: map[string]json.RawMessage{}, revs: map[string]int{}, mono: func() time.Duration { return time.Since(start) }}
+	c = &client{t: t, ws: ws, in: make(chan Outbound, 256), views: map[string]json.RawMessage{}, revs: map[string]int{}, received: map[string]int{}, g: ts.g, mono: func() time.Duration { return time.Since(start) }}
+	// The server registers a connection just after it has accepted it. One
+	// that it never registers, as when it is closing, leaves the client
+	// without its other side, and its reads as they come.
+	for deadline := time.Now().Add(patience(2 * time.Second)); c.server == nil && time.Now().Before(deadline); {
+		for _, sc := range ts.connsWhere(all) {
+			if !before[sc] {
+				c.server = sc
+			}
+		}
+		if c.server == nil {
+			time.Sleep(time.Millisecond)
+		}
+	}
 	rctx, cancel := context.WithCancel(ctx)
 	c.cancel = cancel
 	go c.reader(rctx)
@@ -126,6 +157,9 @@ func (c *client) reader(rctx context.Context) {
 	for {
 		_, data, err := c.ws.Read(rctx)
 		if err != nil {
+			c.mu.Lock()
+			c.ended = true
+			c.mu.Unlock()
 			close(c.in)
 			return
 		}
@@ -142,6 +176,7 @@ func (c *client) reader(rctx context.Context) {
 				c.gaps++
 			}
 			c.revs[m.View] = m.Revision
+			c.received[m.View] = m.Revision
 			c.views[m.View] = m.Data
 			c.mu.Unlock()
 		}
@@ -274,17 +309,94 @@ func (c *client) commandID(id, kind, target string, payload any) command.Answer 
 	}
 }
 
+// subscribe subscribes to the views and waits for the snapshot of each, which
+// is the server's answer to a subscription. Any view message is not taken
+// for it: an update of a view subscribed to earlier can be on its way, and
+// counted as the answer it would leave the view asked for unread.
 func (c *client) subscribe(views ...string) {
 	c.t.Helper()
 	c.send(Inbound{Type: MsgSubscribe, Views: views})
-	for range views {
-		c.expect(MsgView)
+	waiting := map[string]bool{}
+	for _, v := range views {
+		waiting[v] = true
+	}
+	wait := patience(5 * time.Second)
+	timeout := time.After(wait)
+	for len(waiting) > 0 {
+		select {
+		case m, ok := <-c.in:
+			if !ok {
+				c.t.Fatalf("connection closed while waiting for the snapshot of %v", slices.Sorted(maps.Keys(waiting)))
+			}
+			if m.Type == MsgView && m.Snapshot {
+				delete(waiting, m.View)
+			}
+		case <-timeout:
+			c.t.Fatalf("no snapshot of %v within %s", slices.Sorted(maps.Keys(waiting)), wait)
+		}
 	}
 }
 
-// view decodes the latest copy of a view.
+// dialing is held while a client connects (dialWith).
+var dialing sync.Mutex
+
+// caughtUp waits until the client has received the view as the server last
+// sent it to this connection. A command is answered to its sender when the
+// views of its ring have been queued for the ring's connections, and that
+// says nothing of what another client has read by then: a view read at once
+// can be the one from before, and a test that reads it fails now and then
+// (TestFullScriptedCompetition did, and TestOvernightIdle could). So every
+// read of a view waits here first, and no test has to remember to: after a
+// command that was answered, or a refresh the test asked for itself, view
+// gives the state as it is, with no waitView before it. waitView is for what
+// the server does by itself later (a notice, the tick, a pass that is held),
+// and for a state that is itself what the test asserts.
+//
+// It asks the server's side of the connection what it has sent, which it
+// keeps with each view's revision, and waits for the reader to have taken
+// that revision off the connection. Nothing is asked of the server over the
+// connection, so nothing is sent that would not have been: a view the server
+// failed to send is still missing afterwards, and the test still sees that.
+// The office's views are sent by a pass of their own (office.go), which is
+// hurried and waited for first, as it is for an organizer's own command.
+//
+// It takes nothing from c.in, where a test may be waiting for a message.
+func (c *client) caughtUp(name string) {
+	c.t.Helper()
+	sc := c.server
+	if sc == nil {
+		return
+	}
+	if sc.peer().office() {
+		c.g.settleOffice()
+	}
+	wait := patience(5 * time.Second)
+	for deadline := time.Now().Add(wait); ; time.Sleep(time.Millisecond) {
+		sc.mu.Lock()
+		sent, closed := 0, sc.closed
+		if sub := sc.subs[name]; sub != nil {
+			sent = sub.revision
+		}
+		sc.mu.Unlock()
+		c.mu.Lock()
+		received, ended := c.received[name], c.ended
+		c.mu.Unlock()
+		// A connection that has ended brings nothing more: what the client
+		// holds is all it will have.
+		if received >= sent || closed || ended {
+			return
+		}
+		if time.Now().After(deadline) {
+			c.t.Fatalf("view %s: the server sent revision %d and the client has revision %d after %s", name, sent, received, wait)
+		}
+	}
+}
+
+// view decodes the latest copy of a view, once the client has all the
+// server has sent it of that view (caughtUp).
 func (c *client) view(name string, v any) {
 	c.t.Helper()
+	c.caughtUp(name)
 	c.mu.Lock()
 	data := c.views[name]
 	c.mu.Unlock()
