@@ -390,15 +390,21 @@ func TestExportCopiesALiveHistoryAsOneState(t *testing.T) {
 	for range 200 {
 		write()
 	}
+	// The writer is paced and has an end. Unpaced, it outran the exports on a
+	// busy machine: each copy holds a read open on the history, so its log
+	// could not be started again, and every export found a larger database
+	// than the one before, until the disk was full. A monitor writes a
+	// sample for each device every heartbeat, far less than this.
 	stop, stopped := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(stopped)
-		for {
+		for range 20000 {
 			select {
 			case <-stop:
 				return
 			default:
 				write()
+				time.Sleep(time.Millisecond)
 			}
 		}
 	}()
