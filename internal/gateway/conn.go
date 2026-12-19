@@ -51,6 +51,7 @@ type peer struct {
 	actor     store.Actor
 	device    string // device id, "" for an organizer or display
 	organizer bool
+	session   string // an organizer's session, by auth.Session.ID
 	display   string // ring id when a display
 	public    bool   // the public results application (15.7)
 }
@@ -285,7 +286,7 @@ func (c *conn) handleHello(ctx context.Context, in Inbound) {
 			c.refuse("the session is not signed in")
 			return
 		}
-		p.organizer, p.actor = true, store.Actor{Kind: store.ActorUser, ID: sess.User}
+		p.organizer, p.session, p.actor = true, sess.ID, store.Actor{Kind: store.ActorUser, ID: sess.User}
 	case in.Display != "":
 		p.display, p.actor = in.Display, store.Actor{Kind: store.ActorDevice, ID: "display"}
 		welcome.Ring = in.Display

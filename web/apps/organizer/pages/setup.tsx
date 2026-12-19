@@ -2,8 +2,8 @@
 // that steer the day (join code, auto-advance, head judge abandonment,
 // timing defaults; the displays' own are on the Display page); what is sent
 // compressed (22.1, 25.13); pause and resume (19.10);
-// exports (2.12, 17.5); the program's own update (1.9); the reset to before
-// any event was judged (13.10).
+// exports (2.12, 17.5); the account's password (21.8); the program's own
+// update (1.9); the reset to before any event was judged (13.10).
 import { useEffect, useState } from 'preact/hooks';
 import { t } from '../../../shared/i18n';
 import { usePoll, useStore } from '../../../shared/store';
@@ -98,6 +98,7 @@ export function SetupPage() {
         </section>
       ) : null}
       {comp ? <BackupCard settings={settings} setSetting={setSetting} /> : null}
+      <AccountCard name={s.user} />
       <UpdateCard />
       {comp ? <ResetCard name={comp.name} /> : null}
     </div>
@@ -136,6 +137,50 @@ function BackupCard(props: { settings: Record<string, unknown>; setSetting: (key
           {' · ' + t('org.backup.kept', { n: status.kept })}
         </p>
       ) : null}
+    </section>
+  );
+}
+
+/**
+ * The account's password (21.8): the signed-in organizer sets a new one by
+ * giving the current one. The server ends the account's other sessions; this
+ * one stays. A forgotten password is not for this page: it is set at the
+ * server machine with `tpz passwd`.
+ */
+function AccountCard(props: { name: string }) {
+  const [current, setCurrent] = useState('');
+  const [password, setPassword] = useState('');
+  const [repeat, setRepeat] = useState('');
+  const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const ready = !!current && !!password && !!repeat && !busy;
+  const change = async () => {
+    if (!ready) return;
+    if (password.length < 8) { setMessage({ text: t('org.account.short'), ok: false }); return; }
+    if (password !== repeat) { setMessage({ text: t('org.account.mismatch'), ok: false }); return; }
+    setBusy(true); setMessage(null);
+    const r = await api<{ error?: string }>('POST', '/api/password', { current, password });
+    setBusy(false);
+    if (!r.ok) { setMessage({ text: r.status === 403 ? t('org.account.wrong') : (r.data.error || ''), ok: false }); return; }
+    setCurrent(''); setPassword(''); setRepeat('');
+    setMessage({ text: t('org.account.done'), ok: true });
+  };
+  const field = (label: string, value: string, set: (v: string) => void, autocomplete: string, testid: string) => (
+    <label class="field"><span>{t(label)}</span>
+      <input type="password" value={value} autocomplete={autocomplete} onInput={(e) => { set((e.target as HTMLInputElement).value); setMessage(null); }}
+        onKeyDown={(e) => { if (e.key === 'Enter') void change(); }} data-testid={testid} /></label>
+  );
+  return (
+    <section class="card" data-testid="account">
+      <h2>{t('org.account.title')}</h2>
+      <p class="muted">{t('org.account.text', { name: props.name })}</p>
+      <div class="row-fields">
+        {field('org.account.current', current, setCurrent, 'current-password', 'account-current')}
+        {field('org.account.new', password, setPassword, 'new-password', 'account-new')}
+        {field('org.account.repeat', repeat, setRepeat, 'new-password', 'account-repeat')}
+        <Button kind="primary" disabled={!ready} onClick={() => void change()} testid="account-change">{t('org.account.change')}</Button>
+      </div>
+      {message ? <p class={message.ok ? 'muted' : 'error'} data-testid="account-message" data-ok={message.ok ? 'yes' : 'no'}>{message.text}</p> : null}
     </section>
   );
 }

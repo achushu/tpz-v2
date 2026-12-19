@@ -156,6 +156,7 @@ func (g *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/restore", g.serveRestore)
 	mux.HandleFunc("POST /api/login", g.serveLogin)
 	mux.HandleFunc("POST /api/logout", g.serveLogout)
+	mux.HandleFunc("POST /api/password", g.auth(g.servePassword))
 	mux.HandleFunc("GET /api/time", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, serverTime(g.store.Now()))
 	})
@@ -378,6 +379,90 @@ func (g *Server) serveLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+type passwordChange struct {
+	Current  string `json:"current"`
+	Password string `json:"password"`
+}
+
+// servePassword sets a new password for the signed-in organizer, who gives
+// the current one (21.8): a session alone, which may have been overheard
+// (21.5), is not enough to take the account. Wrong current passwords count
+// against the host as sign-ins that did not succeed do, so that a session is
+// no way round the limit on guessing. Every other session of the account
+// ends, and their connections with them.
+func (g *Server) servePassword(w http.ResponseWriter, r *http.Request) {
+	var c passwordChange
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&c); err != nil {
+		writeError(w, http.StatusBadRequest, "the current and the new password expected")
+		return
+	}
+	host := remoteHost(r.RemoteAddr)
+	if ok, wait := g.signIns.Allow(host, time.Now()); !ok {
+		seconds := int(wait/time.Second) + 1
+		w.Header().Set("Retry-After", strconv.Itoa(seconds))
+		writeError(w, http.StatusTooManyRequests, fmt.Sprintf("too many passwords from this device were wrong; try again in %d seconds", seconds))
+		return
+	}
+	user, _ := r.Context().Value(userKey{}).(string)
+	ended, err := auth.Change(r.Context(), g.store, user, c.Current, c.Password, bearer(r))
+	switch {
+	case err == nil:
+		g.signIns.Succeeded(host)
+		g.Logf("organizer %s changed the account's password from %s; %d other sessions ended", user, host, ended)
+		g.closeEndedSessions(r.Context())
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "ended": ended})
+	case errors.Is(err, auth.ErrBadCredential):
+		// Not 401, which is what a request without a session gets.
+		writeError(w, http.StatusForbidden, "the current password is wrong")
+	case errors.Is(err, auth.ErrWeakPassword):
+		// Refused before the current password was looked at, so it proves
+		// nothing about the host and its count stays.
+		writeError(w, http.StatusBadRequest, err.Error())
+	default:
+		g.Logf("change of password: %v", err)
+		writeError(w, http.StatusInternalServerError, "the server could not change the password; try again")
+	}
+}
+
+// closeEndedSessions closes the connections of organizers whose session has
+// ended (21.4, 21.8). A connection is asked for its session once, when it
+// says hello, so without this a session that was signed out, or ended by a
+// change of password, would go on receiving views and sending commands for
+// as long as its connection stayed open. The sessions are read from the
+// store each time, because `tpz passwd` ends them from another process: the
+// tick asks, and a change of password here asks at once. A server with no
+// organizer connected reads nothing.
+func (g *Server) closeEndedSessions(ctx context.Context) {
+	g.mu.Lock()
+	var conns []*conn
+	for c := range g.conns {
+		if c.peer().organizer {
+			conns = append(conns, c)
+		}
+	}
+	g.mu.Unlock()
+	if len(conns) == 0 {
+		return
+	}
+	// Read after the connections were listed: a session one of them said
+	// hello with was open before this read, so one missing from it has ended.
+	open, err := readValue(ctx, g.store, func(tx *sql.Tx) (map[string]bool, error) {
+		return auth.OpenSessions(tx)
+	})
+	if err != nil {
+		g.Logf("reading the sessions: %v", err)
+		return
+	}
+	for _, c := range conns {
+		if p := c.peer(); !open[p.session] {
+			g.Logf("organizer %s: the session ended; its connection from %s is closed", p.actor.ID, c.remote)
+			// At once, with no closing handshake to send commands during. The
+			// client connects again by itself and is told why at its hello.
+			c.ws.CloseNow()
+		}
+	}
 }
 
 // serveWS accepts a connection and runs it until it closes.
@@ -813,6 +898,7 @@ func (g *Server) Tick() {
 		g.monitor.Tick()
 	}
 	g.checkRelays()
+	g.closeEndedSessions(context.Background())
 	if g.Backups != nil {
 		g.store.Read(context.Background(), func(tx *sql.Tx) error { g.configureBackups(tx); return nil })
 		g.Backups.Tick(context.Background())

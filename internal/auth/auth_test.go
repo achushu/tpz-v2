@@ -101,15 +101,16 @@ func TestFirstStartLoginAndLogout(t *testing.T) {
 		if err := auth.Logout(tx, token); !errors.Is(err, auth.ErrNoSession) {
 			t.Errorf("second logout: %v", err)
 		}
-		// Change password: old one stops working.
-		if err := auth.ChangePassword(tx, "organizer", "wrong", "new password here"); !errors.Is(err, auth.ErrBadCredential) {
-			t.Errorf("change with wrong current: %v", err)
-		}
-		if err := auth.ChangePassword(tx, "organizer", "correct horse battery", "new password here"); err != nil {
-			t.Fatal(err)
-		}
 		return nil
 	})
+	// Change password: old one stops working. Change takes the store, so it
+	// is called with no transaction open.
+	if _, err := auth.Change(ctx, s2, "organizer", "wrong", "new password here", ""); !errors.Is(err, auth.ErrBadCredential) {
+		t.Errorf("change with wrong current: %v", err)
+	}
+	if _, err := auth.Change(ctx, s2, "organizer", "correct horse battery", "new password here", ""); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := auth.Login(ctx, s2, "organizer", "correct horse battery", later); !errors.Is(err, auth.ErrBadCredential) {
 		t.Errorf("old password still works: %v", err)
 	}

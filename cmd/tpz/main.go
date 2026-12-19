@@ -1,7 +1,8 @@
 // Command tpz is the Ten Point Zero v2 program: it serves a competition,
 // validates ruleset definitions and competition files, and exports, restores
 // and verifies competition locations, runs as a relay for the public feed
-// (Requirement 25), and updates an installation of itself (1.8).
+// (Requirement 25), updates an installation of itself (1.8), and sets the
+// organizer's password for one who has lost it (21.8).
 package main
 
 import (
@@ -51,6 +52,8 @@ func main() {
 		os.Exit(seats(os.Args[2:]))
 	case "setting":
 		os.Exit(setting(os.Args[2:]))
+	case "passwd":
+		os.Exit(passwd(os.Args[2:]))
 	case "export":
 		os.Exit(export(os.Args[2:]))
 	case "restore":
@@ -89,6 +92,11 @@ func usage() {
                                       set a ring's judge seats and timekeeper seat
   tpz setting [-location <folder>] <key> <value>
                                       change one competition setting (the value is JSON or text)
+  tpz passwd [-location <folder>] [<name>]
+                                      set a new password for the organizer account (the only one,
+                                      unless named) without the current one, and end its sessions;
+                                      the password is typed twice without being shown, or read as
+                                      one line of standard input, and the server may be running
   tpz validate <definition.yaml>...   check ruleset definitions, including their worked examples,
                                       reporting each problem with its location
   tpz check <file.yaml>... [-ruleset <definition.yaml>]...

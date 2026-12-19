@@ -48,13 +48,27 @@ export function start(user: string): Sync {
       }
       else if (view === 'results') state.update((s) => ({ ...s, results: data as ResultsView }));
     },
-    onConnection: (c) => state.update((s) => ({ ...s, connection: c })),
+    onConnection: (c) => {
+      state.update((s) => ({ ...s, connection: c }));
+      if (c === 'offline') void sessionEnded();
+    },
     onNotices: (items) => state.update((s) => ({ ...s, notices: items })),
   });
   instance = sync;
   state.update((s) => ({ ...s, user }));
   void sync.start();
   return sync;
+}
+
+/**
+ * A connection the server closed may be a session that ended: signed out in
+ * another tab, or by a change of the account's password (21.4, 21.8). The
+ * page then goes back to the sign-in. Only a session the server refuses is
+ * forgotten, not one it could not be asked about.
+ */
+async function sessionEnded(): Promise<void> {
+  const r = await api('GET', '/api/session');
+  if (r.status === 401) { setToken(''); location.reload(); }
 }
 
 export function sync(): Sync {

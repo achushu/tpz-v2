@@ -102,7 +102,8 @@ and updates a machine that has one.
    devices open, with a scannable code, and opens the organizer application in the browser. If the
    machine's firewall asks, allow the program to accept connections on the venue's network (port 8080
    unless you choose another): the devices cannot reach the server otherwise.
-3. Set the organizer account on the first-start page. There is no default password.
+3. Set the organizer account on the first-start page. There is no default password. It is changed on
+   the Setup page; one that is forgotten is set again on the server machine with `tpz.exe passwd`.
 4. Follow [docs/competition-setup.md](docs/competition-setup.md) for the rest: creating or importing the
    competition, seating the devices and running the readiness check.
 

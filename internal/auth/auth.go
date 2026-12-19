@@ -1,9 +1,10 @@
 // Package auth holds organizer accounts and sessions (4.1, 21.3, 21.4,
-// 21.6, 22.5). Both live in the competition store's aside tables: they
+// 21.6, 21.8, 22.5). Both live in the competition store's aside tables: they
 // travel with the competition but never enter the log, and a password is
 // stored only as an argon2id hash from which it cannot be recovered. A
 // session token is stored only as its SHA-256, so a copy of the store cannot
-// be used to sign in. Sessions end on sign-out and never through idleness.
+// be used to sign in. Sessions end on sign-out, and with a change of the
+// account's password (21.8), and never through idleness.
 package auth
 
 import (
@@ -53,10 +54,13 @@ var (
 	ErrBadCredential = errors.New("the name or password is wrong")
 	ErrNoSession     = errors.New("the session is not signed in")
 	ErrWeakPassword  = errors.New("the password must be at least 8 characters")
+	ErrNoAccount     = errors.New("no organizer account has that name")
 )
 
-// Session is a signed-in organizer.
+// Session is a signed-in organizer. ID names the session without being its
+// token: the token's hash, which is all the store keeps of it.
 type Session struct {
+	ID       string
 	User     string
 	Created  time.Time
 	LastSeen time.Time
@@ -70,7 +74,7 @@ func FirstStart(q DB) (bool, error) {
 }
 
 // SetFirstCredential creates the organizer account at first start. It is
-// refused once an account exists; ChangePassword is the way after that.
+// refused once an account exists; Change and Reset are the ways after that.
 func SetFirstCredential(q DB, name, password string, now time.Time) error {
 	first, err := FirstStart(q)
 	if err != nil {
@@ -93,20 +97,160 @@ func SetFirstCredential(q DB, name, password string, now time.Time) error {
 	return err
 }
 
-// ChangePassword sets a new password for a user whose current one is given.
-func ChangePassword(q DB, name, current, password string) error {
-	if _, err := verifyUser(q, name, current); err != nil {
-		return err
-	}
+// Change sets a new password for a signed-in organizer who gives the current
+// one (21.8). Every other session of the account ends with it, so that
+// whoever else held the old password is signed out; the session whose token
+// is given stays, and the organizer who made the change goes on working. It
+// returns how many sessions ended.
+//
+// Like Login it takes the store and hashes with no transaction open. The new
+// hash replaces the one the current password was checked against and no
+// other: of two changes at once, the second finds its current password wrong.
+func Change(ctx context.Context, s *store.Store, user, current, password, keep string) (ended int, err error) {
 	if err := checkPassword(password); err != nil {
-		return err
+		return 0, err
 	}
-	h, err := hashPassword(password)
+	var was string
+	err = s.Read(ctx, func(tx *sql.Tx) error {
+		var err error
+		_, was, err = credential(tx, user)
+		return err
+	})
 	if err != nil {
-		return err
+		return 0, err
 	}
-	_, err = q.Exec("UPDATE users SET hash=? WHERE name=?", h, name)
-	return err
+	var hash string
+	err = hashed(ctx, func() error {
+		if err := checkCredential(was, current); err != nil {
+			return err
+		}
+		var err error
+		hash, err = hashPassword(password)
+		return err
+	})
+	if err != nil {
+		return 0, err
+	}
+	err = s.Aside(ctx, func(tx *sql.Tx) error {
+		res, err := tx.Exec("UPDATE users SET hash=? WHERE name=? AND hash=?", hash, user, was)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return ErrBadCredential
+		}
+		ended, err = endSessions(tx, user, tokenHash(keep))
+		return err
+	})
+	return ended, err
+}
+
+// Reset sets a new password for an account without the current one, and ends
+// every session of the account (21.8). It is for the person at the server
+// machine, who can reach the store anyway: the program offers it as a
+// subcommand and the server offers it to no client. It returns how many
+// sessions ended.
+func Reset(ctx context.Context, s *store.Store, user, password string) (ended int, err error) {
+	if err := checkPassword(password); err != nil {
+		return 0, err
+	}
+	var hash string
+	err = hashed(ctx, func() error {
+		var err error
+		hash, err = hashPassword(password)
+		return err
+	})
+	if err != nil {
+		return 0, err
+	}
+	err = s.Aside(ctx, func(tx *sql.Tx) error {
+		res, err := tx.Exec("UPDATE users SET hash=? WHERE name=?", hash, user)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return ErrNoAccount
+		}
+		ended, err = endSessions(tx, user, "")
+		return err
+	})
+	return ended, err
+}
+
+// Account is the account a name given at the server machine means: the one
+// of that name, or with no name the only account there is, so that a
+// forgotten name is no obstacle (21.8). Before the first start there is none.
+func Account(q DB, name string) (string, error) {
+	rows, err := q.Query("SELECT name FROM users ORDER BY name")
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return "", err
+		}
+		if n == name {
+			return n, nil
+		}
+		names = append(names, n)
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	switch {
+	case len(names) == 0:
+		return "", ErrFirstStart
+	case name != "":
+		return "", fmt.Errorf("%w: %q (there is %s)", ErrNoAccount, name, strings.Join(names, ", "))
+	case len(names) > 1:
+		return "", fmt.Errorf("name the account: %s", strings.Join(names, ", "))
+	}
+	return names[0], nil
+}
+
+// OpenSessions is the sessions that are signed in, by Session.ID. Whoever
+// holds something open for a session (the gateway, a connection) asks it to
+// learn that the session has ended, here or from another process.
+func OpenSessions(q DB) (map[string]bool, error) {
+	rows, err := q.Query("SELECT token_hash FROM sessions")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	open := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		open[id] = true
+	}
+	return open, rows.Err()
+}
+
+// endSessions ends a user's sessions but the one kept ("" keeps none).
+func endSessions(q DB, user, keep string) (int, error) {
+	res, err := q.Exec("DELETE FROM sessions WHERE user=? AND token_hash<>?", user, keep)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return int(n), nil
+}
+
+// hashed runs fn in the one turn at hashing a password (see Login), or not
+// at all when the caller has gone before its turn came.
+func hashed(ctx context.Context, fn func() error) error {
+	select {
+	case hashing <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	defer func() { <-hashing }()
+	return fn()
 }
 
 // Login checks a name and password and opens a session, returning the token
@@ -135,14 +279,7 @@ func Login(ctx context.Context, s *store.Store, name, password string, now time.
 	if err != nil {
 		return "", err
 	}
-	select {
-	case hashing <- struct{}{}:
-	case <-ctx.Done():
-		return "", ctx.Err()
-	}
-	err = checkCredential(hash, password)
-	<-hashing
-	if err != nil {
+	if err := hashed(ctx, func() error { return checkCredential(hash, password) }); err != nil {
 		return "", err
 	}
 	var raw [32]byte
@@ -160,7 +297,7 @@ func Login(ctx context.Context, s *store.Store, name, password string, now time.
 	return token, nil
 }
 
-// hashing admits one password hash at a time (see Login).
+// hashing admits one password hash at a time (see Login and hashed).
 var hashing = make(chan struct{}, 1)
 
 // Authenticate resolves a token to its session, touching last_seen. Sessions
@@ -169,9 +306,9 @@ func Authenticate(q DB, token string, now time.Time) (*Session, error) {
 	if token == "" {
 		return nil, ErrNoSession
 	}
-	var s Session
+	s := Session{ID: tokenHash(token)}
 	var created, seen int64
-	err := q.QueryRow("SELECT user, created, last_seen FROM sessions WHERE token_hash=?", tokenHash(token)).Scan(&s.User, &created, &seen)
+	err := q.QueryRow("SELECT user, created, last_seen FROM sessions WHERE token_hash=?", s.ID).Scan(&s.User, &created, &seen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNoSession
 	}
@@ -180,7 +317,7 @@ func Authenticate(q DB, token string, now time.Time) (*Session, error) {
 	}
 	s.Created, s.LastSeen = time.Unix(0, created).UTC(), time.Unix(0, seen).UTC()
 	if now.Sub(s.LastSeen) > time.Minute {
-		q.Exec("UPDATE sessions SET last_seen=? WHERE token_hash=?", now.UnixNano(), tokenHash(token))
+		q.Exec("UPDATE sessions SET last_seen=? WHERE token_hash=?", now.UnixNano(), s.ID)
 	}
 	return &s, nil
 }
@@ -202,15 +339,6 @@ func Sessions(q DB, user string) (int, error) {
 	var n int
 	err := q.QueryRow("SELECT count(*) FROM sessions WHERE user=?", user).Scan(&n)
 	return n, err
-}
-
-// verifyUser checks a name and password inside the caller's transaction.
-func verifyUser(q DB, name, password string) (string, error) {
-	user, hash, err := credential(q, name)
-	if err != nil {
-		return "", err
-	}
-	return user, checkCredential(hash, password)
 }
 
 // credential reads the account a name signs in to and its password hash;

@@ -96,6 +96,25 @@ device. Nothing it does touches a real competition's location.
    its own (4.7).
 6. Run the **readiness check** (Operations → Readiness) and fix everything it fails.
 
+## The organizer's password
+
+To change it, open **Setup → Admin account** in the organizer application, give the current password
+and the new one twice. Every other device signed in with the account is signed out and returns to the
+sign-in page; the device that made the change stays signed in (21.8).
+
+A password that is forgotten cannot be read back from anywhere (21.4). Set a new one on the server
+machine, in a terminal opened in the installation's folder:
+
+```
+tpz passwd
+```
+
+It names the account, which helps when the name is what was forgotten, asks for the new password twice
+without showing it, and signs out every device that was signed in as the organizer. The server can stay
+running and no judge's device is affected. Give `-location <folder>` when the competition's folder is
+not the one called `competition` beside the program. Anybody who can use the server machine can do
+this, so the machine is what has to be kept from others, on the day and afterwards.
+
 ## The evening before
 
 Do the setup with the real devices, seat every one, run one routine per ring, and leave the system
