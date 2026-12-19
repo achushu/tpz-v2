@@ -211,7 +211,7 @@ func TestEventMoveChecksTheDestinationLayout(t *testing.T) {
 	// Ring 2 has no seats at all.
 	err := f.as(store.Actor{Kind: store.ActorUser, ID: "o"}, "", &EventUpdate{ID: iw, Ring: &f.rings[1]})
 	r, ok := IsRejection(err)
-	if !ok || r.Code != CodeConfirmation || !strings.Contains(r.Message, `ring "Ring 2" cannot run iwuf-2024 v1 with its seats`) || !strings.Contains(r.Message, "panel A has 0") {
+	if !ok || r.Code != CodeConfirmation || !strings.Contains(r.Message, `ring "Ring 2" cannot run iwuf-2024 v2 with its seats`) || !strings.Contains(r.Message, "panel A has 0") {
 		t.Fatalf("move into a ring without seats: %v", err)
 	}
 	if l, ok := r.Details.(*Layout); !ok || l.Valid || l.RingID != f.rings[1] {

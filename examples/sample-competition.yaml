@@ -60,25 +60,25 @@ events:
   - key: adv-cq-m
     name: "Advanced Changquan Male"
     ring: ring-1
-    ruleset: { id: iwuf-2024, version: 1 }
+    ruleset: { id: iwuf-2024, version: 2 }
     style: changquan
     labels: { gender: Male, age-group: Adult, experience: Advanced }
   - key: adv-cq-f
     name: "Advanced Changquan Female"
     ring: ring-1
-    ruleset: { id: iwuf-2024, version: 1 }
+    ruleset: { id: iwuf-2024, version: 2 }
     style: changquan
     labels: { gender: Female, age-group: Adult, experience: Advanced }
   - key: int-tjq
     name: "Intermediate Taijiquan"
     ring: ring-1
-    ruleset: { id: iwuf-2024-ab, version: 1 }
+    ruleset: { id: iwuf-2024-ab, version: 2 }
     style: taijiquan
     labels: { experience: Intermediate }
   - key: int-ds
     name: "Intermediate Daoshu"
     ring: ring-1
-    ruleset: { id: iwuf-2024-ab, version: 1 }
+    ruleset: { id: iwuf-2024-ab, version: 2 }
     style: daoshu
     labels: { experience: Intermediate }
   # ---- Ring 2: USWU ten-point ----

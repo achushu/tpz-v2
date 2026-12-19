@@ -253,7 +253,7 @@ func TestIWUFTieBreaksFallThrough(t *testing.T) {
 		return res
 	}
 	// Same final 8.20: A 5.0 + B 2.60 + C 0.60 vs A 5.0 + B 2.80 + C 0.40 → C decides.
-	a := run([]string{"323B 323B", "", "", ""}, []string{"2.60", "2.60", "2.60", "2.60", "2.60"}, "cc")
+	a := run([]string{"323B 324B", "", "", ""}, []string{"2.60", "2.60", "2.60", "2.60", "2.60"}, "cc")
 	b := run([]string{"324C", "", "", ""}, []string{"2.80", "2.80", "2.80", "2.80", "2.80"}, "c")
 	if !a.Final.Equal(*b.Final) {
 		t.Fatalf("finals differ: %s %s", a.Final, b.Final)

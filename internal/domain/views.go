@@ -803,7 +803,10 @@ func countedAgainst(calc *Calculation) (deductions, adjustments []DisplayDeducti
 // engine's own order of marks (design §4.3), whichever panel it is of and
 // whenever its marks arrived. The codes the head judge applied that count on
 // a panel (11.3) belong to no moment of the routine, and follow in the order
-// they were applied.
+// they were applied. Each is listed with what it took off its panel, and one
+// that took nothing, its code having reached its limit for the routine, is
+// left out, so that the list adds up to what the panel lost; the head judge
+// sees those as well (markTimeline).
 func panelDeductions(calc *Calculation) []DisplayDeduction {
 	type standing struct {
 		panel string
@@ -817,12 +820,14 @@ func panelDeductions(calc *Calculation) []DisplayDeduction {
 			continue
 		}
 		for _, g := range c.Marks.Groups {
-			if g.Stands {
+			if g.Stands && !g.Refused() {
 				agreed = append(agreed, standing{p.ID, g})
 			}
 		}
 		for _, h := range c.Marks.HeadJudge {
-			head = append(head, DisplayDeduction{Panel: p.ID, Code: string(h.Code), Value: h.Value.String()})
+			if !h.Refused() {
+				head = append(head, DisplayDeduction{Panel: p.ID, Code: string(h.Code), Value: h.Counted.String()})
+			}
 		}
 	}
 	// A panel's groups are in order already; this places two panels' among
@@ -838,7 +843,7 @@ func panelDeductions(calc *Calculation) []DisplayDeduction {
 	})
 	var deductions []DisplayDeduction
 	for _, d := range agreed {
-		deductions = append(deductions, DisplayDeduction{Panel: d.panel, Code: string(d.group.Code), Value: d.group.Value.String()})
+		deductions = append(deductions, DisplayDeduction{Panel: d.panel, Code: string(d.group.Code), Value: d.group.Counted.String()})
 	}
 	return append(deductions, head...)
 }

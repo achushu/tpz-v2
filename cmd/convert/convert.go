@@ -33,8 +33,8 @@ import (
 // Rulesets the converters name (3.2).
 var (
 	USWU   = domain.RulesetRef{ID: "uswu-ten-point", Version: 1}
-	IWUF   = domain.RulesetRef{ID: "iwuf-2024", Version: 1}
-	IWUFAB = domain.RulesetRef{ID: "iwuf-2024-ab", Version: 1}
+	IWUF   = domain.RulesetRef{ID: "iwuf-2024", Version: 2}
+	IWUFAB = domain.RulesetRef{ID: "iwuf-2024-ab", Version: 2}
 )
 
 // Experience levels as the hosts write them, in display order.

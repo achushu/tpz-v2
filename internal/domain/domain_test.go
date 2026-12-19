@@ -16,8 +16,8 @@ import (
 var (
 	ctx   = context.Background()
 	uswu  = RulesetRef{"uswu-ten-point", 1}
-	iwuf  = RulesetRef{"iwuf-2024", 1}
-	iwufB = RulesetRef{"iwuf-2024-ab", 1}
+	iwuf  = RulesetRef{"iwuf-2024", 2}
+	iwufB = RulesetRef{"iwuf-2024-ab", 2}
 )
 
 // fixture is an open store with a model whose identifiers count up.
@@ -453,7 +453,7 @@ func TestEntryMoveBackAndRulesetChangeRevalidation(t *testing.T) {
 		return nil
 	})
 	// An event's ruleset change is refused while an entry's sheet has no meaning under it.
-	f.refuse(&EventUpdate{ID: iw, Ruleset: &iwufB}, CodeRuleset, "entry iw/reg-1: ruleset iwuf-2024-ab v1 takes no declared content")
+	f.refuse(&EventUpdate{ID: iw, Ruleset: &iwufB}, CodeRuleset, "entry iw/reg-1: ruleset iwuf-2024-ab v2 takes no declared content")
 	// The same codes read under another style are still codes (2.10).
 	f.do(&EventUpdate{ID: iw, Style: ptr("taijiquan")})
 	f.do(&EntryUpdate{ID: en, Declared: &[]string{}})

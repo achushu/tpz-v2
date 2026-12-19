@@ -285,7 +285,7 @@ func (d *displayDay) run() {
 	for i, v := range []string{"2.5", "2.6", "2.4", "2.7"} {
 		d.input(d.judge(4+i), &domain.ScoreSubmit{Entry: a, Value: v})
 	}
-	coded := &domain.AdjustmentAdd{Entry: a, Code: "80"}
+	coded := &domain.AdjustmentAdd{Entry: a, Code: "72"}
 	d.input(head, coded)
 	d.input(head, &domain.AdjustmentAdd{Entry: a, Value: "0.1", Reason: "uniform"})
 	d.input(head, &domain.AdjustmentAdd{Entry: a, Value: "0.1", Time: &domain.AdjustmentTime{Which: domain.TimeOver, Seconds: "2"}})

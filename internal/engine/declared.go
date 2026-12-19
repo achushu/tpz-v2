@@ -108,6 +108,33 @@ func (d *Declaration) FailsWith(i int) []int {
 	return out
 }
 
+// Repeated says, for each element in sheet order, whether it belongs to a
+// combination declared earlier on the sheet: one with the same codes in the
+// same order, in any section. A combination is one group of a section as the
+// sheet writes it, a technique with its connections or a technique alone, so
+// 323B+1 declared twice is repeated at its second place, and 323B+1 beside
+// 323B+4 or 312A+323B+1 is not, although they share a technique.
+func (d *Declaration) Repeated() []bool {
+	out := make([]bool, len(d.Elements))
+	seen := map[string]bool{}
+	for i := 0; i < len(d.Elements); {
+		j := i
+		var key strings.Builder
+		for ; j < len(d.Elements) && d.Elements[j].Section == d.Elements[i].Section && d.Elements[j].Combination == d.Elements[i].Combination; j++ {
+			key.WriteString(string(d.Elements[j].Code))
+			key.WriteByte(' ')
+		}
+		if seen[key.String()] {
+			for k := i; k < j; k++ {
+				out[k] = true
+			}
+		}
+		seen[key.String()] = true
+		i = j
+	}
+	return out
+}
+
 // DeclarationError says what is wrong with a declaration and where (9.4).
 type DeclarationError struct {
 	// Section is 1-based; Token is the offending code or combination, or "".

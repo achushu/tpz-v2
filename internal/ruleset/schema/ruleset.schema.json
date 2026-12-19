@@ -118,7 +118,11 @@
         },
         "positional": { "type": "boolean" },
         "connection-depends-on-techniques": { "type": "boolean" },
-        "mismatch-voids-technique": { "type": "boolean" }
+        "mismatch-voids-technique": { "type": "boolean" },
+        "each-combination-once": {
+          "description": "Whether a combination declared more than once counts at its first attempt only. Optional; false when left out.",
+          "type": "boolean"
+        }
       }
     },
     "dropRule": {
@@ -167,8 +171,12 @@
           "description": "What a connection adds to the technique before it, per language: the landing or stance it ends in, or the step limit between two techniques. Shown on the checklist in place of the full name.",
           "$ref": "#/$defs/names"
         },
+        "limit": {
+          "description": "The most a deduction code takes off its panel in one routine, however often it stands. Deduction tables only. Optional; a code without one is not limited.",
+          "$ref": "#/$defs/decimal"
+        },
         "by-style": {
-          "description": "Overrides per style group, where the rules word, value or grade a code differently per style family, or name other techniques for it. A field left out falls back to the general entry.",
+          "description": "Overrides per style group, where the rules word, value, grade or limit a code differently per style family, or name other techniques for it. A field left out falls back to the general entry.",
           "type": "object",
           "propertyNames": { "$ref": "#/$defs/identifier" },
           "additionalProperties": {
@@ -179,7 +187,8 @@
               "names": { "$ref": "#/$defs/names" },
               "technique": { "$ref": "#/$defs/names" },
               "value": { "$ref": "#/$defs/decimal" },
-              "grade": { "type": "string", "minLength": 1 }
+              "grade": { "type": "string", "minLength": 1 },
+              "limit": { "$ref": "#/$defs/decimal" }
             }
           }
         }

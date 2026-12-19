@@ -290,7 +290,7 @@ func TestCursorRefusesAnEventTheRingCannotRun(t *testing.T) {
 	r := newRing(t)
 	r.do(&RingSeats{Ring: r.ring, Judges: 5, Timekeeper: true}) // IWUF needs 3+1+3
 	err := r.as(r.head, "", &RingNext{cursorCommon: cursorCommon{Ring: r.ring}})
-	rejectedWith(t, err, CodeWrongState, `cannot run "IWUF": its layout for iwuf-2024 v1 is not valid`)
+	rejectedWith(t, err, CodeWrongState, `cannot run "IWUF": its layout for iwuf-2024 v2 is not valid`)
 	// The USWU event runs fine with five seats.
 	if err := r.as(r.head, "", &RingGoto{cursorCommon: cursorCommon{Ring: r.ring}, Entry: r.entries["d"]}); err != nil {
 		t.Fatal(err)

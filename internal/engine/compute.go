@@ -231,6 +231,17 @@ func computePanel(def *ruleset.Definition, p *ruleset.Panel, in Inputs, res *Res
 				mc.AddHeadJudge(a.ID, a.Code, a.Value)
 			}
 		}
+		// A code's limit for the routine, for the event's style family: the
+		// judges' deductions and the head judge's count toward it alike.
+		mc.ApplyLimits(func(code ruleset.Code) *decimal.Decimal {
+			if e := table.Find(code); e != nil {
+				return e.LimitFor(res.StyleGroup)
+			}
+			if e, _ := def.FindDeduction(code); e != nil {
+				return e.LimitFor(res.StyleGroup)
+			}
+			return nil
+		})
 		c.Marks, c.Value = mc, mc.Value
 	case ruleset.InputChecklist:
 		if res.Declaration == nil {

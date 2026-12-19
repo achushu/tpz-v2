@@ -121,7 +121,7 @@ func TestOwnMarkTimeline(t *testing.T) {
 	r.must(r.as(r.judge(1), "", &MarkAdd{Entry: a, Mark: "m1", At: at(12), Code: "10"}))
 	r.must(r.as(r.judge(2), "", &MarkAdd{Entry: a, Mark: "m1", At: at(12.5), Code: "10"}))
 	r.must(r.as(r.judge(1), "", &MarkAdd{Entry: a, Mark: "m2", At: at(20)}))
-	r.must(r.as(r.head, "", &AdjustmentAdd{Entry: a, Code: "80"}))
+	r.must(r.as(r.head, "", &AdjustmentAdd{Entry: a, Code: "72"}))
 	// The head judge's graph has all four marks from the panel's earliest, the
 	// agreement that stands and the head judge's own deduction (11.14).
 	hj := markTimelines(r.calc(a))

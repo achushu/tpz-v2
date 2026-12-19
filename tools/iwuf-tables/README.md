@@ -19,5 +19,10 @@ Inputs:
 - `time_section.yaml`, `examples_iwuf.yaml`, `examples_ab.yaml`: the adjustments, time limits and worked
   examples, written by hand.
 
+The generator writes version 2 of both definitions (task 86, the rules audit of 19 December 2026).
+Version 1 is no longer shipped, and nothing here writes it. What the audit corrected in v1's data is
+corrected in `gen_iwuf.py` after the tables are loaded (the grade of the nanquan 323B+324C, the
+heading of code 84, the taiji limits), never in the generated YAML.
+
 Run `gen_iwuf.py` with Python 3.11+ (it uses `pypdf` only through `parse_deductions.py`); paths at the
 top of each script point at the inputs. Afterwards run `tpz validate` on both files and `go test ./...`.

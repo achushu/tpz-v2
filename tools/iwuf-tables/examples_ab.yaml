@@ -8,26 +8,26 @@ examples:
         "3": [{ at: 13.5s, code: 30 }, { at: 30s }]
       B: { "1": "2.60", "2": "2.70", "3": "2.65", "4": "2.80", "5": "2.50", head: "2.70" }
     expect:
-      result: "9.26"   # 6.6 + 2.663 = 9.263
-      components: { A: "6.6", B: "2.663" }
+      result: "9.262"   # 6.6 + 2.662; B is 2.6625 cut off at three places
+      components: { A: "6.6", B: "2.662" }
 
-  - name: "D9, D13: the head judge's B score makes five, and a choreography code comes off the A score"
+  - name: "D9, D13: the head judge's B score makes five, and a choreography code comes off the result, not the A score"
     style: changquan
     inputs:
       B: { "1": "2.60", "2": "2.70", "3": "2.65", "4": "2.80", head: "2.50" }
     adjustments:
       - { code: 86, value: "0.5", reason: "No music" }
     expect:
-      result: "9.15"   # A 7.0 − 0.5 = 6.5; 6.5 + 2.650
-      components: { A: "6.5", B: "2.650" }
+      result: "9.150"   # 7.0 + 2.650 − 0.5
+      components: { A: "7.0", B: "2.650" }
 
-  - name: "11.3: a deduction code applied by the head judge alone is a deduction of the A score, an A-panel code and a choreography code alike; an amount with a reason is an adjustment of the result"
+  - name: "11.3: an A-panel code applied by the head judge alone is a deduction of the A score; a choreography code, and an amount with a reason, are adjustments of the result"
     style: changquan
     inputs:
       A:
         # Judges 1 and 2 agree on code 30 (0.1). No judge marked the fall: the
-        # head judge applies 72 (0.3), which needs no agreement, and the
-        # choreography code 80 (0.2).
+        # head judge applies 72 (0.3), which needs no agreement and comes off
+        # the A score. The choreography code 80 (0.2) comes off the result.
         "1": [{ at: 10s, code: 30 }]
         "2": [{ at: 11s, code: 30 }]
       B: { "1": "2.50", "2": "2.50", "3": "2.50", "4": "2.50", "5": "2.50" }
@@ -36,13 +36,33 @@ examples:
       - { code: 80, value: "0.2", reason: "80 Missing compulsory technique" }
       - { value: "0.1", reason: "Under time by 1 s: 0.1 per 2 s started" }
     expect:
-      result: "8.80"   # A 7.0 − 0.1 − 0.3 − 0.2 = 6.4; 6.4 + 2.500 − 0.1
-      components: { A: "6.4", B: "2.500" }
+      result: "8.800"   # A 7.0 − 0.1 − 0.3 = 6.6; 6.6 + 2.500 − 0.2 − 0.1
+      components: { A: "6.6", B: "2.500" }
+
+  - name: "D8: B is the mean cut off at three places, and the result is the sum, not rounded"
+    style: changquan
+    inputs:
+      # drop 2.65 and 2.50; (2.61 + 2.62 + 2.62) / 3 = 2.61666… → 2.616; 9.616
+      B: { "1": "2.61", "2": "2.62", "3": "2.62", "4": "2.65", "5": "2.50" }
+    expect:
+      result: "9.616"
+      components: { B: "2.616" }
+
+  - name: "Table 10-1-3: in a taiji routine a hand technique loses 0.3 at most, however often it is marked"
+    style: taijiquan
+    inputs:
+      A:
+        "1": [{ at: 10s, code: "05" }, { at: 20s, code: "05" }, { at: 30s, code: "05" }, { at: 40s, code: "05" }]
+        "2": [{ at: 11s, code: "05" }, { at: 21s, code: "05" }, { at: 31s, code: "05" }, { at: 41s, code: "05" }]
+      B: { "1": "2.50", "2": "2.50", "3": "2.50", "4": "2.50", "5": "2.50" }
+    expect:
+      result: "9.200"
+      components: { A: "6.7" }
 
   - name: "No marks: quality of movements is the full 7.0"
     style: taijiquan
     inputs:
       B: { "1": "2.50", "2": "2.50", "3": "2.50", "4": "2.50", "5": "2.50" }
     expect:
-      result: "9.50"
+      result: "9.500"
       components: { A: "7.0", B: "2.500" }

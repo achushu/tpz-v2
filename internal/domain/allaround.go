@@ -199,10 +199,15 @@ func (m *Model) BuildAllAround(q DB, cfg AllAroundConfig, events []*EventStandin
 			return vi.GreaterThan(vj)
 		})
 		st.Count = len(st.Scores)
+		// The total is shown with the places of the scores it adds, and never
+		// fewer than two: a sum of three-place results is exact as shown, so
+		// two different totals never read alike (24.2).
+		places := int32(2)
 		for i := range st.Scores {
 			if i < cfg.Count {
 				st.Scores[i].Counted = true
 				v, _ := decimal.NewFromString(st.Scores[i].Value)
+				places = max(places, -v.Exponent())
 				st.total = st.total.Add(v)
 				st.placings = append(st.placings, st.Scores[i].Placing)
 				if st.Scores[i].Status == ResultUnderReview {
@@ -210,7 +215,7 @@ func (m *Model) BuildAllAround(q DB, cfg AllAroundConfig, events []*EventStandin
 				}
 			}
 		}
-		st.Total = st.total.StringFixed(2)
+		st.Total = st.total.StringFixed(places)
 		st.Qualified = st.Count >= cfg.Minimum
 		// The group (24.1, 24.7).
 		comp, _ := GetCompetitor(q, id)

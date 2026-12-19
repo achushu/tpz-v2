@@ -39,7 +39,7 @@ var aggregationFields = map[string][]string{
 	AggTrimmedMean:      {"drop", "rounding"},
 	AggTimedAgreement:   {"window", "minimum", "base"},
 	AggElementAgreement: {"minimum", "untouched"},
-	AggCappedSum:        {"caps", "positional", "connection-depends-on-techniques", "mismatch-voids-technique", "rounding"},
+	AggCappedSum:        {"caps", "positional", "connection-depends-on-techniques", "mismatch-voids-technique", "each-combination-once", "rounding"},
 }
 
 // InputKinds returns the input kinds the engine implements.
@@ -80,6 +80,9 @@ func (a Aggregation) setFields() []string {
 	}
 	if a.MismatchVoidsTechnique != nil {
 		out = append(out, "mismatch-voids-technique")
+	}
+	if a.EachCombinationOnce != nil {
+		out = append(out, "each-combination-once")
 	}
 	return out
 }

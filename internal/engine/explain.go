@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/shopspring/decimal"
+
 	"tpz/internal/ruleset"
 )
 
@@ -40,7 +42,7 @@ func (r *Result) Explain(def *ruleset.Definition) []string {
 					seats = append(seats, mk.Position.String())
 				}
 				if g.Stands {
-					add("  code %s −%s: positions %s agreed", g.Code, g.Value, strings.Join(seats, ", "))
+					add("  code %s −%s: positions %s agreed%s", g.Code, g.Value, strings.Join(seats, ", "), limited(g.Value, g.Counted))
 				} else {
 					add("  code %s from position %s: no agreement", g.Code, seats[0])
 				}
@@ -49,7 +51,10 @@ func (r *Result) Explain(def *ruleset.Definition) []string {
 				add("  %d mark(s) without a code ignored", len(m.Uncoded))
 			}
 			for _, h := range m.HeadJudge {
-				add("  code %s −%s: head judge", h.Code, h.Value)
+				add("  code %s −%s: head judge%s", h.Code, h.Value, limited(h.Value, h.Counted))
+			}
+			for _, l := range m.Limits {
+				add("  code %s: at most %s in one routine; %s of the %s above not taken", l.Code, l.Limit, l.Refused, l.Marked)
 			}
 		case c.Elements != nil:
 			e := c.Elements
@@ -58,6 +63,9 @@ func (r *Result) Explain(def *ruleset.Definition) []string {
 				line := fmt.Sprintf("  %s (%s) %s", el.Code, el.Declared, el.Status)
 				if el.VoidedBy != nil {
 					line += " by " + string(el.VoidedBy.Code)
+				}
+				if el.Status == StatusRepeated {
+					line += ": the combination was declared before and counts once"
 				}
 				if el.Status == StatusConfirmed {
 					line += fmt.Sprintf(": earned %s", el.Earned)
@@ -87,6 +95,18 @@ func (r *Result) Explain(def *ruleset.Definition) []string {
 		add("no result: waiting on %s", strings.Join(r.Missing, ", "))
 	}
 	return lines
+}
+
+// limited says what a code's limit did to one of its deductions, "" for a
+// deduction taken in full.
+func limited(value, counted decimal.Decimal) string {
+	switch {
+	case counted.Cmp(value) >= 0:
+		return ""
+	case counted.Sign() <= 0:
+		return ", not taken: the code's limit was reached"
+	}
+	return fmt.Sprintf(", %s taken: the code's limit was reached", counted)
 }
 
 func scoreList(scores []Score) string {

@@ -171,7 +171,7 @@ func TestDisplayDeductionsInOrderOfOccurrence(t *testing.T) {
 	r.goTo(a)
 	// The head judge's code is applied first of all, and code 10, which
 	// occurred last, is marked first.
-	r.must(r.as(r.head, "", &AdjustmentAdd{Entry: a, Code: "80"}))
+	r.must(r.as(r.head, "", &AdjustmentAdd{Entry: a, Code: "72"}))
 	r.must(r.as(r.judge(1), "", &MarkAdd{Entry: a, Mark: "late", At: at(40), Code: "10"}))
 	r.must(r.as(r.judge(2), "", &MarkAdd{Entry: a, Mark: "late", At: at(41), Code: "10"}))
 	r.must(r.as(r.judge(3), "", &MarkAdd{Entry: a, Mark: "mid", At: at(21), Code: "20"}))
@@ -187,14 +187,14 @@ func TestDisplayDeductionsInOrderOfOccurrence(t *testing.T) {
 	}
 	r.do(&CompetitionUpdate{Settings: Settings{SettingDisplayLiveDeductions: true}})
 	v := r.display()
-	if len(v.Current) != 1 || v.Current[0].Live == nil || codes(v.Current[0].Live.Deductions) != "30 20 10 80" {
+	if len(v.Current) != 1 || v.Current[0].Live == nil || codes(v.Current[0].Live.Deductions) != "30 20 10 72" {
 		t.Fatalf("live deductions %+v", v.Current)
 	}
 	for i, val := range []string{"2.5", "2.6", "2.4", "2.7"} {
 		r.must(r.as(r.judge(4+i), "", &ScoreSubmit{Entry: a, Value: val}))
 	}
 	r.publish(a)
-	if got := codes(queued(t, r.display(), a).Deductions); got != "30 20 10 80" {
+	if got := codes(queued(t, r.display(), a).Deductions); got != "30 20 10 72" {
 		t.Errorf("the result's deductions %q", got)
 	}
 }
@@ -244,8 +244,8 @@ func TestDisplayLiveDeductionsAndDifficulty(t *testing.T) {
 		t.Fatalf("live deductions %+v", p)
 	}
 	// The head judge's own deduction on the panel shows with them (11.3).
-	r.must(r.as(r.head, "", &AdjustmentAdd{Entry: a, Code: "80"}))
-	if p := live(); p == nil || len(p.Deductions) != 2 || p.Deductions[1].Code != "80" {
+	r.must(r.as(r.head, "", &AdjustmentAdd{Entry: a, Code: "72"}))
+	if p := live(); p == nil || len(p.Deductions) != 2 || p.Deductions[1].Code != "72" {
 		t.Errorf("with the head judge's %+v", p)
 	}
 

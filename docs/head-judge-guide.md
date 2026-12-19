@@ -78,11 +78,17 @@ itself after ten seconds; a message from the organizer, a warning and an error s
    taken off until you publish.
    - **Add deduction**, under the A panel's title and above its list of matched deductions: type a deduction code (`70A` or `70a`: codes
      are taken in either case), read its value and name beside the box, and press **Add** or Enter.
-     In IWUF events a deduction added by its code — an A-panel code or a choreography code (80 to
-     86) — counts as a deduction of the **A score**, as if the panel had agreed on it: the A
-     component drops, the explanation lists it under A as the head judge's, and the A panel's graph
-     names it under *Head judge's deductions* as a badge, and it is not listed among the adjustments. Hover over the
-     badge for its code, value and description; the **×** on the badge deletes that deduction.
+     In IWUF events an A-panel code added this way counts as a deduction of the **A score**, as if
+     the panel had agreed on it: the A component drops, the explanation lists it under A as the head
+     judge's, and the A panel's graph names it under *Head judge's deductions* as a badge, and it is
+     not listed among the adjustments. Hover over the badge for its code, value and description; the
+     **×** on the badge deletes that deduction. A choreography code (80 to 86) is yours alone and
+     comes off the **final score**, not the A score: it is listed under **Adjustments**, as a time
+     deduction is.
+     In a taiji event each of the codes 01, 02, 04, 05 and 06 takes at most 0.3 off the A score in
+     one routine. The graph still shows every deduction the judges agreed on and every one you
+     added, and the explanation says how much of them was not taken; the display lists only the
+     ones that counted.
    - **Add time deduction**, under the timer, opens the time deduction: enter the amount,
      choose **Over** or **Under**, and give the seconds. Over or under and the seconds are filled
      in from the timer when it shows the routine outside the limits (the timer's panel names the

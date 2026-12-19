@@ -318,27 +318,27 @@ func TestIWUFMarksChecklistsAndPublish(t *testing.T) {
 	if c.Result.Components["C"].Value.String() != "0.65" || c.Result.Components["B"].Value.String() != "2.55" {
 		t.Errorf("C = %s, B = %s", c.Result.Components["C"].Value, c.Result.Components["B"].Value)
 	}
-	// 4.9 + 2.55 + 0.65 = 8.10
-	if c.Final() != "8.10" {
+	// 4.9 + 2.55 + 0.65 = 8.100
+	if c.Final() != "8.100" {
 		t.Errorf("final %s: %v", c.Final(), c.Result.Explain(c.Def))
 	}
 	// Time: 1m20s–1m35s for changquan; 1m38.5s is 3.5 s over: two periods, 0.2 offered, not applied (6.7).
 	r.must(r.as(r.tk, "", &TimerStart{Entry: a, At: at(100)}))
 	r.must(r.as(r.tk, "", &TimerStop{Entry: a, At: at(198.5)}))
 	c = r.calc(a)
-	if c.Time == nil || c.Time.Deduction.String() != "0.2" || c.Final() != "8.10" {
+	if c.Time == nil || c.Time.Deduction.String() != "0.2" || c.Final() != "8.100" {
 		t.Errorf("time %+v final %s", c.Time, c.Final())
 	}
 	// The head judge applies it by code 73? No: by amount with the suggested reason, then a code from the tables.
 	r.must(r.as(r.head, "", &AdjustmentAdd{Entry: a, Value: c.Time.Deduction.String(), Reason: c.Time.Reason}))
 	r.must(r.as(r.head, "", &AdjustmentAdd{Entry: a, Code: "80"})) // choreography table, 0.2
 	c = r.calc(a)
-	if c.Final() != "7.70" || !strings.Contains(c.Inputs.Adjustments[1].Reason, "80 ") {
+	if c.Final() != "7.700" || !strings.Contains(c.Inputs.Adjustments[1].Reason, "80 ") {
 		t.Errorf("final %s adjustments %+v", c.Final(), c.Inputs.Adjustments)
 	}
-	// The time deduction has no code and comes off the result; the choreography code is of a table
-	// the A panel names in head-judge-codes, so it comes off the A score (11.3).
-	if hj := c.Result.Components["A"].Marks.HeadJudge; len(hj) != 1 || hj[0].Code != "80" || c.Result.AdjustmentTotal.String() != "0.2" {
+	// The time deduction has no code, and the choreography code is of a table no panel claims:
+	// both come off the result, and neither off the A score (11.3, D13).
+	if hj := c.Result.Components["A"].Marks.HeadJudge; len(hj) != 0 || c.Result.AdjustmentTotal.String() != "0.4" {
 		t.Errorf("head judge's panel deductions %+v, adjustment total %s", hj, c.Result.AdjustmentTotal)
 	}
 	// Reopen the whole C panel: judge 9 revises; the clear confirmation names what goes.
@@ -346,15 +346,16 @@ func TestIWUFMarksChecklistsAndPublish(t *testing.T) {
 	r.must(r.as(r.judge(9), "", &ChecklistSubmit{Entry: a, Outcomes: []engine.Outcome{engine.Confirmed, engine.Confirmed, engine.Confirmed}}))
 	// Reopening the A panel withdraws its judges' Done and leaves their marks (8.8, 11.8).
 	r.must(r.as(r.head, "", &PanelReopen{Entry: a, Panel: "A"}))
-	if c := r.calc(a); len(c.Inputs.Dones) != 0 || len(c.Inputs.Marks) != 3 || c.Result.Components["A"].Value.String() != "4.7" {
+	if c := r.calc(a); len(c.Inputs.Dones) != 0 || len(c.Inputs.Marks) != 3 || c.Result.Components["A"].Value.String() != "4.9" {
 		t.Errorf("after reopening A: %d dones %d marks A=%s", len(c.Inputs.Dones), len(c.Inputs.Marks), c.Result.Components["A"].Value)
 	}
 	err = r.as(r.head, "", &PanelClear{Entry: a, Panel: "A"})
 	rejectedWith(t, err, CodeConfirmation, "3 mark(s)")
 	r.must(r.as(r.head, "", &PanelClear{Entry: a, Panel: "A", Confirm: Confirmed}))
 	c = r.calc(a)
-	// The judges' marks go; the head judge's code 80 is an adjustment of theirs and stays (5.0 − 0.2).
-	if len(c.Inputs.Marks) != 0 || len(c.Inputs.Dones) != 0 || c.Result.Components["A"].Value.String() != "4.8" {
+	// The judges' marks go, and the A score is whole again; the head judge's code 80 is an
+	// adjustment of the result and stays.
+	if len(c.Inputs.Marks) != 0 || len(c.Inputs.Dones) != 0 || c.Result.Components["A"].Value.String() != "5" || len(c.Inputs.Adjustments) != 2 {
 		t.Errorf("after clearing A: %d marks %d dones A=%s", len(c.Inputs.Marks), len(c.Inputs.Dones), c.Result.Components["A"].Value)
 	}
 	// Publish: problems name the three A seats (not Done, every mark coded) and nothing else.
@@ -362,12 +363,12 @@ func TestIWUFMarksChecklistsAndPublish(t *testing.T) {
 	if len(conf.Problems) != 3 || !strings.Contains(conf.Problems[0].Message, "Judge 1 (A1) has not given Done") {
 		t.Errorf("problems %+v", conf.Problems)
 	}
-	if conf.Result != "7.80" { // 5 + 2.55 + 0.65 - 0.4
+	if conf.Result != "7.800" { // 5 + 2.55 + 0.65 - 0.4
 		t.Errorf("result %s", conf.Result)
 	}
-	// The display lists the deductions of a panel's score, here the head
-	// judge's code 80 on the A panel (the judges' marks were cleared), apart
-	// from the adjustments of the result, here the time deduction (14.3).
+	// The display lists the deductions of a panel's score, here none (the
+	// judges' marks were cleared), apart from the adjustments of the result,
+	// here the time deduction and the head judge's choreography code 80 (14.3).
 	r.read(func(tx *sql.Tx) error {
 		v, err := r.m.BuildDisplayView(tx, r.ring)
 		if err != nil {
@@ -378,11 +379,11 @@ func TestIWUFMarksChecklistsAndPublish(t *testing.T) {
 		}
 		for _, dr := range []DisplayResult{*v.LastResult, v.Queue[0]} {
 			// The result says which ruleset it is shown by: the event on the floor may be another (14.3).
-			if dr.Ruleset.ID != "iwuf-2024" || dr.Ruleset.Version != 1 {
+			if dr.Ruleset.ID != "iwuf-2024" || dr.Ruleset.Version != 2 {
 				t.Errorf("display result's ruleset %+v", dr.Ruleset)
 			}
 			ds, as := dr.Deductions, dr.Adjustments
-			if len(ds) != 1 || ds[0].Panel != "A" || ds[0].Code != "80" || len(as) != 1 || as[0].Code != "" || as[0].Value != "0.2" || as[0].Reason == "" {
+			if len(ds) != 0 || len(as) != 2 || as[0].Code != "" || as[0].Value != "0.2" || as[0].Reason == "" || as[1].Code != "80" || as[1].Value != "0.2" {
 				t.Errorf("display deductions %+v adjustments %+v", ds, as)
 			}
 		}
@@ -400,7 +401,7 @@ func TestIWUFMarksChecklistsAndPublish(t *testing.T) {
 		return ds
 	}
 	ds := deductions()
-	if s := ds[a]; len(ds) != 1 || len(s.Deductions) != 1 || s.Deductions[0].Panel != "A" || s.Deductions[0].Code != "80" || len(s.Adjustments) != 1 || s.Adjustments[0].Value != "0.2" {
+	if s := ds[a]; len(ds) != 1 || len(s.Deductions) != 0 || len(s.Adjustments) != 2 || s.Adjustments[0].Value != "0.2" || s.Adjustments[1].Code != "80" {
 		t.Errorf("standings' deductions %+v", ds)
 	}
 	// A result under review lists none: its inputs are being changed.
@@ -427,7 +428,7 @@ func TestDeclarationCorrectionDiscardsChecklists(t *testing.T) {
 	r.do(&EntryUpdate{ID: a, Declared: &[]string{}})
 	r.must(r.as(r.judge(4), "", &ScoreSubmit{Entry: a, Value: "2.5"}))
 	c = r.calc(a)
-	if c.Result.DeclarationProblem == nil || c.Result.Components["C"].Value.String() != "0" || c.Final() != "7.50" {
+	if c.Result.DeclarationProblem == nil || c.Result.Components["C"].Value.String() != "0" || c.Final() != "7.500" {
 		t.Errorf("without declaration: %+v final %s", c.Result.DeclarationProblem, c.Final())
 	}
 	err = r.as(r.judge(8), "", &ChecklistSubmit{Entry: a})

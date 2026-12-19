@@ -544,7 +544,17 @@ span.mark { font-size: .8rem; margin-left: 6px; padding: 1px 6px; border-radius:
 .issued code { background: var(--bg); padding: 4px 8px; border-radius: 6px; user-select: all; }
 .export-bar select { font: inherit; padding: 6px; border-radius: 8px; border: 1px solid var(--line); }
 a.btn { display: inline-flex; align-items: center; text-decoration: none; color: var(--fg); }
-@media (max-width: 700px) { .results-head h1 { font-size: 1.1rem; } .standings-table td.muted.small { display: none; } .results-main { padding: 8px; } }
+/* A narrow screen leaves out the bib and team and the organizer's tie-break values: a heading goes
+   with its cells (wide-only is on both), or every value would stand under the heading before its
+   own. A table still wider than its card is scrolled inside the card, and the page keeps its width. */
+@media (max-width: 700px) {
+  .results-head h1 { font-size: 1.1rem; } .results-main { padding: 8px; }
+  .standings-table .wide-only { display: none; }
+  .standings-table th, .standings-table td { padding: 5px; }
+  .standings-table td.rank { width: 2.2em; }
+  .standings-table span.mark { border-radius: 8px; }
+  .event-standings, .all-around { overflow-x: auto; }
+}
 
 /* venue board (14.7) */
 .disp.venue .venue-grid { display: grid; gap: 2vw; flex: 1; align-content: start; }

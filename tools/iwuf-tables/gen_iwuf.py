@@ -20,6 +20,24 @@ time_section = io.open(SP + 'time_section.yaml', encoding='utf-8').read().rstrip
 # taiji tables name it (organizer's decision, 3 December 2026).
 nandu['changquan']['312A'].update(en='Jumping Front Slap Kick', zh='腾空飞脚')
 
+# Version 2 of both definitions: the corrections of the rules audit of
+# 19 December 2026 (specs/rules-audit-fix.md, task 86).
+VERSION = 2
+
+# Table 10-3-8 puts the nanquan 323B+324C in the D column, as Table 10-3-7 puts
+# the changquan one; v1's table has it a grade lower. The wording stays the
+# nanquan table's.
+conn['nanquan']['323B+324C'].update(value=0.25, grade='D')
+
+# Table 10-4-1 lists code 84 under "Compulsory Routines:", a heading v1's names
+# leave out; codes 81 and 82 carry it already.
+ded['84'].update(en='Compulsory Routines: ' + ded['84']['en'], zh='规定套路：' + ded['84']['zh'])
+
+# Table 10-1-3, deduction standards (2.1.2): in one taiji routine each of fist,
+# palm, sword fingers, hand techniques and body posture loses 0.3 at most,
+# however often its error is marked.
+TAIJI_LIMIT = {'01': '0.3', '02': '0.3', '04': '0.3', '05': '0.3', '06': '0.3'}
+
 TECHNIQUE_CODES = set(c for style in nandu.values() for c in style)
 
 def connection_short(c, e):
@@ -102,6 +120,7 @@ def a_deductions():
     emit('    # 10-1-6 (other errors) of the 2024 rules. The general wording covers every')
     emit('    # family; by-style gives the family\'s own wording where it differs.')
     emit('    # technique is the tables\' Technique Name column: the hint shown for a code.')
+    emit('    # limit is the most a code takes off in one routine (Table 10-1-3, 2.1.2).')
     emit('    kind: deduction')
     emit('    codes:')
     codes = [c for c in ded if c not in ('00',) and code_key(c)[0] < 80]
@@ -121,13 +140,15 @@ def a_deductions():
                 en = '; '.join(clean(x, v1_en, 'en') for x in b['en'])
                 zh = '；'.join(clean(x, v1_zh, 'zh') for x in b['zh'])
                 tech = ', technique: %s' % technique(techniques[g][c]) if c in techniques[g] else ''
-                emit('          %s: { names: { en: %s, zh: %s }%s }' % (g, q(en), q(zh), tech))
+                limit = ', limit: %s' % q(TAIJI_LIMIT[c]) if g == 'taiji' and c in TAIJI_LIMIT else ''
+                emit('          %s: { names: { en: %s, zh: %s }%s%s }' % (g, q(en), q(zh), tech, limit))
+        assert c not in TAIJI_LIMIT or 'taiji' in dict(styles), c
 
 def choreography():
     emit('  choreography:')
-    emit('    # Table 10-4-1 of the 2024 rules: the head judge\'s own codes (11.3). Panel A')
-    emit('    # names this table in head-judge-codes, so a code applied from it comes off')
-    emit('    # the A score.')
+    emit('    # Table 10-4-1 of the 2024 rules: the head judge\'s own codes (11.3). No panel')
+    emit('    # claims this table, so a code applied from it comes off the result, as the')
+    emit('    # time deduction does (Articles 26 and 27).')
     emit('    kind: deduction')
     emit('    codes:')
     for c in sorted((c for c in ded if 80 <= code_key(c)[0] <= 86), key=code_key):
@@ -206,7 +227,6 @@ PANEL_A = """  - id: A
     label: Quality of movements
     input: timed-marks
     codes: a-deductions
-    head-judge-codes: [choreography]   # 11.3: the head judge's choreography codes come off the A score
     minimum-positions: 3      # D23: exactly three A judges
     default-size: 3
     sizes: [3]
@@ -229,7 +249,7 @@ PANEL_B = """  - id: B
         drop:
           - { sizes: ["1-4"], count: 0 }
           - { sizes: ["5+"], count: 1 }
-        rounding: { places: 3, mode: half-up }   # D8; the rules show B to three places"""
+        rounding: { places: 3, mode: down }   # D8, Article 24 §2: three places, the rest discarded"""
 
 PANEL_C = """  - id: C
     label: Difficulty
@@ -247,6 +267,7 @@ PANEL_C = """  - id: C
         positional: true
         connection-depends-on-techniques: true
         mismatch-voids-technique: true
+        each-combination-once: true   # Article 22 §2.3: a value is counted only once
         rounding: { places: 2, mode: half-up }"""
 
 def header(id_, name, note):
@@ -256,7 +277,7 @@ def header(id_, name, note):
 # D1–D9, D13 and D23 in requirements.md and the 2024 rules in ref/.
 format: 1
 id: {id_}
-version: 1
+version: {VERSION}
 name: {name}
 authority: IWUF
 edition: "2024"
@@ -291,7 +312,7 @@ iwuf = '\n\n'.join([
     'head-judge-panel: B   # D9',
     TABLES,
     'declared-content: { sections: 4, elements: [difficulty], connections: [connections] }   # D13',
-    'result:\n  formula: "A + B + C - adjustments"\n  rounding: { places: 2, mode: half-up }   # D8\n' + time_section,
+    'result:\n  formula: "A + B + C - adjustments"\n  rounding: { places: 3, mode: down }   # D8, Articles 25 and 27: the sum, not rounded\n' + time_section,
     """tie-breaks:   # D7, Article 14 §5.1
   - { value: result, direction: higher }
   - { value: component, panel: C, direction: higher }
@@ -308,7 +329,7 @@ ab = '\n\n'.join([
     'panels:\n' + PANEL_A % '7.0' + '\n' + PANEL_B,
     'head-judge-panel: B   # D9',
     TABLES,
-    'result:\n  formula: "A + B - adjustments"\n  rounding: { places: 2, mode: half-up }   # D8\n' + time_section,
+    'result:\n  formula: "A + B - adjustments"\n  rounding: { places: 3, mode: down }   # D8, Articles 25 and 27: the sum, not rounded\n' + time_section,
     """tie-breaks:   # D7, Article 14 §5.2
   - { value: result, direction: higher }
   - { value: component, panel: B, direction: higher }

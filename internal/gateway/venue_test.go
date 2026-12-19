@@ -28,7 +28,7 @@ import (
 
 var (
 	uswuRef = domain.RulesetRef{ID: "uswu-ten-point", Version: 1}
-	iwufRef = domain.RulesetRef{ID: "iwuf-2024", Version: 1}
+	iwufRef = domain.RulesetRef{ID: "iwuf-2024", Version: 2}
 )
 
 type venue struct {

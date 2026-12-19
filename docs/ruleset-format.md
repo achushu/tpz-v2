@@ -91,7 +91,7 @@ Rules:
   | `trimmed-mean` | `drop` (count of highest and of lowest dropped, per count of scores), `rounding` |
   | `timed-agreement` | `window`, `minimum` (agreeing judges per panel size), `base` |
   | `element-agreement` | `minimum` (confirming judges per panel size), `untouched` (`confirmed` or `failed`) |
-  | `capped-sum` | `caps` (per class: `technique`, `connection`), `positional`, `connection-depends-on-techniques`, `mismatch-voids-technique`, `rounding` |
+  | `capped-sum` | `caps` (per class: `technique`, `connection`), `positional`, `connection-depends-on-techniques`, `mismatch-voids-technique`, `rounding`, and optionally `each-combination-once` |
 
 - **Every size needs a rule, exactly one (10.5).** For `timed-marks` and `checklist` panels the rule
   sets in `minimum` must together cover `sizes` without overlapping. For `score` panels the panel size is
@@ -116,6 +116,7 @@ code-tables:
         technique: { en: "Fist", zh: "拳" }   # optional: the technique the code belongs to
         by-style:                        # optional overrides per style group
           nanquan: { names: { en: "Fist not clenched", zh: "拳不紧" }, technique: { en: "Fist; Tiger's Claw" } }
+          taiji: { names: { en: "Face of fist uneven", zh: "拳面不平" }, limit: "0.3" }   # optional: see below
   difficulty:
     kind: difficulty
     grades: [A, B, C]                    # lowest first; needed when codes carry grades
@@ -139,6 +140,15 @@ Codes are unique within a table and values are not negative. A code's `grade` mu
 table's `grades`. Difficulty codes are techniques and connection codes are connections; `class` may
 repeat that but not contradict it. `by-style` keys must be style groups; a field left out of an
 override falls back to the general entry, so wording, value and grade can each vary per family.
+
+A deduction code may carry a `limit`, on the code or in a `by-style` entry (the style group's own
+comes first): the most the code takes off its panel in one routine, however often it stands. The
+deductions of a limited code are taken in order, the judges' agreed ones as they occurred and then
+those the head judge applied by the code, and each takes what is left under the limit: its value,
+part of it, or nothing. The head judge sees every one of them and the explanation says what was not
+taken; a display lists only what counted. A limit is greater than zero and a step of the result's
+adjustment `increment`; it belongs to deduction tables only, and a code without one is not limited.
+The shipped IWUF definitions limit five codes to 0.3 for the taiji family (2024 rules, Table 10-1-3).
 
 A deduction code's `names` are what is deducted for; `technique` names the technique or techniques
 the code belongs to, where the rules give them. When a judge or the head judge enters a code, the
@@ -188,6 +198,16 @@ connection fails no technique, and a failed technique fails no other technique. 
 checklists are computed as they are written, so write a connection beside a failed technique as
 `failed`.
 
+With `each-combination-once: true` on the same step, a combination declared more than once counts at
+its first attempt only (IWUF 2024, Article 22 §2.3). A combination is one group of a section as the
+sheet writes it: a technique with its connections (`323B+1`, `312A+323B+1`) or a technique alone
+(`244A`). Two are the same when their codes are the same in the same order, in any section. Every
+element of the later one is *repeated*: it earns nothing, whether the first attempt stood or failed,
+adds nothing toward a cap, voids nothing and is left out of the grade profile. Combinations that
+differ are never repeats, even when they share a technique or one is part of the other: `323B+1` and
+`323B+4` both count in full, and so do `312A+323B+1` and a later `323B+1`. The flag may be left out,
+which is `false`: every declared element is then valued.
+
 ### result
 
 ```yaml
@@ -215,9 +235,11 @@ The head judge may apply any code of any deduction table by typing it (11.3). It
 in a table a `timed-marks` panel claims — the table it names as its `codes`, or one it lists under
 `head-judge-codes` — counts as a deduction of that panel's component, without agreement, and is not
 part of `adjustments`; a code found in a table no panel claims is an adjustment. The shipped IWUF
-definitions list `choreography` under panel A's `head-judge-codes`, so every code the head judge
-applies comes off the A score. With the formula above the result is the same either way; the
-component, and anything that reads it, is not. An example's `adjustments` follow the same rule.
+definitions, from version 2, list no table under `head-judge-codes`: an A-panel code the head judge
+applies comes off the A score, and a choreography code is an adjustment of the result, as the time
+deduction is (2024 rules, Articles 26 and 27). With the formula above the result is the same either
+way; the component, and anything that reads it, is not. An example's `adjustments` follow the same
+rule.
 
 ### tie-breaks
 

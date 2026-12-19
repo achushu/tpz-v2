@@ -177,7 +177,7 @@ func TestIWUFResultStoresTieBreakValues(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if len(rec.TieValues) != 5 || rec.TieValues[0].Value != "7.6" || rec.Value != "7.60" || len(rec.TieValues[2].Grades) != 0 || rec.TieValues[3].Value != "2.6" {
+		if len(rec.TieValues) != 5 || rec.TieValues[0].Value != "7.6" || rec.Value != "7.600" || len(rec.TieValues[2].Grades) != 0 || rec.TieValues[3].Value != "2.6" {
 			t.Errorf("tie values %+v for %s", rec.TieValues, rec.Value)
 		}
 		// Nothing was discarded from four equal scores: the value is absent, not zero.

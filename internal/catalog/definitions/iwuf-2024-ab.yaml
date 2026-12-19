@@ -4,7 +4,7 @@
 # D1–D9, D13 and D23 in requirements.md and the 2024 rules in ref/.
 format: 1
 id: iwuf-2024-ab
-version: 1
+version: 2
 name: IWUF 2024 without difficulty
 authority: IWUF
 edition: "2024"
@@ -20,7 +20,6 @@ panels:
     label: Quality of movements
     input: timed-marks
     codes: a-deductions
-    head-judge-codes: [choreography]   # 11.3: the head judge's choreography codes come off the A score
     minimum-positions: 3      # D23: exactly three A judges
     default-size: 3
     sizes: [3]
@@ -42,7 +41,7 @@ panels:
         drop:
           - { sizes: ["1-4"], count: 0 }
           - { sizes: ["5+"], count: 1 }
-        rounding: { places: 3, mode: half-up }   # D8; the rules show B to three places
+        rounding: { places: 3, mode: down }   # D8, Article 24 §2: three places, the rest discarded
 
 head-judge-panel: B   # D9
 
@@ -52,6 +51,7 @@ code-tables:
     # 10-1-6 (other errors) of the 2024 rules. The general wording covers every
     # family; by-style gives the family's own wording where it differs.
     # technique is the tables' Technique Name column: the hint shown for a code.
+    # limit is the most a code takes off in one routine (Table 10-1-3, 2.1.2).
     kind: deduction
     codes:
       - code: "01"
@@ -61,7 +61,7 @@ code-tables:
         by-style:
           changquan: { names: { en: "Face of fist uneven; The thumb is not pressing on the second segment of both the index and middle fingers", zh: "拳面不平；拇指未压在食指和中指第二指节上" }, technique: { en: "Fist", zh: "拳" } }
           nanquan: { names: { en: "Face of fist uneven; The thumb is not pressing on the second segment of both the index and middle fingers", zh: "拳面不平；拇指未压在食指和中指第二指节上" }, technique: { en: "Fist", zh: "拳" } }
-          taiji: { names: { en: "Face of fist uneven; The thumb is not pressing on the second segment of both the index and middle fingers", zh: "拳面不平；拇指未压在食指和中指第二指节上" }, technique: { en: "Fist", zh: "拳" } }
+          taiji: { names: { en: "Face of fist uneven; The thumb is not pressing on the second segment of both the index and middle fingers", zh: "拳面不平；拇指未压在食指和中指第二指节上" }, technique: { en: "Fist", zh: "拳" }, limit: "0.3" }
       - code: "02"
         value: "0.1"
         names: { en: "Four fingers not straight and held together; Thumb is not bent and held in tightly; Five fingers not separated with the first and second segment of each finger not hooked and flexed; Center of the palm not pushed out", zh: "四指未伸直并拢；拇指未弯曲紧扣于虎口处；五指未弯曲分开后张；掌心未凸出" }
@@ -69,7 +69,7 @@ code-tables:
         by-style:
           changquan: { names: { en: "Four fingers not straight and held together; Thumb is not bent and held in tightly", zh: "四指未伸直并拢；拇指未弯曲紧扣于虎口处" }, technique: { en: "Palm", zh: "掌" } }
           nanquan: { names: { en: "Five fingers not separated with the first and second segment of each finger not hooked and flexed; Center of the palm not pushed out", zh: "五指未弯曲分开后张；掌心未凸出" }, technique: { en: "Tiger’s Claw", zh: "虎爪" } }
-          taiji: { names: { en: "Four fingers not separated (excluding special techniques); The fingers are straightened; “Tigers mouth” (Abductor Pollicis Transversus) not rounded (excluding special techniques); The center of the palm not drawn in and rounded (excluding special techniques)", zh: "手指并拢；手指伸翘；虎口未成弧形；掌心外凸" }, technique: { en: "Palm", zh: "掌" } }
+          taiji: { names: { en: "Four fingers not separated (excluding special techniques); The fingers are straightened; “Tigers mouth” (Abductor Pollicis Transversus) not rounded (excluding special techniques); The center of the palm not drawn in and rounded (excluding special techniques)", zh: "手指并拢；手指伸翘；虎口未成弧形；掌心外凸" }, technique: { en: "Palm", zh: "掌" }, limit: "0.3" }
       - code: "03"
         value: "0.1"
         names: { en: "The five fingers are not pinched together; Wrist not hooked completely; Five Fingers not pinched together; Wrist flexed (bent) when striking", zh: "五指未捏拢；腕未屈；五指未捏拢；屈腕" }
@@ -84,19 +84,19 @@ code-tables:
         by-style:
           changquan: { names: { en: "Index finger and middle finger not kept straight and together; Thumb not pressing on the ring finger and little finger", zh: "食指与中指未伸直并拢；拇指未压在无名指与小指上" }, technique: { en: "Sword Fingers", zh: "剑指" } }
           nanquan: { names: { en: "Index finger not Straight; The other 4 fingers not tightly bent/hooked", zh: "食指未伸直；其余四指未弯曲扣紧" }, technique: { en: "Single Finger Palm", zh: "单指掌（手）" } }
-          taiji: { names: { en: "Index finger and middle finger not kept straight and together; Thumb not pressing on the ring finger and little finger", zh: "食指与中指未伸直并拢；拇指未压在无名指与小指上" }, technique: { en: "Sword Fingers", zh: "剑指" } }
+          taiji: { names: { en: "Index finger and middle finger not kept straight and together; Thumb not pressing on the ring finger and little finger", zh: "食指与中指未伸直并拢；拇指未压在无名指与小指上" }, technique: { en: "Sword Fingers", zh: "剑指" }, limit: "0.3" }
       - code: "05"
         value: "0.1"
         names: { en: "Elbow lifted; Arm straightened; Armpit closed", zh: "抬肘；直臂；夹腋" }
         technique: { en: "Hand Techniques", zh: "手法" }
         by-style:
-          taiji: { names: { en: "Elbow lifted; Arm straightened; Armpit closed", zh: "抬肘；直臂；夹腋" }, technique: { en: "Hand Techniques", zh: "手法" } }
+          taiji: { names: { en: "Elbow lifted; Arm straightened; Armpit closed", zh: "抬肘；直臂；夹腋" }, technique: { en: "Hand Techniques", zh: "手法" }, limit: "0.3" }
       - code: "06"
         value: "0.1"
         names: { en: "Head and body not aligned; Shoulders hunched, rounded lower back, buttocks sticking out; Shoulders shrugged; Waist twisted", zh: "头、身不正；驼背弓腰突臀；耸肩；扭腰摆臀" }
         technique: { en: "Body Posture", zh: "身型" }
         by-style:
-          taiji: { names: { en: "Head and body not aligned; Shoulders hunched, rounded lower back, buttocks sticking out; Shoulders shrugged; Waist twisted", zh: "头、身不正；驼背弓腰突臀；耸肩；扭腰摆臀" }, technique: { en: "Body Posture", zh: "身型" } }
+          taiji: { names: { en: "Head and body not aligned; Shoulders hunched, rounded lower back, buttocks sticking out; Shoulders shrugged; Waist twisted", zh: "头、身不正；驼背弓腰突臀；耸肩；扭腰摆臀" }, technique: { en: "Body Posture", zh: "身型" }, limit: "0.3" }
       - code: "10"
         value: "0.1"
         names: { en: "Supporting Leg Bent; Raised Leg Bent", zh: "支撑腿弯曲；上举腿弯曲" }
@@ -420,16 +420,16 @@ code-tables:
         value: "0.1"
         names: { en: "Forgetting (Movement Forgotten)", zh: "遗忘" }
   choreography:
-    # Table 10-4-1 of the 2024 rules: the head judge's own codes (11.3). Panel A
-    # names this table in head-judge-codes, so a code applied from it comes off
-    # the A score.
+    # Table 10-4-1 of the 2024 rules: the head judge's own codes (11.3). No panel
+    # claims this table, so a code applied from it comes off the result, as the
+    # time deduction does (Articles 26 and 27).
     kind: deduction
     codes:
       - { code: "80", value: "0.2", names: { en: "For each missing/altering compulsory/mandatory technique in optional routines; For each missing/additional/altering compulsory/mandatory technique in compulsory routines", zh: "自选套路：每减少或改变一个规定动作；规定套路：每增加、减少或改变一个规定动作" } }
       - { code: "81", value: "0.1", names: { en: "Compulsory Routines: Missing or additional step", zh: "规定套路：每增加或减少一步" } }
       - { code: "82", value: "0.2", names: { en: "Nanquan, Nandao, Nangun Compulsory Routines: For each missing or additional vocalization or did not vocalize in accordance with the requirement", zh: "南拳、南刀、南棍规定套路：未按规定发声或每增加或减少一次发声" } }
       - { code: "83", value: "0.1", names: { en: "A static state (excluding balance techniques) which is held for longer than 2 seconds; During Taijiquan or Taijijian there is an obvious unmethodical pause prior to the execution of Degree of Difficulty technique; Performing non-offensive or non-defensive actions that disrupts the routine's rhythm before executing the Degree of Difficulty techniques", zh: "静止姿势（平衡动作除外）停顿时间超过2秒；太极拳、太极剑难度动作前出现停顿；难度动作前出现影响套路节奏的无攻防动作演练" } }
-      - { code: "84", value: "0.1", names: { en: "For Changquan type and Nanquan Type events (including weapon routines), movements done in averted directions exceeding 90 degrees; For Taijiquan and Taijijian events, movements done in averted directions exceeding 45 degrees", zh: "长拳、南拳及其器械动作每偏向超过90°；太极拳、太极剑、太极扇动作每偏向超过45°" } }
+      - { code: "84", value: "0.1", names: { en: "Compulsory Routines: For Changquan type and Nanquan Type events (including weapon routines), movements done in averted directions exceeding 90 degrees; For Taijiquan and Taijijian events, movements done in averted directions exceeding 45 degrees", zh: "规定套路：长拳、南拳及其器械动作每偏向超过90°；太极拳、太极剑、太极扇动作每偏向超过45°" } }
       - { code: "85", value: "0.1", names: { en: "Between 2 groups of Degree of Difficulty techniques, there are less than 2 complete technique movements", zh: "两组难度之间少于两个完整的技术动作" } }
       - { code: "86", value: "0.5", names: { en: "Events Requiring Musical Accompaniment: No music or music which includes vocals/lyrics", zh: "要求配乐的项目未配乐或配乐伴有说唱" } }
   difficulty:
@@ -775,7 +775,7 @@ code-tables:
         grade: D
         names: { en: "Tornado Kick 540° + Jumping Lotus Kick 630° (F)/720°", zh: "旋风脚 540°+腾空摆莲 630°（女）/720°" }
         by-style:
-          nanquan: { value: "0.2", grade: C, names: { en: "Tornado Kick 540° + Jumping Lotus Kick 630° (F)/720°", zh: "旋风脚 540°+腾空外摆腿 630°（女）/720°" } }
+          nanquan: { names: { en: "Tornado Kick 540° + Jumping Lotus Kick 630° (F)/720°", zh: "旋风脚 540°+腾空外摆腿 630°（女）/720°" } }
       - code: "323B+4"
         value: "0.15"
         grade: B
@@ -1016,7 +1016,7 @@ code-tables:
 
 result:
   formula: "A + B - adjustments"
-  rounding: { places: 2, mode: half-up }   # D8
+  rounding: { places: 3, mode: down }   # D8, Articles 25 and 27: the sum, not rounded
   adjustments:
     increment: "0.05"
     predefined: [choreography, a-deductions]   # 11.3: any code may also be applied by the head judge alone
@@ -1052,26 +1052,26 @@ examples:
         "3": [{ at: 13.5s, code: 30 }, { at: 30s }]
       B: { "1": "2.60", "2": "2.70", "3": "2.65", "4": "2.80", "5": "2.50", head: "2.70" }
     expect:
-      result: "9.26"   # 6.6 + 2.663 = 9.263
-      components: { A: "6.6", B: "2.663" }
+      result: "9.262"   # 6.6 + 2.662; B is 2.6625 cut off at three places
+      components: { A: "6.6", B: "2.662" }
 
-  - name: "D9, D13: the head judge's B score makes five, and a choreography code comes off the A score"
+  - name: "D9, D13: the head judge's B score makes five, and a choreography code comes off the result, not the A score"
     style: changquan
     inputs:
       B: { "1": "2.60", "2": "2.70", "3": "2.65", "4": "2.80", head: "2.50" }
     adjustments:
       - { code: 86, value: "0.5", reason: "No music" }
     expect:
-      result: "9.15"   # A 7.0 − 0.5 = 6.5; 6.5 + 2.650
-      components: { A: "6.5", B: "2.650" }
+      result: "9.150"   # 7.0 + 2.650 − 0.5
+      components: { A: "7.0", B: "2.650" }
 
-  - name: "11.3: a deduction code applied by the head judge alone is a deduction of the A score, an A-panel code and a choreography code alike; an amount with a reason is an adjustment of the result"
+  - name: "11.3: an A-panel code applied by the head judge alone is a deduction of the A score; a choreography code, and an amount with a reason, are adjustments of the result"
     style: changquan
     inputs:
       A:
         # Judges 1 and 2 agree on code 30 (0.1). No judge marked the fall: the
-        # head judge applies 72 (0.3), which needs no agreement, and the
-        # choreography code 80 (0.2).
+        # head judge applies 72 (0.3), which needs no agreement and comes off
+        # the A score. The choreography code 80 (0.2) comes off the result.
         "1": [{ at: 10s, code: 30 }]
         "2": [{ at: 11s, code: 30 }]
       B: { "1": "2.50", "2": "2.50", "3": "2.50", "4": "2.50", "5": "2.50" }
@@ -1080,13 +1080,33 @@ examples:
       - { code: 80, value: "0.2", reason: "80 Missing compulsory technique" }
       - { value: "0.1", reason: "Under time by 1 s: 0.1 per 2 s started" }
     expect:
-      result: "8.80"   # A 7.0 − 0.1 − 0.3 − 0.2 = 6.4; 6.4 + 2.500 − 0.1
-      components: { A: "6.4", B: "2.500" }
+      result: "8.800"   # A 7.0 − 0.1 − 0.3 = 6.6; 6.6 + 2.500 − 0.2 − 0.1
+      components: { A: "6.6", B: "2.500" }
+
+  - name: "D8: B is the mean cut off at three places, and the result is the sum, not rounded"
+    style: changquan
+    inputs:
+      # drop 2.65 and 2.50; (2.61 + 2.62 + 2.62) / 3 = 2.61666… → 2.616; 9.616
+      B: { "1": "2.61", "2": "2.62", "3": "2.62", "4": "2.65", "5": "2.50" }
+    expect:
+      result: "9.616"
+      components: { B: "2.616" }
+
+  - name: "Table 10-1-3: in a taiji routine a hand technique loses 0.3 at most, however often it is marked"
+    style: taijiquan
+    inputs:
+      A:
+        "1": [{ at: 10s, code: "05" }, { at: 20s, code: "05" }, { at: 30s, code: "05" }, { at: 40s, code: "05" }]
+        "2": [{ at: 11s, code: "05" }, { at: 21s, code: "05" }, { at: 31s, code: "05" }, { at: 41s, code: "05" }]
+      B: { "1": "2.50", "2": "2.50", "3": "2.50", "4": "2.50", "5": "2.50" }
+    expect:
+      result: "9.200"
+      components: { A: "6.7" }
 
   - name: "No marks: quality of movements is the full 7.0"
     style: taijiquan
     inputs:
       B: { "1": "2.50", "2": "2.50", "3": "2.50", "4": "2.50", "5": "2.50" }
     expect:
-      result: "9.50"
+      result: "9.500"
       components: { A: "7.0", B: "2.500" }

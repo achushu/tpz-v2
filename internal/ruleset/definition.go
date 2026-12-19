@@ -119,6 +119,10 @@ type Aggregation struct {
 	Positional                    *bool                      `json:"positional"`
 	ConnectionDependsOnTechniques *bool                      `json:"connection-depends-on-techniques"`
 	MismatchVoidsTechnique        *bool                      `json:"mismatch-voids-technique"`
+	// EachCombinationOnce, when true, counts a combination declared more
+	// than once at its first attempt only (IWUF 2024, Article 22 §2.3). It
+	// may be left out, which is false.
+	EachCombinationOnce *bool `json:"each-combination-once"`
 }
 
 // DropRule gives the number of highest and of lowest scores dropped for a set
@@ -211,6 +215,10 @@ type CodeEntry struct {
 	// checklist shows it in place of Names, which repeat the techniques'
 	// names (9.1). It changes no result.
 	Short map[string]string `json:"short"`
+	// Limit is the most a deduction code takes off its panel in one routine,
+	// however often it stands; nil for a code with no limit. Deduction
+	// tables only.
+	Limit *decimal.Decimal `json:"limit"`
 	// ByStyle holds per-style-group overrides, keyed by style group.
 	ByStyle map[string]StyleVariant `json:"by-style"`
 }
@@ -222,6 +230,7 @@ type StyleVariant struct {
 	Technique map[string]string `json:"technique"`
 	Value     *decimal.Decimal  `json:"value"`
 	Grade     string            `json:"grade"`
+	Limit     *decimal.Decimal  `json:"limit"`
 }
 
 // For returns the code's value, grade and names for a style group, falling
@@ -243,6 +252,16 @@ func (e *CodeEntry) For(styleGroup string) (value decimal.Decimal, grade string,
 		names = v.Names
 	}
 	return
+}
+
+// LimitFor returns the most the code takes off its panel in one routine for a
+// style group, the group's own limit before the general one; nil when the
+// code has none.
+func (e *CodeEntry) LimitFor(styleGroup string) *decimal.Decimal {
+	if v, ok := e.ByStyle[styleGroup]; ok && v.Limit != nil {
+		return v.Limit
+	}
+	return e.Limit
 }
 
 // TechniqueFor returns the technique names for a style group, falling back

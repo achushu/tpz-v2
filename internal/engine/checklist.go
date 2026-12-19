@@ -207,6 +207,10 @@ const (
 	StatusVoidedByTechnique Status = "voided-by-technique"
 	// StatusVoidedByMismatch: a confirmed technique voided by its mismatched connection (D3).
 	StatusVoidedByMismatch Status = "voided-by-mismatch"
+	// StatusRepeated: an element of a combination declared earlier on the
+	// sheet, which counts at its first attempt only; earns nothing whatever
+	// the judges found (IWUF 2024, Article 22 §2.3).
+	StatusRepeated Status = "repeated"
 )
 
 // ElementResult is one element's line of the explanation (10.7).
@@ -257,6 +261,11 @@ func (c *ElementsComponent) ConfirmedGrades() []string {
 // confirmed or not, adds its declared value to its class's running total, and
 // a confirmed element earns only the part of its value still under the cap at
 // that point; otherwise the confirmed values are summed and the sum capped.
+//
+// Where the step says each combination counts once, a combination declared
+// again anywhere on the sheet is passed over whole: its elements are repeated,
+// earn nothing whether the first attempt stood or not, add nothing to a
+// running total and void nothing.
 func CappedSum(a *ruleset.Aggregation, decl *Declaration, agreed *AgreementResult) (*ElementsComponent, error) {
 	if a.Kind != ruleset.AggCappedSum {
 		return nil, fmt.Errorf("engine: CappedSum given a %s step", a.Kind)
@@ -287,11 +296,18 @@ func CappedSum(a *ruleset.Aggregation, decl *Declaration, agreed *AgreementResul
 		return t
 	}
 
+	var repeated []bool
+	if a.EachCombinationOnce != nil && *a.EachCombinationOnce {
+		repeated = decl.Repeated()
+	}
+
 	// Dependencies first (each depends only on agreed outcomes, so order is
 	// immaterial), then values along the sheet.
 	for _, ae := range agreed.Elements {
 		r := ElementResult{AgreedElement: ae, Declared: ae.Value}
 		switch {
+		case repeated != nil && repeated[ae.Index]:
+			r.Status = StatusRepeated
 		case ae.Agreed == Mismatch:
 			r.Status = StatusMismatched
 		case ae.Agreed == Failed:
@@ -328,6 +344,9 @@ func CappedSum(a *ruleset.Aggregation, decl *Declaration, agreed *AgreementResul
 	for i := range c.Elements {
 		r := &c.Elements[i]
 		t := total(r.Class)
+		if r.Status == StatusRepeated {
+			continue // counted at its first attempt: no value, and none declared
+		}
 		stands := r.Status == StatusConfirmed
 		if c.Positional {
 			room := r.Declared

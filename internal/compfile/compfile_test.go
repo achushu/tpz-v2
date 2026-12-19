@@ -54,7 +54,7 @@ func TestValidFileReadsCompletely(t *testing.T) {
 		t.Errorf("competitors %+v", f.Competitors)
 	}
 	e := f.Events[0]
-	if e.Ruleset != (domain.RulesetRef{ID: "iwuf-2024", Version: 1}) || e.Style != "changquan" || e.Labels["gender"] != "Male" || e.Pairing != nil {
+	if e.Ruleset != (domain.RulesetRef{ID: "iwuf-2024", Version: 2}) || e.Style != "changquan" || e.Labels["gender"] != "Male" || e.Pairing != nil {
 		t.Errorf("event %+v", e)
 	}
 	if f.Events[1].Pairing == nil || *f.Events[1].Pairing {
@@ -208,7 +208,7 @@ func TestStoreContextSeesTheCompetition(t *testing.T) {
 		&domain.LabelsSet{Category: domain.CategoryGender, Values: []string{"Female", "Male"}},
 		&domain.RingCreate{Key: "ring-1", Name: "Ring 1"},
 		&domain.CompetitorCreate{Key: "reg-1", Name: "Wei Zhang"},
-		&domain.EventCreate{Key: "ev", Name: "Event", RingKey: "ring-1", Ruleset: domain.RulesetRef{ID: "iwuf-2024", Version: 1}, Style: "changquan"},
+		&domain.EventCreate{Key: "ev", Name: "Event", RingKey: "ring-1", Ruleset: domain.RulesetRef{ID: "iwuf-2024", Version: 2}, Style: "changquan"},
 	); err != nil {
 		t.Fatal(err)
 	}

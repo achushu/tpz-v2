@@ -39,7 +39,7 @@ import (
 // its build number, v2.1.0-b102, unless -version names another. Two packages
 // must never share a version: a device reloads after an update only when the
 // version it runs is not the one the server serves (1.9, design §6.7).
-const release = "v2.1.1"
+const release = "v2.2.0"
 
 // buildFile holds the number of the last package built. It goes up by one
 // with every package and does not start again with a new release, so that the

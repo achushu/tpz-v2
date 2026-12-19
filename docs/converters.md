@@ -26,8 +26,8 @@ converted, or 2 for a command line that names no file.
    number). Without one, derive a key by a documented rule: the maintained converters use the normalised
    name plus team for competitors, the ring key plus event name for events, and `event/competitor` for
    entries. The rule matters because a corrected re-export must update records, not duplicate them.
-3. **Name the ruleset** by identifier and version (`uswu-ten-point` 1, `iwuf-2024` 1, `iwuf-2024-ab`
-   1; `tpz rulesets` lists what the program ships). Give the style where the ruleset uses it
+3. **Name the ruleset** by identifier and version (`uswu-ten-point` 1, `iwuf-2024` 2, `iwuf-2024-ab`
+   2; `tpz rulesets` lists what the program ships). Give the style where the ruleset uses it
    (`changquan`, `nanquan`, `taijiquan`, `daoshu`, `jianshu`, `gunshu`, `qiangshu`, `nandao`, `nangun`,
    `taijijian`): time limits and deduction wording depend on it.
 4. **Write declared content in the ruleset's notation** (2.10): one text per section, combinations

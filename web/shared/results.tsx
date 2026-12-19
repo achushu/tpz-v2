@@ -121,18 +121,18 @@ export function EventTable(props: { es: EventStandings; organizer?: boolean; loa
       </div>
       {(es.ranked || []).length ? (
         <table class="board standings-table">
-          <thead><tr><th>{t('results.rank')}</th><th>{t('results.competitor')}</th><th></th>{keys.map((k) => <th key={k} class="num">{k}</th>)}<th class="num">{t('results.result')}</th>{codes ? <th>{t('results.deductions')}</th> : null}{props.organizer ? <th>{t('results.tie_values')}</th> : null}</tr></thead>
+          <thead><tr><th>{t('results.rank')}</th><th>{t('results.competitor')}</th><th class="wide-only"></th>{keys.map((k) => <th key={k} class="num">{k}</th>)}<th class="num">{t('results.result')}</th>{codes ? <th>{t('results.deductions')}</th> : null}{props.organizer ? <th class="wide-only">{t('results.tie_values')}</th> : null}</tr></thead>
           <tbody>
             {(es.ranked || []).map((s) => (
               <>
                 <tr key={s.entry} data-testid={'standing-' + s.entry} data-rank={s.rank} class={props.loadDetail ? 'clickable' : ''} onClick={() => void toggle(s.entry)}>
                   {rankCell(s.rank, s.tied, s.manual)}
                   <td><span class="name">{s.competitor.name}</span>{s.on_behalf ? <span class="mark behalf" title={t('results.on_behalf')} data-testid="on-behalf">{t('results.on_behalf_short')}</span> : null}</td>
-                  <td class="muted small">{competitorLine(s.competitor)}</td>
+                  <td class="muted small wide-only">{competitorLine(s.competitor)}</td>
                   {componentCells(s.components, keys)}
                   <td class="num value" data-testid="value">{s.value}{statusMark(s.status)}</td>
                   {codes ? deductionCell(by[s.entry]) : null}
-                  {props.organizer ? <td class="muted small">{(s.tie_values || []).join(' · ')}{s.decided_by ? <em> ← {s.decided_by}</em> : null}</td> : null}
+                  {props.organizer ? <td class="muted small wide-only">{(s.tie_values || []).join(' · ')}{s.decided_by ? <em> ← {s.decided_by}</em> : null}</td> : null}
                 </tr>
                 {open[s.entry] !== undefined ? <tr class="detail-row"><td colSpan={5 + keys.length + (codes ? 1 : 0) + (props.organizer ? 1 : 0)}><Detail d={open[s.entry]} s={s} /></td></tr> : null}
               </>
@@ -194,7 +194,7 @@ export function AllAroundTable(props: { aa: AllAround; organizer?: boolean; tool
             {props.tools ? props.tools(g) : null}
           </div>
           <table class="board standings-table">
-            <thead><tr><th>{t('results.rank')}</th><th>{t('results.competitor')}</th><th></th><th>{t('results.counted')}</th><th class="num">{t('results.total')}</th></tr></thead>
+            <thead><tr><th>{t('results.rank')}</th><th>{t('results.competitor')}</th><th class="wide-only"></th><th>{t('results.counted')}</th><th class="num">{t('results.total')}</th></tr></thead>
             <tbody>
               {(g.ranked || []).map((s) => <AARow key={s.competitor.id} s={s} />)}
               {(g.not_qualified || []).map((s) => <AARow key={s.competitor.id} s={s} notQualified />)}
@@ -212,7 +212,7 @@ function AARow(props: { s: AllAroundStanding; notQualified?: boolean }) {
     <tr class={props.notQualified ? 'not-qualified' : ''} data-testid={'aa-' + s.competitor.id} data-rank={s.rank || ''}>
       {rankCell(s.rank, s.tied, s.manual)}
       <td><span class="name">{s.competitor.name}</span>{props.notQualified ? <span class="mark" data-testid="not-qualified"> {t('results.not_qualified', { n: s.count })}</span> : null}{s.review ? statusMark('under-review') : null}</td>
-      <td class="muted small">{competitorLine(s.competitor)}</td>
+      <td class="muted small wide-only">{competitorLine(s.competitor)}</td>
       <td class="small">{(s.scores || []).map((sc) => <span key={sc.entry} class={`counted ${sc.counted ? 'yes' : 'no'}`}>{sc.event_name} {sc.value} ({sc.placing}.){sc.status === 'under-review' ? ' ?' : ''}</span>)}</td>
       <td class="num value">{s.total}</td>
     </tr>

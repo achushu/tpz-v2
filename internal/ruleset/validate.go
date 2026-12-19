@@ -408,6 +408,7 @@ func (c *checker) codeTables() {
 			if len(e.Names) == 0 {
 				c.add(epath+".names", "a code needs a name in at least one language")
 			}
+			c.limit(epath+".limit", &t, e.Limit)
 			for _, g := range slices.Sorted(maps.Keys(e.ByStyle)) {
 				vpath := epath + ".by-style." + g
 				v := e.ByStyle[g]
@@ -417,6 +418,7 @@ func (c *checker) codeTables() {
 				if v.Value != nil && v.Value.Sign() < 0 {
 					c.add(vpath+".value", "value must not be negative")
 				}
+				c.limit(vpath+".limit", &t, v.Limit)
 				if v.Grade != "" {
 					if len(t.Grades) == 0 {
 						c.add(vpath+".grade", "the table lists no grades; add grades (lowest first) to the table")
@@ -426,6 +428,26 @@ func (c *checker) codeTables() {
 				}
 			}
 		}
+	}
+}
+
+// limit checks a code's limit: the most the code takes off its panel in one
+// routine. It belongs to deduction codes, and is a step of the adjustment
+// increment, as the head judge's deductions that count toward it are.
+func (c *checker) limit(path string, t *CodeTable, limit *decimal.Decimal) {
+	if limit == nil {
+		return
+	}
+	if t.Kind != TableDeduction {
+		c.add(path, "limit applies to the codes of a deduction table")
+		return
+	}
+	if limit.Sign() <= 0 {
+		c.add(path, "limit must be greater than zero")
+		return
+	}
+	if inc := c.def.Result.Adjustments.Increment; inc.Sign() > 0 && !limit.Mod(inc).IsZero() {
+		c.add(path, "limit %s is not a step of the adjustment increment %s", dec(*limit), dec(inc))
 	}
 }
 

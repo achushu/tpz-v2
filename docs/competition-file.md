@@ -39,7 +39,7 @@ events:
   - key: adv-nandu-cq-m
     name: "Advanced Changquan Male"
     ring: ring-1
-    ruleset: { id: iwuf-2024, version: 1 }
+    ruleset: { id: iwuf-2024, version: 2 }
     style: changquan
     labels: { gender: Male, experience: Advanced }
 entries:

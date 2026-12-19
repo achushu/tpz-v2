@@ -83,6 +83,18 @@ type MarkGroup struct {
 	Stands bool
 	// Value is the deduction taken when the group stands.
 	Value decimal.Decimal
+	// Counted is what the group took off the panel: its value, or less where
+	// the code's limit for the routine was reached (ApplyLimits), and nothing
+	// for a group that does not stand.
+	Counted decimal.Decimal
+}
+
+// Refused reports whether the group stands and yet took nothing off the
+// panel, its code having reached its limit before it.
+func (g MarkGroup) Refused() bool { return g.Stands && refused(g.Value, g.Counted) }
+
+func refused(value, counted decimal.Decimal) bool {
+	return value.Sign() > 0 && counted.Sign() <= 0
 }
 
 // MarksComponent is the outcome of timed-agreement over a panel's marks, with
@@ -106,6 +118,17 @@ type MarksComponent struct {
 	Groups []MarkGroup
 	// Uncoded are the marks ignored for lacking a code (8.6), in order.
 	Uncoded []Mark
+	// Limits are the codes that reached their limit for the routine, by
+	// code: what the limit kept back of each (ApplyLimits).
+	Limits []CodeLimit
+}
+
+// CodeLimit says what a code's limit for one routine did: the most the code
+// may take off the panel, what its standing deductions came to, and the part
+// of that the limit refused.
+type CodeLimit struct {
+	Code                   ruleset.Code
+	Limit, Marked, Refused decimal.Decimal
 }
 
 // HeadDeduction is one deduction of a timed-marks panel made by the head
@@ -115,27 +138,87 @@ type HeadDeduction struct {
 	ID    string
 	Code  ruleset.Code
 	Value decimal.Decimal
+	// Counted is what the deduction took off the panel: its value, or less
+	// where the code's limit for the routine was reached (ApplyLimits).
+	Counted decimal.Decimal
 }
+
+// Refused reports whether the deduction took nothing off the panel, its code
+// having reached its limit before it.
+func (h HeadDeduction) Refused() bool { return refused(h.Value, h.Counted) }
 
 // AddHeadJudge takes a head judge's deduction off the panel's score.
 func (c *MarksComponent) AddHeadJudge(id string, code ruleset.Code, value decimal.Decimal) {
-	c.HeadJudge = append(c.HeadJudge, HeadDeduction{ID: id, Code: code, Value: value})
+	c.HeadJudge = append(c.HeadJudge, HeadDeduction{ID: id, Code: code, Value: value, Counted: value})
 	c.Deductions = c.Deductions.Add(value)
 	c.Value = c.Base.Sub(c.Deductions)
 }
 
-// StandingCodes lists the codes of the deductions that stand, in order, with
+// ApplyLimits holds each code to the most it may take off the panel in one
+// routine (IWUF 2024, Table 10-1-3: 0.3 for each taiji hand form, body
+// posture and hand technique). limitOf gives a code's limit, nil for a code
+// that has none. The deductions of a limited code are taken in one order —
+// the agreed ones as they stand in Groups, then the head judge's as they were
+// applied — and each takes what is left under the limit: its value, part of
+// it, or nothing. Values stay as the table gives them; Counted, Deductions
+// and Value are what the limit leaves, and Limits says what it kept back. It
+// is called once, after the last AddHeadJudge.
+func (c *MarksComponent) ApplyLimits(limitOf func(ruleset.Code) *decimal.Decimal) {
+	taken := map[ruleset.Code]*CodeLimit{}
+	var order []ruleset.Code
+	count := func(code ruleset.Code, value decimal.Decimal) decimal.Decimal {
+		limit := limitOf(code)
+		if limit == nil || value.Sign() <= 0 {
+			return value
+		}
+		l, ok := taken[code]
+		if !ok {
+			l = &CodeLimit{Code: code, Limit: *limit}
+			taken[code] = l
+			order = append(order, code)
+		}
+		room := decimal.Max(l.Limit.Sub(l.Marked.Sub(l.Refused)), decimal.Zero)
+		counted := decimal.Min(value, room)
+		l.Marked = l.Marked.Add(value)
+		l.Refused = l.Refused.Add(value.Sub(counted))
+		return counted
+	}
+	c.Deductions = decimal.Zero
+	for i := range c.Groups {
+		if g := &c.Groups[i]; g.Stands {
+			g.Counted = count(g.Code, g.Value)
+			c.Deductions = c.Deductions.Add(g.Counted)
+		}
+	}
+	for i := range c.HeadJudge {
+		h := &c.HeadJudge[i]
+		h.Counted = count(h.Code, h.Value)
+		c.Deductions = c.Deductions.Add(h.Counted)
+	}
+	c.Value = c.Base.Sub(c.Deductions)
+	c.Limits = nil
+	for _, code := range order {
+		if l := taken[code]; l.Refused.Sign() > 0 {
+			c.Limits = append(c.Limits, *l)
+		}
+	}
+}
+
+// StandingCodes lists the codes of the deductions that count, in order, with
 // repeats — the agreed ones, then the head judge's; it is what the display
-// shows beside the component (14.3).
+// shows beside the component (14.3). A deduction its code's limit refused
+// whole is left out.
 func (c *MarksComponent) StandingCodes() []ruleset.Code {
 	var out []ruleset.Code
 	for _, g := range c.Groups {
-		if g.Stands {
+		if g.Stands && !g.Refused() {
 			out = append(out, g.Code)
 		}
 	}
 	for _, h := range c.HeadJudge {
-		out = append(out, h.Code)
+		if !h.Refused() {
+			out = append(out, h.Code)
+		}
 	}
 	return out
 }
@@ -216,6 +299,7 @@ func TimedAgreement(a *ruleset.Aggregation, table *ruleset.CodeTable, size int, 
 			}
 			group.Stands = true
 			group.Value = table.Find(first.Code).Value
+			group.Counted = group.Value
 			c.Deductions = c.Deductions.Add(group.Value)
 		}
 		c.Groups = append(c.Groups, group)
