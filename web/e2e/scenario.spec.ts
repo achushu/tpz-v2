@@ -30,13 +30,22 @@ async function enterScore(scope: Page | ReturnType<Page['locator']>, value: stri
   await scope.getByTestId('submit').first().click();
 }
 
+/**
+ * How long the display shows a result here (14.3). The scenario reads a dozen things of a result
+ * while it shows, so the time is twice what those reads were once given: on a machine that stops
+ * for a few seconds the result was gone before the last of them. What waits for the display to
+ * move on waits resultSlack: the result's time and six seconds more.
+ */
+const resultSeconds = 8;
+const resultSlack = (resultSeconds + 6) * 1000;
+
 test('one ring: IWUF then USWU with a pair, a replaced tablet and a server restart', async ({ browser }) => {
   test.setTimeout(600_000);
   const server = new Server(18090);
   server.setup(scenario('scenario.yaml'), [{ key: 'ring-1', judges: 10, timekeeper: true }], {
     // Auto-advance is on with a delay longer than the scenario, so that the ring never moves by
     // itself here and the head judge's count down to it can be read (5.12).
-    display_result_seconds: 4, auto_advance: true, auto_advance_seconds: 900,
+    display_result_seconds: resultSeconds, auto_advance: true, auto_advance_seconds: 900,
     // The display shows what the panels have decided so far, which it does only when set to (14.11).
     display_live_deductions: true, display_live_difficulty: true,
     // Results are public and the all-around is on, grouped by experience (15.7, 24.1).
@@ -558,6 +567,11 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     await expect(head.page.getByTestId('publish-problems')).toHaveCount(0);
     await head.page.getByTestId('publish-confirm').click();
     await expect(head.page.locator('.order .row.current')).toHaveAttribute('data-state', 'published');
+    // Judges see their own input against the panel result (7.8). It is read first of all that follows
+    // the publish: the comparison closes by itself after five seconds.
+    await expect(byPanel.B[0].page.getByTestId('comparison')).toHaveAttribute('data-open', 'true');
+    await expect(byPanel.B[0].page.getByTestId('comparison-own')).toHaveText('2.50');
+    await expect(byPanel.B[0].page.getByTestId('comparison-panel')).toBeVisible();
     await expect(display.page.getByTestId('result-value')).toHaveText(published);
     // The ring is about to advance by itself to the next competitor of the same event: the line
     // under the event order's Previous and Next counts down to it, and names a competitor, not an event (5.12).
@@ -582,13 +596,10 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     expect(await display.page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true);
     // The head judge's adjustments stand apart from the judges' deductions: here the time deduction added above.
     await expect(display.page.getByTestId('result-adjustments')).toContainText('Time: under by');
-    // Judges see their own input against the panel result, then a collapsed indicator (7.8).
-    await expect(byPanel.B[0].page.getByTestId('comparison')).toHaveAttribute('data-open', 'true');
-    await expect(byPanel.B[0].page.getByTestId('comparison-own')).toHaveText('2.50');
-    await expect(byPanel.B[0].page.getByTestId('comparison-panel')).toBeVisible();
+    // The comparison read above is then a collapsed indicator (7.8).
     await expect(byPanel.B[0].page.getByTestId('comparison')).toHaveAttribute('data-open', 'false', { timeout: 8000 });
     // The display returns to the floor once the result time has run (14.3).
-    await expect(display.page.getByTestId('floor-' + weiEntry)).toBeVisible({ timeout: 10_000 });
+    await expect(display.page.getByTestId('floor-' + weiEntry)).toBeVisible({ timeout: resultSlack });
 
     // ---- second routine: a tablet replaced mid-routine by a standby device (4.9, 4.10) ----
     // The run of show jumps to the current competitor when its row is out of the list's view: on a
@@ -975,8 +986,8 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     await expect(display.page.getByTestId('result-scores').locator('.result-score[data-dropped="true"]')).toHaveCount(2);
     expect(await display.page.getByTestId('result-scores').locator('.result-score[data-dropped="true"]').first()
       .evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe('line-through');
-    await expect(display.page.getByTestId('display')).toHaveAttribute('data-showing', entries.find((e) => e !== first)!, { timeout: 8000 });
-    await expect(display.page.getByTestId('display')).toHaveAttribute('data-showing', '', { timeout: 8000 });
+    await expect(display.page.getByTestId('display')).toHaveAttribute('data-showing', entries.find((e) => e !== first)!, { timeout: resultSlack });
+    await expect(display.page.getByTestId('display')).toHaveAttribute('data-showing', '', { timeout: resultSlack });
 
     // ---- reopen a published routine with a reason and publish again (12.1, 12.4) ----
     await head.page.getByTestId('hj-routine-' + entries[0]).getByTestId('reopen').click();

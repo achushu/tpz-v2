@@ -73,6 +73,25 @@ async function sit(browser: import('@playwright/test').Browser, label: string): 
   return { page, link, errors };
 }
 
+/**
+ * Records every state the page's connection badge shows from now on; the function it gives reads them
+ * back. A state that lasts less than the time between two readings of the badge is found only this way.
+ */
+async function watchStates(page: Page): Promise<() => Promise<string[]>> {
+  await page.evaluate(() => {
+    const w = window as unknown as { tpzStates: string[] };
+    w.tpzStates = [];
+    const read = () => {
+      const badge = document.querySelector('[data-testid="connection"]');
+      const s = badge ? badge.getAttribute('data-state') || '' : '';
+      if (s && w.tpzStates[w.tpzStates.length - 1] !== s) w.tpzStates.push(s);
+    };
+    read();
+    new MutationObserver(read).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-state'] });
+  });
+  return () => page.evaluate(() => (window as unknown as { tpzStates: string[] }).tpzStates);
+}
+
 test('a heartbeat answered late asks the server for nothing again', async ({ browser }) => {
   const { page, link, errors } = await sit(browser, 'Judge 1');
   const state = page.getByTestId('connection');
@@ -108,10 +127,17 @@ test('a connection that carries nothing is given up, and the device connects aga
   const { page, link, errors } = await sit(browser, 'Judge 3');
   const state = page.getByTestId('connection');
   const asked = link.on(1);
+  const states = await watchStates(page);
   link.dead = 1;
   // Three heartbeats with no answer: some twelve seconds at most after the last one answered.
-  await expect(state).toHaveAttribute('data-state', 'offline', { timeout: 20_000 });
+  await expect.poll(() => link.connections, { timeout: 20_000 }).toBe(2);
   await expect(state).toHaveAttribute('data-state', 'connected', { timeout: 15_000 });
+  // The device was offline between the two connections. That is the wait before it connects
+  // again, half a second or less, which readings of the badge half a second apart can fall
+  // either side of: so every state the badge showed is looked at, not the badge now and then.
+  const shown = await states();
+  expect(shown).toContain('offline');
+  expect(shown.slice(shown.indexOf('offline'))).toContain('connected');
   expect(link.connections).toBe(2);
   // Nothing but heartbeats was written to the dead connection, which a network
   // that returns would deliver all at once; and the new one is asked once.
