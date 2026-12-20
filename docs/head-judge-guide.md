@@ -62,8 +62,10 @@ itself after ten seconds; a message from the organizer, a warning and an error s
    each deduction the panel agreed on. Time runs from the timer's start, or from the first mark when
    the routine is not being timed. Above the graph, under the panel's title, the codes of the matched deductions are listed in order.
    A judge who has given *Done* has **Reopen** on the line, and **Reopen panel A** beside the title
-   does the same for every judge of the panel: *Done* is withdrawn, the marks and codes stay, and the
-   judge is told to check them and submit again (8.8).
+   does the same for every judge of the panel: *Done* is withdrawn, the marks and codes stay and can
+   be changed again, and the judge is told to check them and submit again (8.8). A judge cannot give
+   *Done* while the routine's timer is running: the judge's **Submit** reads *Submit after the
+   routine* until the timer is stopped or reset.
 4. **Your own score** is optional and counts on the ruleset's head judge panel (11.11).
 5. **Entering a score on a position's behalf** (11.9): for a score position whose device has failed,
    **Enter on behalf** takes the number the judge shows you on paper. It is marked as entered on behalf,
@@ -136,9 +138,25 @@ show, to the same rounding (D8).
 A judge cannot change a submitted score. If a judge needs to: **Reopen** on the position's row (or
 reopen the whole panel) and the judge enters it again — or you do, on the position's behalf; the
 earlier value is kept in the trail as superseded. Your own score is changed the same way. A panel is
-re-judged the same way, by reopening it. A deduction judge can change marks and codes at any time
-before the routine is published; reopening that judge withdraws *Done* and asks for the codes to be
-checked and submitted again (8.8).
+re-judged the same way, by reopening it. A deduction judge's marks are locked the same way once the
+judge has given *Done* (8.3): reopening that judge withdraws *Done*, keeps the marks and their codes,
+and lets the judge add, change and remove marks again and then submit again (8.8).
+
+**A judge can ask you for it (7.11).** A judge whose score or checklist is submitted, or who has given
+*Done*, has **Ask to reopen** where the submit control stood. When one asks, that position's
+**Reopen** pulses on your screen (it is highlighted steadily on a device set to reduce motion) and a
+notice says who asks and for what: *B2 (Li Wei) asks to reopen their score*. Nothing else changes:
+the input stands and counts until you reopen it, and whether to reopen is yours to decide. Pressing
+the pulsing **Reopen** is the ordinary reopen. The notice stays until you dismiss it or the ask is
+answered; dismissed, it does not come back for that ask, and the button goes on pulsing. An ask ends
+when you reopen the position or its panel, publish the routine or move the ring on. Asks are not kept
+in the audit trail, and a restart of the server forgets those that stood; the judge can ask again.
+
+**A score can be taken back for a moment (7.10).** After **Submit** a judge's tablet holds the score
+for a short time (two seconds unless the organizer changed it) with an **Undo** button beside
+**Submit**; until that time has run out you have not received the score, and the position reads as
+waiting. If you move the ring on or publish while a judge's score is still held, it is not sent, and
+the judge's tablet says so.
 
 ## Pairs (23)
 

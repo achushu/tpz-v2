@@ -1,20 +1,33 @@
 // Timed deduction marks (task 30; 8.1–8.4, 8.8): one touch records the
 // instant; the code is attached afterwards from the ruleset's deduction
 // table, with its technique (or, without one, its name) as a hint on the
-// mark's own line; marks are editable while the
-// routine is unpublished; Done (the Submit button) only when every mark has
-// a code (or none were made), showing the uncoded count while disabled, and
-// pending again after a later change. A code deleted or changed to one the
-// ruleset does not have is cleared on the server too, so that what counts is
-// never a code the judge no longer sees (8.8). Marking goes on through a network gap:
+// mark's own line; marks are editable until the judge gives Done (the Submit
+// button), which is offered only when every mark has a code (or none were
+// made), showing the uncoded count while disabled. A code deleted or changed
+// to one the ruleset does not have is cleared on the server too, so that what
+// counts is never a code the judge no longer sees (8.8).
+//
+// Done locks the marks (8.3, task 93): what is submitted stays as it is until
+// the head judge reopens the position, for marks as for a score or a
+// checklist. The screen is read-only from the moment Submit is pressed and
+// not from the server's answer: a mark made in between would reach the server
+// behind Done and be refused, and offline, where Done waits in the queue, that
+// is the whole outage. A refused Done gives the marks back with the reason.
+// So that the lock never comes in the middle of a performance, Submit is held
+// back while the routine's timer runs, online or offline alike: the one
+// control of a ring-side screen that the state disables offline (16.4). Under
+// Done stands Ask to reopen (7.11, ask.tsx).
+//
+// Marking goes on through a network gap:
 // the mark takes its instant from the held clock estimate and is queued
 // until the connection returns. The space bar marks from anywhere on the
 // screen (8.1, one key); a valid code moves on to the next mark without one.
 // Above the list stands the time graph of the judge's own marks (8.10): the
 // head judge's graph with this position's one line, placed by the server; a
 // mark still on its way is placed beside them from its instant. When the head
-// judge reopens the position (8.8) its Done is withdrawn and the judge is
-// told to check the marks and submit again.
+// judge reopens the position (8.8) its Done is withdrawn, the marks are the
+// judge's to change again, and the judge is told to check them and submit
+// again.
 //
 // Beside the marks stands the chart of the codes that apply to the routine's
 // event style (8.11, shared/reference.tsx): a sidebar the judge shows and
@@ -30,6 +43,7 @@ import { CodeChart, OutsideSign, Sidebar, useWide } from '../../shared/reference
 import { Button } from '../../shared/ui';
 import type { Mark, MarkTimeline, Panel, Routine } from '../../shared/types';
 import { rejection } from '../../sync/sync';
+import { AskReopen } from './ask';
 
 const debounceMs = 300;
 
@@ -46,21 +60,18 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
   const [local, setLocal] = useState<Record<string, { mark: Mark; status: 'sending' | 'failed'; reason?: string }>>({});
   const [codes, setCodes] = useState<Record<string, string>>({});
   const [doneStatus, setDoneStatus] = useState<string>('');
-  // Done given earlier for this routine and undone by a later change (8.8).
-  const [wasDone, setWasDone] = useState(false);
-  // Done withdrawn with no change made here: the head judge reopened the position (8.8).
+  // Done given for this routine and then withdrawn: only the head judge's reopen does that (8.8).
+  const wasDone = useRef(false);
   const [reopened, setReopened] = useState(false);
-  const changedSinceDone = useRef(false);
   useEffect(() => {
-    if (done) { setWasDone(true); setReopened(false); changedSinceDone.current = false; }
-    else if (wasDone && !changedSinceDone.current) setReopened(true);
+    if (done) { wasDone.current = true; setReopened(false); } else if (wasDone.current) setReopened(true);
   }, [done]);
   const lastTap = useRef(-Infinity); // none yet: the clock it is compared with starts at 0 with the page
   const [failed, setFailed] = useState<Record<string, string>>({});
   // The code last sent for each mark, which the server's view may not show yet.
   const sentCodes = useRef<Record<string, string>>({});
 
-  useEffect(() => { sentCodes.current = {}; setLocal({}); setCodes({}); setDoneStatus(''); setFailed({}); setWasDone(false); setReopened(false); changedSinceDone.current = false; }, [routine.entry]);
+  useEffect(() => { sentCodes.current = {}; setLocal({}); setCodes({}); setDoneStatus(''); setFailed({}); wasDone.current = false; setReopened(false); }, [routine.entry]);
   // Acknowledged marks leave the local list.
   useEffect(() => {
     const ids = new Set(serverMarks.map((m) => m.id));
@@ -72,7 +83,9 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
     });
   }, [serverMarks.map((m) => m.id).join('|')]);
 
-  const editable = routine.state !== 'published';
+  // Done, given or on its way, locks the marks (8.3).
+  const submitting = doneStatus === 'sending';
+  const editable = routine.state !== 'published' && !done && !submitting;
   // An estimate, fresh or held through a network gap, is all a mark needs (8.1).
   const ready = s.markInstant() !== null;
   const root = useRef<HTMLDivElement>(null);
@@ -91,7 +104,6 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
     const rowID = `${routine.entry}/${props.position.replace(/^[A-Za-z]+/, '')}/${id}`;
     const m: Mark = { id: rowID, entry: routine.entry, panel: panel.id, position: props.position, at };
     setLocal((l) => ({ ...l, [rowID]: { mark: m, status: 'sending' } }));
-    changedSinceDone.current = true;
     const a = await s.command('mark.add', routine.entry, { entry: routine.entry, mark: id, at });
     if (!a.accepted) setLocal((l) => ({ ...l, [rowID]: { mark: m, status: 'failed', reason: rejection(a) } }));
   };
@@ -107,7 +119,6 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
     // A complete code moves on; one a longer code starts with waits for Enter.
     if (next && !codeHasLonger(def, panel.codes || '', code)) focusNext(m.id);
     const markID = m.id.split('/').pop()!;
-    changedSinceDone.current = true;
     sentCodes.current[m.id] = next;
     const a = await s.command('mark.code', routine.entry, { entry: routine.entry, mark: markID, code: next });
     if (!a.accepted) { if (sentCodes.current[m.id] === next) delete sentCodes.current[m.id]; setFailed((f) => ({ ...f, [m.id]: rejection(a) })); }
@@ -117,7 +128,6 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
   const remove = async (m: Mark) => {
     const markID = m.id.split('/').pop()!;
     setLocal((l) => { const o = { ...l }; delete o[m.id]; return o; });
-    changedSinceDone.current = true;
     const a = await s.command('mark.remove', routine.entry, { entry: routine.entry, mark: markID });
     if (!a.accepted) setFailed((f) => ({ ...f, [m.id]: rejection(a) }));
   };
@@ -190,7 +200,10 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
     const input = (e.currentTarget as Element).querySelector('input');
     if (input) input.focus();
   };
-  const canDone = editable && uncoded === 0 && !done;
+  // Submit waits for the routine to end: Done locks the marks, and the judge is still marking (8.8).
+  const timing = !!(routine.timer && routine.timer.start && !routine.timer.stop);
+  const canDone = editable && uncoded === 0 && !timing;
+  const offline = s.connection() !== 'connected' && s.connection() !== 'not-ready';
 
   // The judge's own time graph (8.10): the server's line of this position's marks, and beside
   // them the marks made here that it has not acknowledged yet, each placed from its instant
@@ -255,15 +268,17 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
           );
         })}
       </div>
-      {editable ? (
+      {routine.state !== 'published' ? (
         <div>
-          <Button kind={done ? 'plain' : 'primary'} class="done" disabled={!canDone} onClick={() => void giveDone()} testid="done">
-            {done ? t('marks.done.given') : uncoded ? t('marks.done.pending', { n: uncoded }) : t('marks.done')}
-          </Button>
-          {!done && wasDone ? (reopened
-            ? <p class="warn" data-testid="done-reopened">{t('marks.done.reopened')}</p>
-            : <p class="warn" data-testid="done-again">{t('marks.done.again')}</p>) : null}
-          {doneStatus && doneStatus !== 'sending' ? <p class="bad">{t('marks.failed', { reason: doneStatus })}</p> : null}
+          <div class="done-row">
+            <Button kind={done ? 'plain' : 'primary'} class="done" disabled={!canDone} onClick={() => void giveDone()} testid="done">
+              {done ? t('marks.done.given') : timing ? t('marks.done.timing') : uncoded ? t('marks.done.pending', { n: uncoded }) : t('marks.done')}
+            </Button>
+            {done ? <AskReopen routine={routine} position={props.position} /> : null}
+          </div>
+          {submitting && offline ? <p class="status sending" data-testid="done-unsent">{t('score.unsent')}</p> : null}
+          {!done && !submitting && reopened ? <p class="warn" data-testid="done-reopened">{t('marks.done.reopened')}</p> : null}
+          {doneStatus && doneStatus !== 'sending' ? <p class="bad" data-testid="done-failed">{t('marks.failed', { reason: doneStatus })}</p> : null}
         </div>
       ) : null}
     </div>

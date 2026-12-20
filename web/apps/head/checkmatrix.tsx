@@ -18,9 +18,8 @@
 // decided here: which elements stand is the server's, in the explanation.
 import type { ComponentChildren } from 'preact';
 import { nameOf, t } from '../../shared/i18n';
-import { Button } from '../../shared/ui';
 import type { Element, Outcome, Panel, Routine, ViewSeat } from '../../shared/types';
-import { SeatWho } from './seat';
+import { ReopenButton, SeatWho } from './seat';
 import { useStore } from '../../shared/store';
 import { focus, setFocus } from './reference';
 
@@ -111,7 +110,7 @@ export function ChecklistMatrix(props: { panel: Panel; seats: ViewSeat[]; routin
                           ? (cl.reopened ? <span data-testid="checklist-reopened">{t('head.reopened')}</span> : null)
                           : <span class="waiting" data-testid="waiting">{t('head.waiting.short')}</span>}
                       </SeatWho>
-                      {!published && cl && !cl.reopened ? <Button class="small" onClick={() => props.onReopen(pos)} testid={'reopen-' + seat.position}>{t('head.reopen')}</Button> : null}
+                      {!published && cl && !cl.reopened ? <ReopenButton routine={routine} position={seat.position!} onClick={() => props.onReopen(pos)} /> : null}
                     </span>
                   </th>
                   {elements.map((e, i) => {

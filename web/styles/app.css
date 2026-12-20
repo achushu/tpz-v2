@@ -125,11 +125,32 @@ select.lang { font: inherit; padding: 6px 10px; border-radius: var(--radius); bo
 .keypad .value .key.back:active:not(:disabled), .keypad .value .key.back.pressed { background: var(--line); color: var(--fg); transform: none; }
 .keypad .key.clear { font-size: 1.1rem; }
 .keypad .key.zero { grid-column: span 2; }
-.keypad .submit { min-height: 72px; font-size: 1.4rem; margin-top: 6px; }
+.keypad .submit-row { display: flex; gap: 8px; margin-top: 6px; }
+.keypad .submit { flex: 1; min-width: 0; min-height: 72px; font-size: 1.4rem; position: relative; overflow: hidden; }
+/* A submitted score held for the undo window (7.10): the bar drains across the disabled Submit over
+   the window, and Undo is a button of its own beside it, so that a second tap on Submit is no undo. */
+.keypad .submit .drain { position: absolute; left: 0; right: 0; bottom: 0; height: 10px; background: var(--accent-fg); transform-origin: left center; animation: drain linear forwards; }
+@keyframes drain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+.keypad.held .submit:disabled { opacity: .8; }
+.keypad.held .keys .key { opacity: .45; }
+.keypad .undo { flex: none; min-height: 72px; min-width: 132px; font-size: 1.4rem; border-color: var(--fg); }
 .keypad .submit:active:not(:disabled) { transform: scale(.98); }
 .hint { color: var(--muted); text-align: center; }
 .status { text-align: center; font-weight: 600; }
 .status.sending { color: var(--warn); } .status.received { color: var(--ok); } .status.failed { color: var(--bad); }
+.status.held, .status.asked { color: var(--warn); }
+/* Ask to reopen (7.11) stands where the submit control stood, plain: it is a request, not an action. */
+.ask-reopen { display: flex; justify-content: center; margin-top: 10px; }
+/* Under a judge's marks it stands beside Done, which it follows. */
+.done-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.done-row .ask-reopen { margin-top: 0; }
+.done-row .status { margin: 0; }
+/* The Reopen of a position whose judge asks for it (7.11): a slow pulse, steady where motion is reduced. */
+.btn.asked { border-color: var(--warn); animation: asked 1.8s ease-in-out infinite; }
+@keyframes asked { 50% { background: #ffe66d; color: #000; box-shadow: 0 0 0 4px rgba(255, 214, 51, .55); } }
+@media (prefers-reduced-motion: reduce) {
+  .btn.asked { animation: none; background: #ffe66d; color: #000; box-shadow: 0 0 0 3px rgba(255, 214, 51, .55); }
+}
 .submitted-value { font-size: 3rem; font-weight: 700; text-align: center; }
 .comparison { border: 2px solid var(--ok); border-radius: var(--radius); padding: 10px; background: var(--panel); display: flex; gap: 20px; justify-content: center; flex-wrap: wrap; }
 .comparison .big { font-size: 1.8rem; font-weight: 700; }

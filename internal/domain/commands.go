@@ -57,6 +57,9 @@ func (c *CompetitionCreate) prepare(p *prep) error {
 	if c.Settings == nil {
 		c.Settings = Settings{}
 	}
+	if err := checkScoreUndo(c.Settings); err != nil {
+		return err
+	}
 	return checkCompression(c.Settings)
 }
 
@@ -94,6 +97,9 @@ func (c *CompetitionUpdate) prepare(p *prep) error {
 		if _, text := code.(string); !text {
 			return reject(CodeInvalid, "settings."+SettingJoinCode, "the join code must be text")
 		}
+	}
+	if err := checkScoreUndo(c.Settings); err != nil {
+		return err
 	}
 	return checkCompression(c.Settings)
 }

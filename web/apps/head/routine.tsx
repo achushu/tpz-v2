@@ -30,7 +30,7 @@ import { TimerPanel } from '../../shared/timer';
 import { Button, Confirm, Keypad, Modal, floorClass, floorLabel, formatScore, inRange, seatLabel } from '../../shared/ui';
 import type { Adjustment, Panel, RingView, Routine, Score, ViewSeat } from '../../shared/types';
 import { ChecklistMatrix } from './checkmatrix';
-import { SeatDot, SeatWho, seatWho } from './seat';
+import { ReopenButton, SeatDot, SeatWho, seatWho } from './seat';
 import { MarkGraph } from '../../shared/markgraph';
 import type { PublishRequest } from './publish';
 import { useTypedForm } from './typed';
@@ -104,7 +104,7 @@ export function RoutineCard(props: { ring: RingView; routine: Routine; onPublish
           {done ? <span class="ok" data-testid="marks-done">{t('marks.done.given')}</span> : <span class="waiting" data-testid="waiting">{t('head.waiting.short')}</span>}
         </SeatWho>
         {!published && done
-          ? <Button class="small" onClick={() => void run('panel.reopen', { entry: routine.entry, panel, position })} testid={'reopen-' + seat.position}>{t('head.reopen')}</Button> : null}
+          ? <ReopenButton routine={routine} position={seat.position!} onClick={() => void run('panel.reopen', { entry: routine.entry, panel, position })} /> : null}
       </span>
     );
   };
@@ -311,7 +311,7 @@ function ScoreSeat(props: { panel: Panel; seat: ViewSeat; routine: Routine; onBe
       </div>
       <div class="sp-action">
         {published ? null : locked
-          ? <Button class="small" onClick={props.onReopen} testid={'reopen-' + seat.position}>{t('head.reopen')}</Button>
+          ? <ReopenButton routine={routine} position={seat.position!} onClick={props.onReopen} />
           : <Button class="small" onClick={props.onBehalf} testid={'behalf-' + seat.position}>{t('head.on-behalf')}</Button>}
       </div>
     </div>
@@ -351,7 +351,7 @@ function InputRow(props: { panel: Panel; seat: ViewSeat; routine: Routine; def: 
       <td>{submitted ? cell : <span class="waiting" data-testid="waiting">{t('head.waiting.short')}</span>}</td>
       <td>
         {!published && locked
-          ? <Button class="small" onClick={props.onReopen} testid={'reopen-' + seat.position}>{t('head.reopen')}</Button> : null}
+          ? <ReopenButton routine={routine} position={seat.position!} onClick={props.onReopen} /> : null}
       </td>
     </tr>
   );

@@ -851,8 +851,9 @@ func (g *Server) meView(tx *sql.Tx, device string, replaced bool) (*MeView, erro
 
 // ringView makes a viewer's view of the ring, from what the refresh has read
 // of it when that is the state this read sees (seq), and adds what the store
-// does not hold: connection state on its seats (11.10) and, for the head
-// judge and organizer, the ring's pending auto-advance (5.12).
+// does not hold: connection state on its seats (11.10), for the head judge
+// and organizer the ring's pending auto-advance (5.12), and the asks to
+// reopen that stand (7.11).
 func (g *Server) ringView(tx *sql.Tx, ring string, viewer domain.Viewer, seq int64, cache *viewCache) (*domain.RingView, error) {
 	state := cache.ringAt(ring, seq)
 	if state == nil {
@@ -869,6 +870,7 @@ func (g *Server) ringView(tx *sql.Tx, ring string, viewer domain.Viewer, seq int
 	if viewer.Organizer || (viewer.Seat != nil && viewer.Seat.Kind == domain.SeatHead) {
 		v.Advance = g.pendingAdvance(v)
 	}
+	g.fillAsks(v, viewer)
 	return v, nil
 }
 
@@ -964,14 +966,19 @@ func (c *conn) measureRTT() time.Duration {
 	return time.Since(start)
 }
 
-// handleNotice delivers an organizer's notice to a device (19.7) or records
-// a device's ready answer (19.13).
+// handleNotice delivers an organizer's notice to a device (19.7), records a
+// device's ready answer (19.13) or takes a judge's ask to reopen (7.11).
 func (c *conn) handleNotice(ctx context.Context, in Inbound) {
+	p := c.peer()
+	organizer, device := p.organizer, p.device
+	// An ask needs no monitor: it is kept by the gateway and shown in the view.
+	if device != "" && in.Kind == "reopen-ask" {
+		c.g.askReopen(ctx, device, in.Text)
+		return
+	}
 	if c.g.monitor == nil {
 		return
 	}
-	p := c.peer()
-	organizer, device := p.organizer, p.device
 	switch {
 	case organizer:
 		switch in.Kind {

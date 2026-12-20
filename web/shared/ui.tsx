@@ -59,10 +59,11 @@ export const noticeSeconds = 10;
  * Whether a notice goes by itself after a while (20.8): what the system says
  * of a change that has already happened to the device — a new panel position,
  * a new ring, the positions that changed at an event boundary. A message the
- * organizer wrote, the Ready question, a warning and an error stay until read.
+ * organizer wrote, the Ready question, a warning and an error stay until read,
+ * and so does a judge's ask to reopen (7.11), which waits for the head judge.
  */
 export function dismissesItself(n: NoticeItem): boolean {
-  return n.lifetime === 'until-read' && n.severity === 'info' && n.kind !== 'ready' && n.kind !== 'message' && n.kind !== 'identify';
+  return n.lifetime === 'until-read' && n.severity === 'info' && n.kind !== 'ready' && n.kind !== 'message' && n.kind !== 'identify' && n.kind !== 'reopen-ask';
 }
 
 /**
@@ -106,6 +107,8 @@ export function NoticeArea(props: { notices: NoticeItem[]; dismiss: (id: string)
 
 function noticeText(n: NoticeItem): string {
   if (n.kind === 'ready') return t('notice.ready.question');
+  // A held score that was not sent (7.10): its text is the value, then the competitor.
+  if (n.kind === 'score-dropped') { const i = n.text.indexOf('|'); return t('score.dropped', { value: n.text.slice(0, i), competitor: n.text.slice(i + 1) }); }
   if (n.kind === 'identify') return t('notice.identify');
   if (n.text.startsWith('position-change:')) return t('shell.position.changed', { position: n.text.slice(16) });
   if (n.text.startsWith('ring-change:')) return t('shell.ring.changed', { ring: n.text.slice(12) });
@@ -204,8 +207,10 @@ export function seatLabel(seat: { kind: string; number?: number }): string {
 // keyboard has no place of its own on it: its keys go to one keypad only, the
 // one last touched or focused, or else the first on the screen that can take
 // a value. A keypad that stops taking values gives the keyboard up, so that a
-// judge types one score, submits it and types the other.
-type Pad = { el: HTMLElement | null; disabled: boolean };
+// judge types one score, submits it and types the other. A keypad whose score
+// is held for the undo window (7.10) has stopped taking values too, so the
+// partner's score can be typed at once; `held` says so, for Escape.
+type Pad = { el: HTMLElement | null; disabled: boolean; held: boolean };
 const pads: Pad[] = [];
 const padsChanged = new Store(0);
 let chosenPad: Pad | null = null;
@@ -254,10 +259,21 @@ export function scoreFromDigits(digits: string, range: Range): string | null {
  * Every key taken, touched or typed, shows on its key for a moment, and a key
  * refused shows on the value. With more than one keypad on the screen the
  * keyboard edits one of them, which is marked (23.5).
+ *
+ * With `hold` the score has been submitted and is held on the device for the
+ * undo window (7.10): the keys and the submit control are disabled, a bar
+ * drains across the submit control over the window, and an Undo control of
+ * its own stands beside it. Undo is not Submit pressed again: a second tap
+ * by a judge unsure of the first lands on the disabled Submit and does
+ * nothing. Escape undoes where this is the one score held and no other
+ * keypad is open; with a partner's keypad open the keyboard is that one's,
+ * Escape clears it as ever, and the held score is undone by its button.
  */
-export function Keypad(props: { value: string; onChange: (v: string) => void; range: Range; onSubmit: () => void; submitLabel: string; disabled?: boolean; valid: boolean; testid?: string }) {
+export function Keypad(props: { value: string; onChange: (v: string) => void; range: Range; onSubmit: () => void; submitLabel: string; disabled?: boolean; valid: boolean; testid?: string;
+  /** The score is held: the length of the undo window in milliseconds. */ hold?: { total: number }; onUndo?: () => void; undoLabel?: string }) {
   const places = decimals(props.range.increment);
-  const pad = useRef<Pad>({ el: null, disabled: !!props.disabled }).current;
+  const held = !!props.hold;
+  const pad = useRef<Pad>({ el: null, disabled: !!props.disabled, held }).current;
   useStore(padsChanged);
   const changed = () => padsChanged.update((n) => n + 1);
   useEffect(() => {
@@ -269,11 +285,12 @@ export function Keypad(props: { value: string; onChange: (v: string) => void; ra
       changed();
     };
   }, []);
-  pad.disabled = !!props.disabled;
+  pad.disabled = !!props.disabled || held;
+  pad.held = held;
   if (pad.disabled && chosenPad === pad) chosenPad = null;
   useEffect(changed, [pad.disabled]);
   const choose = () => {
-    if (props.disabled || chosenPad === pad) return;
+    if (pad.disabled || chosenPad === pad) return;
     chosenPad = pad;
     changed();
   };
@@ -308,7 +325,7 @@ export function Keypad(props: { value: string; onChange: (v: string) => void; ra
     return scoreFromDigits(digits + k, props.range);
   };
   const press = (k: string) => {
-    if (props.disabled) return;
+    if (props.disabled || held) return;
     const next = edit(k);
     show(k, next !== null);
     if (next !== null) props.onChange(next);
@@ -321,8 +338,12 @@ export function Keypad(props: { value: string; onChange: (v: string) => void; ra
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
-      if (keyboardPad() !== pad) return;
       const now = live.current;
+      if (pad.held) {
+        if (e.key === 'Escape' && now.props.onUndo && keyboardPad() === null && pads.filter((p) => p.held).length === 1) { now.props.onUndo(); e.preventDefault(); }
+        return;
+      }
+      if (keyboardPad() !== pad) return;
       if (/^[0-9.]$/.test(e.key)) { now.press(e.key); e.preventDefault(); }
       else if (e.key === 'Backspace') { now.press('back'); e.preventDefault(); }
       else if (e.key === 'Escape') now.press('C');
@@ -333,18 +354,25 @@ export function Keypad(props: { value: string; onChange: (v: string) => void; ra
   }, []);
   const keys = ['7', '8', '9', '4', '5', '6', '1', '2', '3', 'C', '0'];
   const lit = (k: string) => (flash && flash.key === k && flash.ok ? 'pressed' : '');
+  const off = props.disabled || held;
   return (
-    <div class={`keypad ${keyboard && pads.length > 1 ? 'keyboard' : ''}`} data-testid={props.testid || 'keypad'} data-keyboard={keyboard ? 'true' : 'false'}
+    <div class={`keypad ${keyboard && pads.length > 1 ? 'keyboard' : ''} ${held ? 'held' : ''}`} data-testid={props.testid || 'keypad'} data-keyboard={keyboard ? 'true' : 'false'} data-held={held ? 'true' : 'false'}
       ref={(el) => { pad.el = el; }} onPointerDown={choose} onFocusCapture={choose}>
       <div class={`value ${flash ? (flash.ok ? 'typed' : 'refused') : ''}`} data-flash={flash ? (flash.ok ? 'typed' : 'refused') : ''}>
         <span class="digits" data-testid="value">{props.value || ' '}</span>
-        <button type="button" class={`key back ${lit('back')}`} disabled={props.disabled || props.value === ''} onClick={() => press('back')} data-key="back"
+        <button type="button" class={`key back ${lit('back')}`} disabled={off || props.value === ''} onClick={() => press('back')} data-key="back"
           aria-label={t('score.backspace.label')} title={t('score.backspace.label')}>{t('score.backspace')}</button>
       </div>
       <div class="keys">
-        {keys.map((k) => <button type="button" key={k} class={`key ${k === 'C' ? 'clear' : ''} ${k === '0' ? 'zero' : ''} ${lit(k)}`} disabled={props.disabled} onClick={() => press(k)} data-key={k}>{k === 'C' ? t('score.clear') : k}</button>)}
+        {keys.map((k) => <button type="button" key={k} class={`key ${k === 'C' ? 'clear' : ''} ${k === '0' ? 'zero' : ''} ${lit(k)}`} disabled={off} onClick={() => press(k)} data-key={k}>{k === 'C' ? t('score.clear') : k}</button>)}
       </div>
-      <Button kind="primary" class="submit" disabled={props.disabled || !props.valid} onClick={props.onSubmit} testid="submit">{props.submitLabel}</Button>
+      <div class="submit-row">
+        <Button kind="primary" class="submit" disabled={off || !props.valid} onClick={props.onSubmit} testid="submit">
+          {props.submitLabel}
+          {props.hold ? <span class="drain" style={{ animationDuration: props.hold.total + 'ms' }} data-testid="undo-drain" /> : null}
+        </Button>
+        {held && props.onUndo ? <Button class="undo" onClick={props.onUndo} testid="undo">{props.undoLabel || ''}</Button> : null}
+      </div>
     </div>
   );
 }

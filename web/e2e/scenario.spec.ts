@@ -205,6 +205,14 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     await expect(head.page.locator('.inputs table [data-testid^="input-A"]')).toHaveCount(0);
     await expect(graph.getByTestId('input-A1')).toContainText(/A1\s*Waiting\s*Judge 1/);
     await expect(graph.getByTestId('mark-origin')).toHaveText("Time from the timer's start");
+    // While the routine is timed Submit waits for its end (8.8); the timekeeper stops, and it waits
+    // for the codes.
+    for (const j of byPanel.A) {
+      await expect(j.page.getByTestId('done')).toBeDisabled();
+      await expect(j.page.getByTestId('done')).toHaveText('Submit after the routine');
+    }
+    await expect(head.page.getByTestId('timer').getByTestId('time-assessment')).toHaveCount(0);
+    await timekeeper.page.getByTestId('stop-' + weiEntry).click();
     for (const j of byPanel.A) {
       await expect(j.page.getByTestId('mark-row')).toHaveCount(2);
       await expect(j.page.getByTestId('done')).toBeDisabled();
@@ -262,13 +270,17 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     await reopenedJudge.getByTestId('done').click();
     await expect(reopenedJudge.getByTestId('done')).toHaveText('Done');
     await expect(graph.getByTestId('input-' + reopenedPosition)).toHaveAttribute('data-submitted', 'true');
-    // A later change makes the seat not submitted until Done is given again (8.8). The space bar
-    // marks (8.1, one key), here with the focus on the button just pressed, which it does not press.
+    // After Done the marks are read-only (8.3): the space bar marks nothing until the head judge has
+    // reopened the position. Then it marks (8.1, one key), wherever the cursor is.
     const a0 = byPanel.A[0];
     await head.page.waitForTimeout(500);
+    await expect(a0.page.getByTestId('mark')).toHaveCount(0);
+    await a0.page.keyboard.press('Space');
+    await head.page.getByTestId('reopen-A1').click();
+    await expect(a0.page.getByTestId('done-reopened')).toBeVisible();
+    await expect(a0.page.getByTestId('mark-row')).toHaveCount(2);
     await a0.page.keyboard.press('Space');
     await expect(a0.page.getByTestId('mark-row')).toHaveCount(3);
-    await expect(a0.page.getByTestId('done-again')).toBeVisible();
     await a0.page.getByTestId('mark-code').nth(2).fill('02');
     // A network gap does not stop marking: the mark is kept, shown as unsent, and sent when the
     // connection returns. The space bar marks from a code box too.
@@ -467,8 +479,6 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     // enter. The timekeeper is offered none. On the head judge's screen the limits stand beside
     // the panel's title and the under directly above the button, and what is unsent is not
     // counted in the timer's panel.
-    await expect(head.page.getByTestId('timer').getByTestId('time-assessment')).toHaveCount(0);
-    await timekeeper.page.getByTestId('stop-' + weiEntry).click();
     // The timekeeper's screen says neither the limits nor the under: the time alone, coloured.
     await expect(timekeeper.page.getByTestId('timer-state')).toContainText('Stopped at');
     await expect(timekeeper.page.getByTestId('clock')).toHaveClass(/under/);
@@ -555,6 +565,7 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     // Its problems stay current while it is open (11.2): a mark made and left without a code is
     // listed, and leaves the list as its judge codes it and gives Done. One judge's code is matched
     // by no other, so the result does not change.
+    await head.page.getByTestId('reopen-A1').click();
     await a0.page.getByTestId('mark').click();
     await expect(graph.getByTestId('input-A1')).toHaveAttribute('data-submitted', 'false');
     await head.page.getByTestId('publish').click();
@@ -650,6 +661,7 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     await expect(head.page.getByTestId('hdr-competitor')).toHaveText('Li Na');
     await expect(standby.page.getByTestId('submitted-value')).toHaveText('2.65');
     await expect(timekeeper.page.getByTestId('timer-state')).toContainText('Running');
+    await timekeeper.page.getByTestId('stop-' + liEntry).click();
     for (const j of byPanel.A) {
       await j.page.getByTestId('mark').click();
       await j.page.getByTestId('mark-code').first().fill('01');
@@ -777,7 +789,6 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     await expect(a3.getByTestId('shell')).toContainText('Ring');
     // The seat's inputs stayed with the seat.
     await expect(head.page.getByTestId('waiting')).toHaveCount(0);
-    await timekeeper.page.getByTestId('stop-' + liEntry).click();
     // Publish is also above Explain score, in the result's row, and opens the same confirmation (11.12).
     const explainSide = head.page.locator('.explain-side');
     await expect(explainSide.locator('button')).toHaveText(['Publish', 'Explain score']);

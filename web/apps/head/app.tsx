@@ -126,6 +126,36 @@ function HeadBody(props: { ring: RingView }) {
     if (r.seats) lastSeats.current = { event, seats: r.seats };
   }, [current[0] ? current[0].event.id : '']);
 
+  // A judge's ask to reopen (7.11) is a notice the application raises itself from the view, which
+  // also marks the position's Reopen: the two cannot disagree, and a device that takes this seat
+  // over, or this page loaded again, shows a standing ask from its first view. It is raised when a
+  // position enters a current routine's `reopen_asks` and cleared when it leaves (reopened,
+  // published, the ring moved on). One the head judge dismissed is not raised again while that
+  // ask stands, which `raised` remembers for the life of the page; the pulse stays.
+  const raised = useRef<Set<string>>(new Set());
+  const asks = current.map((x) => x.entry + ':' + (x.reopen_asks || []).join(',')).join(' ');
+  useEffect(() => {
+    const standing = new Set<string>();
+    for (const routine of current) {
+      for (const position of routine.reopen_asks || []) {
+        const id = `ask-${routine.entry}-${position}`;
+        standing.add(id);
+        if (raised.current.has(id)) continue;
+        raised.current.add(id);
+        const seat = (r.seats || []).find((x) => x.position === position);
+        const panel = (r.panels || []).find((p) => position.replace(/\d+$/, '') === p.id);
+        const input = panel && panel.input === 'timed-marks' ? 'marks' : panel && panel.input === 'checklist' ? 'checklist' : 'score';
+        s.notice({ id, source: 'system', severity: 'info', lifetime: 'until-read', kind: 'reopen-ask',
+          text: t('notice.reopen-ask.' + input, { who: seat && seat.judge_name ? `${position} (${seat.judge_name})` : position }) });
+      }
+    }
+    raised.current.forEach((id) => {
+      if (standing.has(id)) return;
+      raised.current.delete(id);
+      s.clearNotice(id);
+    });
+  }, [asks]);
+
   const move = async (kind: string, entry?: string, confirm = false) => {
     setError('');
     const payload: Record<string, unknown> = { ring: r.ring.id, expect: r.cursor.entry || '' };

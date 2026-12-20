@@ -113,7 +113,13 @@ with every position's marks and the deductions that stand (11.14), each with its
 and `marks`, the ids of the marks that matched for it, in time order: a deduction is drawn from its
 first and its last, and which marks they are is never worked out by a client. It also carries the adjustment increment and
 whether pairing is open; the head judge's `panel.reopen` of a timed-marks position, or of the whole
-panel, withdraws its *Done* and leaves its marks (8.8, 11.8). While the ring is about to advance by
+panel, withdraws its *Done* and leaves its marks (8.8, 11.8). Once a position has given *Done*
+(`marks.done`), its `mark.add`, `mark.code` and `mark.remove` are refused with `wrong-state` until
+that reopen (8.3), and `marks.done` itself is refused with `wrong-state` while the routine's timer is
+running (8.8). Every ring view carries `score_undo_ms`, how long a judge's device holds a submitted
+score before sending `score.submit` (7.10; 0 for not at all), and each current routine carries
+`reopen_asks`, the positions whose judges ask for a reopen (7.11): all of them for the head judge
+and the organizer, and for a judge its own position alone. While the ring is about to advance by
 itself, the head judge's and the organizer's ring view also carry `advance`, `{"at": <instant>}`:
 the server-time instant at which the ring calls its next entry (5.12). It is the ring runtime's,
 not the log's, and the view is sent again when an advance is armed. The head judge's, the
@@ -182,7 +188,14 @@ The organizer sends them as `{"type":"notice","to":"<device>","kind":"message","
 answers Ready with `{"type":"notice","kind":"ready"}` to the organizer's request (`POST
 /api/ops/ready/{ring}`, 19.13); a device whose queued command was rejected on resend
 reports it with `{"type":"notice","kind":"rejected","text":"..."}`, which reaches the ring's head judge
-as a message (16.8). A confirmed organizer change to a ring's current routine (an entry withdrawn,
+as a message (16.8). A judge whose input is submitted asks the head judge to reopen it with
+`{"type":"notice","kind":"reopen-ask","text":"<entry>"}` (7.11): the server keeps the ask in memory,
+not in the log, lists the position in the routine's `reopen_asks` and sends the ring its view again;
+it sends no notice of its own, the head judge's application raising one from the view. An ask from a
+seat with nothing submitted for that routine, or for a routine that is not current or is published, is
+ignored. A seat has one ask for a routine, so a judge of a pair may ask for both routines. An ask ends
+with the `panel.reopen`, `panel.clear` or `publish` that answers it, with a `competition.reset`, or
+when the ring moves on. A confirmed organizer change to a ring's current routine (an entry withdrawn,
 moved or reordered; the current event's ruleset, style, ring, order or status) reaches the head judge
 the same way (13.4): the command's logged payload carries `affects_ring`. Notices never take focus on a
 judge device (20.8).

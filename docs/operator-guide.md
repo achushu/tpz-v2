@@ -26,7 +26,12 @@ disables its controls while offline and says so: an organizer change is never qu
    moves to its next entry 8 seconds after a publish (the delay is the setting below it), into the next
    event too, without the head judge pressing **Next** (5.7, 5.8). Turn it *off* if head judges are to
    call every entry themselves.
-5. **Results → Public results** if results are to be shown outside the venue: make results public,
+5. **Setup → Settings → Seconds to undo a submitted score.** A judge's tablet holds a submitted score
+   for this long, with an **Undo** button, before sending it (7.10): 2 seconds unless you change it,
+   any whole number from 0 to 10, and 0 for no undo, so that **Submit** sends at once. It applies to
+   every ring from the next score on. A score is not with the head judge until the time has run out,
+   so a long time slows every routine by as much.
+6. **Results → Public results** if results are to be shown outside the venue: make results public,
    choose the name format, turn the feed on and issue a key for each relay (25).
 
 ## During the day

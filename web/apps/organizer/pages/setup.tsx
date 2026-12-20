@@ -73,6 +73,8 @@ export function SetupPage() {
           <Setting label={t('org.setting.join_code')} value={String(settings.join_code || '')} onSave={(v) => setSetting('join_code', v)} testid="setting-join-code" />
           <Setting label={t('org.setting.auto_advance')} value={settings.auto_advance === false ? 'off' : 'on'} kind="toggle" onSave={(v) => setSetting('auto_advance', v === 'on')} testid="setting-auto-advance" />
           <Setting label={t('org.setting.auto_advance_seconds')} value={String(settings.auto_advance_seconds ?? 8)} kind="number" onSave={(v) => setSetting('auto_advance_seconds', Number(v))} testid="setting-auto-advance-seconds" />
+          {/* How long a judge's device holds a score before sending it, for Undo (7.10): 0 to 10 whole seconds, 0 for none. */}
+          <Setting label={t('org.setting.score_undo_seconds')} value={String(settings.score_undo_seconds ?? 2)} kind="number" min={0} max={10} whole onSave={(v) => setSetting('score_undo_seconds', Number(v))} testid="setting-score-undo" />
           <Setting label={t('org.setting.head_judge_abandon_seconds')} value={String(settings.head_judge_abandon_seconds ?? 120)} kind="number" onSave={(v) => setSetting('head_judge_abandon_seconds', Number(v))} testid="setting-abandon" />
           <Setting label={t('org.setting.default_cycle_seconds')} value={String(settings.default_cycle_seconds ?? 150)} kind="number" min={1} onSave={(v) => setSetting('default_cycle_seconds', Number(v))} testid="setting-cycle" />
           <Setting label={t('org.setting.timing_outlier_seconds')} value={String(settings.timing_outlier_seconds ?? 900)} kind="number" min={1} onSave={(v) => setSetting('timing_outlier_seconds', Number(v))} testid="setting-outlier" />

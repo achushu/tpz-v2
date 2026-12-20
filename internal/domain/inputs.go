@@ -513,8 +513,8 @@ func (c *ScoreSubmit) apply(tx *sql.Tx) error {
 
 // MarkAdd records a timed mark at its instant, with or without a code
 // (8.1). The mark id is the client's, unique within the position's marks for
-// the routine, so that a retry does not make two marks. Any mark change
-// resets the position's Done (8.8).
+// the routine, so that a retry does not make two marks. A position that has
+// given Done takes no mark until the head judge reopens it (8.3, 8.8).
 type MarkAdd struct {
 	Entry     string  `json:"entry"`
 	Panel     string  `json:"panel,omitempty"`
@@ -544,6 +544,9 @@ func (c *MarkAdd) prepare(p *prep) error {
 		return err
 	}
 	c.SeatID, c.JudgeName = ic.seatFields()
+	if err := doneGiven(p, c.Entry, c.Panel, c.Position); err != nil {
+		return err
+	}
 	if c.Code != "" {
 		if c.Code, err = markCode(ic, c.Panel, c.Code); err != nil {
 			return err
@@ -584,8 +587,29 @@ func (c *MarkAdd) apply(tx *sql.Tx) error {
 	return resetDone(tx, c.Entry, c.Panel, c.Position)
 }
 
+// resetDone withdraws a position's Done with a change to its marks. Since
+// marks lock at Done (8.3) no accepted change finds one to withdraw: it stays
+// in apply for the logs written before that, in which a mark could be changed
+// after Done and the Done went with it, so that they replay to the state they
+// made.
 func resetDone(tx *sql.Tx, entry, panel, position string) error {
 	return exec(tx, "DELETE FROM dones WHERE entry_id=? AND panel=? AND position=?", entry, panel, position)
+}
+
+// doneGiven refuses a change to the marks of a position that has given Done
+// (8.3, 8.8): what is submitted stays as it is until the head judge reopens
+// the position or its panel (7.5, 11.8), for marks as for a score or a
+// checklist. The judge's screen is read-only from the press of Done; this is
+// what holds whatever a device sends.
+func doneGiven(p *prep, entry, panel, position string) error {
+	n, err := count(p.tx, "SELECT count(*) FROM dones WHERE entry_id=? AND panel=? AND position=?", entry, panel, position)
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return reject(CodeWrongState, "entry", "position %s has given Done; the head judge must reopen it to change its marks", positionLabel(panel, position))
+	}
+	return nil
 }
 
 // ownMark finds the sender's mark, refusing another position's.
@@ -610,7 +634,8 @@ func ownMark(p *prep, ic *inputContext, entry, mark string) (*Mark, error) {
 	return &m, nil
 }
 
-// MarkCode attaches a code to a mark, or clears it with "" (8.1, 8.3).
+// MarkCode attaches a code to a mark, or clears it with "" (8.1, 8.3), until
+// the position gives Done.
 type MarkCode struct {
 	Entry    string `json:"entry"`
 	Mark     string `json:"mark"`
@@ -632,6 +657,9 @@ func (c *MarkCode) prepare(p *prep) error {
 		return err
 	}
 	c.Panel, c.Position = m.Panel, m.Position
+	if err := doneGiven(p, c.Entry, c.Panel, c.Position); err != nil {
+		return err
+	}
 	if c.Code != "" {
 		if c.Code, err = markCode(ic, m.Panel, c.Code); err != nil {
 			return err
@@ -647,7 +675,8 @@ func (c *MarkCode) apply(tx *sql.Tx) error {
 	return resetDone(tx, c.Entry, c.Panel, c.Position)
 }
 
-// MarkRemove removes the sender's own mark (8.3).
+// MarkRemove removes the sender's own mark (8.3), until the position gives
+// Done.
 type MarkRemove struct {
 	Entry    string `json:"entry"`
 	Mark     string `json:"mark"`
@@ -668,7 +697,7 @@ func (c *MarkRemove) prepare(p *prep) error {
 		return err
 	}
 	c.Panel, c.Position = m.Panel, m.Position
-	return nil
+	return doneGiven(p, c.Entry, c.Panel, c.Position)
 }
 
 func (c *MarkRemove) apply(tx *sql.Tx) error {
@@ -679,9 +708,16 @@ func (c *MarkRemove) apply(tx *sql.Tx) error {
 }
 
 // MarksDone is a timed-mark position's submission (8.8, 11.2): allowed only
-// when every mark has a code, or there are none. It stands until the judge
-// changes a mark (8.3) or the head judge reopens the position (11.8), and is
-// then given again.
+// when every mark has a code, or there are none, and not while the routine's
+// timer is running. It locks the position's marks (8.3) and stands until the
+// head judge reopens the position (11.8), and is then given again.
+//
+// The timer holds it back because of the lock: a Done given in the middle of
+// a performance would leave the judge unable to mark the next error without
+// a reopen. Each routine of a pair has its own timer and they stop
+// separately (23.6), so each decides for itself. A routine that is not timed,
+// or whose timer was reset, takes Done at any moment, since marking does not
+// depend on the timer (8.1).
 type MarksDone struct {
 	Entry     string `json:"entry"`
 	Panel     string `json:"panel,omitempty"`
@@ -702,6 +738,13 @@ func (c *MarksDone) prepare(p *prep) error {
 		return err
 	}
 	c.SeatID, c.JudgeName = ic.seatFields()
+	timer, err := GetTimer(p.tx, c.Entry)
+	if err != nil {
+		return err
+	}
+	if timer.Running() {
+		return reject(CodeWrongState, "entry", "the routine is still being timed; give Done once the timer has stopped")
+	}
 	uncoded, err := count(p.tx, "SELECT count(*) FROM marks WHERE entry_id=? AND panel=? AND position=? AND code=''", c.Entry, c.Panel, c.Position)
 	if err != nil {
 		return err
@@ -942,7 +985,8 @@ func headJudgeInput(p *prep, entryID string) (*inputContext, error) {
 // checklist panel the submitted scores or checklists may then be revised
 // (7.5, 7.6). On a timed-marks panel it withdraws the position's Done (8.8,
 // 11.8): the seat counts as not submitted until its judge gives Done again,
-// and its marks, which stay editable without a reopen (8.3), are untouched.
+// and its marks, which Done had locked (8.3), are untouched and the judge's
+// to change again.
 // Position "" means the whole panel. Reopening a position that has submitted
 // nothing is accepted and changes nothing.
 type PanelReopen struct {

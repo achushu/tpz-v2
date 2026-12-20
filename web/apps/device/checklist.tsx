@@ -11,6 +11,7 @@
 // head judge sees it at once (11.15) and the checklist in progress stays
 // with the seat through a reload or a change of device (4.9); like a timed
 // mark it is queued through a network gap. Nothing counts until Submit (9.3).
+// Once submitted, the judge can ask the head judge to reopen it (7.11).
 //
 // A connection beside a technique the judge has failed is failed with it
 // (9.2, D3: the IWUF rules confirm no connection before or after a technique
@@ -26,6 +27,7 @@ import { sync } from '../../shared/device';
 import { Button } from '../../shared/ui';
 import type { Element, Outcome, Panel, Routine } from '../../shared/types';
 import { rejection } from '../../sync/sync';
+import { AskReopen } from './ask';
 
 // The combination as it was declared ("353B+323B+6"), rebuilt from its
 // elements: a connection's code repeats the technique before it, and a
@@ -146,7 +148,10 @@ export function ChecklistView(props: { routine: Routine; panel: Panel; position:
         </div>
       ))}
       {locked ? (
-        <p class="status received" data-testid="checklist-submitted">{t('checklist.submitted')}: {summary(own!.outcomes)}</p>
+        <div>
+          <p class="status received" data-testid="checklist-submitted">{t('checklist.submitted')}: {summary(own!.outcomes)}</p>
+          <AskReopen routine={routine} position={props.position} />
+        </div>
       ) : editable ? (
         <Button kind="primary" class="done" disabled={status === 'sending'} onClick={() => void submit()} testid="checklist-submit">{t('checklist.submit')}</Button>
       ) : null}

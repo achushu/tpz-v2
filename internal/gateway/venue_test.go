@@ -271,9 +271,10 @@ func (v *venue) runUSWU(r *vring, entry string, n int) string {
 	return v.publish(r, entry)
 }
 
-// runIWUF runs one IWUF routine with ten judges: A judges mark and code
-// two deductions each and say Done (8.8), B judges score, C judges confirm
-// every declared element (9.3); then publish.
+// runIWUF runs one IWUF routine with ten judges: while it is timed, A judges
+// mark and code two deductions each, B judges score and C judges confirm
+// every declared element (9.3); once the timer has stopped the A judges say
+// Done, which waits for it (8.8); then publish.
 func (v *venue) runIWUF(r *vring, entry string, n int) string {
 	v.t.Helper()
 	if ans := r.tk.command("timer.start", entry, domain.TimerStart{Entry: entry, At: r.tk.now()}); !ans.Accepted {
@@ -295,34 +296,6 @@ func (v *venue) runIWUF(r *vring, entry string, n int) string {
 				}
 				if ans := j.command("mark.code", entry, domain.MarkCode{Entry: entry, Mark: mark, Code: code}); !ans.Accepted {
 					v.t.Fatalf("%s judge %d code: %+v", r.key, i+1, ans)
-				}
-			}
-			if ans := j.command("marks.done", entry, domain.MarksDone{Entry: entry}); !ans.Accepted {
-				v.t.Fatalf("%s judge %d done: %+v", r.key, i+1, ans)
-			}
-			// The judge's own time graph (8.10): its view carries its panel's
-			// time line with its own two marks, and nothing that tells of the
-			// other positions' marks, which here agree with it on both codes.
-			var own *domain.MarkTimeline
-			j.waitView(ViewRing, func(d json.RawMessage) bool {
-				var rv domain.RingView
-				if json.Unmarshal(d, &rv) != nil {
-					return false
-				}
-				for k := range rv.Current {
-					if tls := rv.Current[k].MarkTimelines; rv.Current[k].Entry == entry && len(tls) == 1 && len(tls[0].Marks) == 2 && tls[0].Marks[1].Code != "" {
-						own = &tls[0]
-						return true
-					}
-				}
-				return false
-			})
-			if own.Panel != rv.Panel.ID || !own.Timed || own.Positions != 3 || own.Deductions == nil || len(own.Deductions) != 0 || own.HeadJudge != nil {
-				v.t.Errorf("%s judge %d's own time line %+v", r.key, i+1, own)
-			}
-			for _, m := range own.Marks {
-				if own.Panel+m.Position != rv.Position || !strings.Contains(m.ID, fmt.Sprintf("m%d-", i)) {
-					v.t.Errorf("%s judge %d (%s) is sent the mark %+v", r.key, i+1, rv.Position, m)
 				}
 			}
 		case "score":
@@ -350,6 +323,41 @@ func (v *venue) runIWUF(r *vring, entry string, n int) string {
 	}
 	if ans := r.tk.command("timer.stop", entry, domain.TimerStop{Entry: entry, At: r.tk.now()}); !ans.Accepted {
 		v.t.Fatalf("%s stop: %+v", r.key, ans)
+	}
+	// Done waits for the timer (8.8): each A judge gives it once the routine has stopped.
+	for i, j := range r.judges {
+		rv := ringViewOf(j)
+		if rv.Panel == nil || rv.Panel.Input != "timed-marks" {
+			continue
+		}
+		if ans := j.command("marks.done", entry, domain.MarksDone{Entry: entry}); !ans.Accepted {
+			v.t.Fatalf("%s judge %d done: %+v", r.key, i+1, ans)
+		}
+		// The judge's own time graph (8.10): its view carries its panel's
+		// time line with its own two marks, and nothing that tells of the
+		// other positions' marks, which here agree with it on both codes.
+		var own *domain.MarkTimeline
+		j.waitView(ViewRing, func(d json.RawMessage) bool {
+			var rv domain.RingView
+			if json.Unmarshal(d, &rv) != nil {
+				return false
+			}
+			for k := range rv.Current {
+				if tls := rv.Current[k].MarkTimelines; rv.Current[k].Entry == entry && len(tls) == 1 && len(tls[0].Marks) == 2 && tls[0].Marks[1].Code != "" {
+					own = &tls[0]
+					return true
+				}
+			}
+			return false
+		})
+		if own.Panel != rv.Panel.ID || !own.Timed || own.Positions != 3 || own.Deductions == nil || len(own.Deductions) != 0 || own.HeadJudge != nil {
+			v.t.Errorf("%s judge %d's own time line %+v", r.key, i+1, own)
+		}
+		for _, m := range own.Marks {
+			if own.Panel+m.Position != rv.Position || !strings.Contains(m.ID, fmt.Sprintf("m%d-", i)) {
+				v.t.Errorf("%s judge %d (%s) is sent the mark %+v", r.key, i+1, rv.Position, m)
+			}
+		}
 	}
 	return v.publish(r, entry)
 }

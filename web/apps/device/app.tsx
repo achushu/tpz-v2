@@ -121,7 +121,7 @@ function Body(props: { ring: RingView }) {
   const panel = r.panel;
   return (
     <Routines routines={current} render={(routine) => {
-      if (panel.input === 'score') return <ScoreEntry routine={routine} panel={panel} position={r.position!} comparison={r.last_published} />;
+      if (panel.input === 'score') return <ScoreEntry routine={routine} panel={panel} position={r.position!} comparison={r.last_published} undo={r.score_undo_ms || 0} />;
       if (panel.input === 'timed-marks') return <TimedMarks routine={routine} panel={panel} position={r.position!} />;
       if (panel.input === 'checklist') return <ChecklistView routine={routine} panel={panel} position={r.position!} />;
       return <p>{panel.input}</p>;

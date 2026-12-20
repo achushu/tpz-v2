@@ -100,6 +100,8 @@ export interface Routine {
   inputs?: RoutineInputs; result?: string; components?: Record<string, string>; missing?: string[];
   explanation?: string[]; problems?: Problem[]; mark_timelines?: MarkTimeline[]; no_declaration?: string; published?: ResultRecord;
   declaration?: Element[]; hint?: Hint; time_deductions?: TimeDeduction[]; timed_by?: { start?: Who; stop?: Who };
+  /** The panel positions ("A2") whose judges ask the head judge to reopen their input (7.11): a judge is sent only their own. */
+  reopen_asks?: string[];
 }
 
 /** Who did something, as a screen names them: a seat by its kind (and a judge's number), or the organizer. */
@@ -132,6 +134,8 @@ export interface RingView {
   ring: Ring; cursor: Cursor; current: Routine[] | null; pair?: Pair;
   seat?: Seat; position?: string; input?: string; panel?: Panel; panels?: Panel[]; pairing?: boolean;
   adjustment_increment?: string; last_published?: Comparison; status?: string; theme?: string;
+  /** How long a judge's device holds a score after Submit before sending it, in milliseconds; 0 for no hold (7.10). */
+  score_undo_ms?: number;
   /** The ring's pending auto-advance, for the head judge: the server-time instant it is due (5.12). */
   advance?: { at: Instant };
   seats?: ViewSeat[]; next_event?: Event; has_next: boolean; running_order?: Order[]; order_events?: { id: string; name: string }[]; time_limits?: string[];

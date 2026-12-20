@@ -87,6 +87,40 @@ type ViewRoutine struct {
 	Hint *ViewHint `json:"hint,omitempty"`
 	// Published is the latest result record when the routine is published.
 	Published *ResultRecord `json:"published,omitempty"`
+	// ReopenAsks are the panel positions ("A2") whose judges have asked the
+	// head judge to reopen their submitted input for this routine (7.11):
+	// every one for the head judge and the organizer, a judge's own for the
+	// judge. An ask is not in the log, so like a seat's Connected it is not
+	// the store's to know: the gateway fills it, and ReadRing and View never
+	// do.
+	ReopenAsks []string `json:"reopen_asks,omitempty"`
+}
+
+// InputLocked reports whether a panel position's input for the routine is
+// submitted and stands, as the view's inputs show it: a score or a checklist
+// that is current and not reopened, or Done given for timed marks (7.5, 8.8).
+// It is what an ask to reopen is about (7.11), and says no for a published
+// routine, whose correction is the head judge's reopen of the routine (12).
+func (vr *ViewRoutine) InputLocked(panel, position string) bool {
+	if vr.State == RoutinePublished || vr.Inputs == nil {
+		return false
+	}
+	for _, s := range vr.Inputs.Scores {
+		if s.Panel == panel && s.Position == position && !s.Reopened && s.Superseded == "" {
+			return true
+		}
+	}
+	for _, c := range vr.Inputs.Checklists {
+		if c.Panel == panel && c.Position == position && !c.Reopened && c.Superseded == "" {
+			return true
+		}
+	}
+	for _, d := range vr.Inputs.Dones {
+		if d.Panel == panel && d.Position == position {
+			return true
+		}
+	}
+	return false
 }
 
 // ViewTimedBy is who started and who stopped a routine's timer (6.1).
@@ -208,6 +242,9 @@ type RingView struct {
 	// Theme is the competition's theme, which every application keeps to
 	// (2.1, 20.6).
 	Theme string `json:"theme,omitempty"`
+	// ScoreUndo is the undo window in milliseconds: how long a judge's device
+	// holds a score after Submit before sending it (7.10). 0 is no hold.
+	ScoreUndo int64 `json:"score_undo_ms"`
 	// Advance is the ring's pending auto-advance (5.8, 5.12), for the head
 	// judge and organizer: set while the ring is about to move on by itself
 	// from its published current routine. Like a seat's Connected it is not
@@ -278,6 +315,7 @@ type RingState struct {
 	ring          Ring
 	cursor        Cursor
 	status, theme string
+	scoreUndo     time.Duration
 	pair          *Pair
 	current       []ringRoutine
 	// event is the current event, nil with no routine on the floor; def and
@@ -323,9 +361,9 @@ func (m *Model) ReadRing(q DB, ringID string) (*RingState, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &RingState{ring: *ring, cursor: *cur}
+	s := &RingState{ring: *ring, cursor: *cur, scoreUndo: DefaultScoreUndo}
 	if comp, _ := GetCompetition(q); comp != nil {
-		s.status, s.theme = comp.Status, comp.Theme
+		s.status, s.theme, s.scoreUndo = comp.Status, comp.Theme, ScoreUndoOf(comp.Settings)
 	}
 	current, err := CurrentEntries(q, ringID)
 	if err != nil {
@@ -425,7 +463,7 @@ func (m *Model) readRoutine(q DB, entryID string) (ringRoutine, error) {
 
 // View is the ring as a viewer sees it. It reads nothing.
 func (s *RingState) View(v Viewer) *RingView {
-	view := &RingView{Ring: s.ring, Cursor: s.cursor, Status: s.status, Theme: s.theme, Pair: s.pair, HasNext: s.hasNext}
+	view := &RingView{Ring: s.ring, Cursor: s.cursor, Status: s.status, Theme: s.theme, ScoreUndo: s.scoreUndo.Milliseconds(), Pair: s.pair, HasNext: s.hasNext}
 	if v.Seat != nil {
 		seat := *v.Seat
 		view.Seat = &seat

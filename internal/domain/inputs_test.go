@@ -287,7 +287,11 @@ func TestIWUFMarksChecklistsAndPublish(t *testing.T) {
 	r.must(r.as(r.judge(3), "", &MarkAdd{Entry: a, Mark: "m1", At: at(40), Code: "20"}))
 	r.must(r.as(r.judge(2), "", &MarksDone{Entry: a}))
 	r.must(r.as(r.judge(3), "", &MarksDone{Entry: a}))
-	// Judge 1 changes a mark after Done: the seat counts as not submitted again.
+	// Judge 1's marks are locked by Done (8.3): a later mark is refused until the head judge reopens
+	// the position, which withdraws its Done (8.8), so the seat counts as not submitted again.
+	err = r.as(r.judge(1), "", &MarkAdd{Entry: a, Mark: "m2", At: at(50), Code: "20"})
+	rejectedWith(t, err, CodeWrongState, "has given Done")
+	r.must(r.as(r.head, "", &PanelReopen{Entry: a, Panel: "A", Position: "1"}))
 	r.must(r.as(r.judge(1), "", &MarkAdd{Entry: a, Mark: "m2", At: at(50), Code: "20"}))
 	c := r.calc(a)
 	if len(c.Inputs.Dones) != 2 {
@@ -501,7 +505,7 @@ func TestChecklistMarkedLive(t *testing.T) {
 // The head judge reopens a timed-marks position, or the whole panel, for
 // resubmission (8.8, 11.8): the position's Done is withdrawn, so that the
 // seat counts as not submitted until its judge gives Done again; its marks
-// and their codes stay, editable as they always were (8.3).
+// and their codes stay, and are editable again (8.3).
 func TestReopenTimedMarksWithdrawsDone(t *testing.T) {
 	r := newRing(t)
 	a := r.entries["a"]

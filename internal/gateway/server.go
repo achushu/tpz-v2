@@ -102,6 +102,8 @@ type Server struct {
 	displays   atomic.Pointer[domain.DisplayOptions]
 	settings   sync.Mutex
 	settingsAt int64
+	// asks are the judges' asks to reopen their submitted input (asks.go).
+	asks asks
 }
 
 type presence struct {
@@ -617,6 +619,7 @@ func (g *Server) onCommit(entries []store.Entry) {
 		if e.Kind == "competition.create" || e.Kind == "competition.update" {
 			g.syncSettings()
 		}
+		g.askAnswered(e)
 	}
 	g.refresh(g.scopeOf(entries))
 }
