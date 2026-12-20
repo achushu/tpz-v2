@@ -136,13 +136,16 @@ func TestShippedValues(t *testing.T) {
 		t.Errorf("formulas %q %q", ab.Result.Formula, iwuf.Result.Formula)
 	}
 
-	// Tables 10-1-1 to 10-1-6: 50 technique codes plus 70A, 70B and 71–79.
+	// Tables 10-1-1 to 10-1-6: 50 technique codes plus 70A, 70B and 71–79, and
+	// the 8 codes of Duilian and Jiti, 90–97 (Tables 10-1-4 and 10-1-5; D13).
 	ded := iwuf.CodeTables["a-deductions"]
-	var technique, other int
+	var technique, other, group int
 	for _, c := range ded.Codes {
 		switch {
 		case c.Code == "70A" || c.Code == "70B" || (len(c.Code) == 2 && c.Code >= "71" && c.Code <= "79"):
 			other++
+		case len(c.Code) == 2 && c.Code >= "90" && c.Code <= "97":
+			group++
 		default:
 			technique++
 		}
@@ -150,8 +153,8 @@ func TestShippedValues(t *testing.T) {
 			t.Errorf("code %s lacks an English or Chinese name", c.Code)
 		}
 	}
-	if technique != 50 || other != 11 {
-		t.Errorf("a-deductions has %d technique and %d other-error codes, want 50 and 11", technique, other)
+	if technique != 50 || other != 11 || group != 8 {
+		t.Errorf("a-deductions has %d technique, %d other-error and %d Duilian and Jiti codes, want 50, 11 and 8", technique, other, group)
 	}
 	// Per-style wording where the rules word a code differently (8.2).
 	if e := ded.Find("02"); e == nil || e.ByStyle["nanquan"].Names["en"] == "" || e.ByStyle["taiji"].Names["en"] == "" {

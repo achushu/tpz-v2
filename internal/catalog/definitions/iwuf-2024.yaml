@@ -14,6 +14,9 @@ style-groups:
   changquan: [changquan, daoshu, jianshu, gunshu, qiangshu]
   nanquan: [nanquan, nandao, nangun]
   taiji: [taijiquan, taijijian, taijishan]
+  duilian: [duilian]   # Table 10-1-4; scored as an event without difficulty (Article 23)
+  jiti: [jiti]         # Table 10-1-5; likewise
+  group: [group]       # any other group routine: every A code, no duration
 
 panels:
   - id: A
@@ -70,7 +73,23 @@ code-tables:
     # family; by-style gives the family's own wording where it differs.
     # technique is the tables' Technique Name column: the hint shown for a code.
     # limit is the most a code takes off in one routine (Table 10-1-3, 2.1.2).
+    # 90-97 are the codes of Duilian and Jiti (Tables 10-1-4 and 10-1-5), worded
+    # for each; the general wording joins the two.
+    # styles, sections and all-codes are for the reference charts (3.10): the event
+    # styles a code applies to within its families, the headings, and the family
+    # that is shown every code. They change no result and restrict nothing.
     kind: deduction
+    all-codes: [group]
+    sections:
+      - { names: { en: "Hand forms and body", zh: "手型与身型" }, codes: ["01", "02", "03", "04", "05", "06"] }
+      - { names: { en: "Balances", zh: "平衡" }, codes: ["10", "12", "13", "14", "15", "16", "17", "18", "19"] }
+      - { names: { en: "Leg techniques", zh: "腿法" }, codes: ["20", "21", "22", "23", "24", "25", "26", "27"] }
+      - { names: { en: "Jumps and tumbling", zh: "跳跃与跌扑" }, codes: ["30", "31", "32", "33", "34", "40", "42"] }
+      - { names: { en: "Stances", zh: "步型" }, codes: ["50", "51", "52", "53", "54", "55", "56", "57", "58"] }
+      - { names: { en: "Steps", zh: "步法" }, codes: ["59"] }
+      - { names: { en: "Weapon methods", zh: "器械方法" }, codes: ["60", "61", "62", "63", "64", "65", "66", "67", "68", "69"] }
+      - { names: { en: "Other errors", zh: "其他错误" }, codes: ["70A", "70B", "71", "72", "73", "74", "75", "76", "77", "78", "79"] }
+      - { names: { en: "Duilian and Jiti", zh: "对练与集体项目" }, codes: ["90", "91", "92", "93", "94", "95", "96", "97"] }
     codes:
       - code: "01"
         value: "0.1"
@@ -343,6 +362,7 @@ code-tables:
         value: "0.1"
         names: { en: "Straight sword and forearm/wrist are aligned; No obvious vertical circle formed", zh: "直腕；未明显呈立圆" }
         technique: { en: "Straight Sword Hooking Parry; Straight Sword Uppercut; Fan Hooking Parry; Fan Uppercut", zh: "挂剑；撩剑；挂扇；撩扇" }
+        styles: [jianshu, taijijian, taijishan]
         by-style:
           changquan: { names: { en: "Straight sword and forearm/wrist are aligned; No obvious vertical circle formed", zh: "直腕；未明显呈立圆" }, technique: { en: "Straight Sword Hooking Parry; Straight Sword Uppercut", zh: "挂剑；撩剑" } }
           taiji: { names: { en: "Straight sword/Fan and forearm are aligned; No obvious vertical circle formed", zh: "直腕；未明显成立圆" }, technique: { en: "Straight Sword Hooking Parry; Straight Sword Uppercut; Fan Hooking Parry; Fan Uppercut", zh: "挂剑；撩剑；挂扇；撩扇" } }
@@ -350,6 +370,7 @@ code-tables:
         value: "0.1"
         names: { en: "Any finger wraps around the top of the hand guard and touches the edge of the blade", zh: "手指触及剑刃" }
         technique: { en: "Gripping the Straight Sword; Fan Opening; Fan Closing", zh: "握剑；开扇；合扇" }
+        styles: [jianshu, taijijian, taijishan]
         by-style:
           changquan: { names: { en: "Any finger wraps around the top of the hand guard and touches the edge of the blade", zh: "手指触及剑刃" }, technique: { en: "Gripping the Straight Sword", zh: "握剑" } }
           taiji: { names: { en: "Any finger wraps around the top of the hand guard and touches the edge of the blade; When opening up the fan, the hand is not holding the bottom of the fan ribs, the fan surface is not fully opened (less than 180°), and the fan’s major ribs is not aligned with the arm when the fan surface is opened; The two major ribs are not closed together when the fan is fully collapsed", zh: "手指触及剑刃；开扇时手未握扇骨底部扇面未完全展开，臂与扇大骨未呈一直线；合扇时两扇大骨未合拢" }, technique: { en: "Gripping the Straight Sword; Fan Opening; Fan Closing", zh: "握剑；开扇；合扇" } }
@@ -357,6 +378,7 @@ code-tables:
         value: "0.1"
         names: { en: "The back of the broadsword blade is not kept close to the body when wrapping or twining", zh: "刀背远离身体" }
         technique: { en: "Broadsword Twining; Wrapping with the Broadsword", zh: "缠头；裹脑" }
+        styles: [daoshu, nandao]
         by-style:
           changquan: { names: { en: "The back of the broadsword blade is not kept close to the body when wrapping or twining", zh: "刀背远离身体" }, technique: { en: "Broadsword Twining; Wrapping with the Broadsword", zh: "缠头；裹脑" } }
           nanquan: { names: { en: "The back of the broadsword blade is not kept close to the body when wrapping or twining", zh: "刀背远离身体" }, technique: { en: "Broadsword Twining; Wrapping with the Broadsword", zh: "缠头；裹脑" } }
@@ -364,6 +386,7 @@ code-tables:
         value: "0.1"
         names: { en: "Spear head not travelling in a clearly defined arc; Rear handle of spear end protruding from grip (extending past rear grip); The thrusting arm and the spear shaft do not form a straight line horizontally; Arm and fan are not aligned", zh: "拦、拿枪枪尖未明显划弧；后手留把；平扎枪臂与枪身未成水平直线；臂与扇骨未呈一直线" }
         technique: { en: "Outward Blocking with the Spear; Inward Blocking with the Spear; Spear Thrust; Fan Thrust; Fan Chop", zh: "拦枪；拿枪；扎枪；刺扇；劈扇" }
+        styles: [qiangshu, taijishan]
         by-style:
           changquan: { names: { en: "Spear head not travelling in a clearly defined arc; Rear handle of spear end protruding from grip (extending past rear grip); The thrusting arm and the spear shaft do not form a straight line horizontally", zh: "拦、拿枪枪尖未明显划弧；后手留把；平扎枪臂与枪身未成水平直线" }, technique: { en: "Outward Blocking with the Spear; Inward Blocking with the Spear; Spear Thrust", zh: "拦枪；拿枪；扎枪" } }
           taiji: { names: { en: "Arm and fan are not aligned", zh: "臂与扇骨未呈一直线" }, technique: { en: "Fan Thrust; Fan Chop", zh: "刺扇；劈扇" } }
@@ -371,18 +394,21 @@ code-tables:
         value: "0.1"
         names: { en: "No obvious horizontal circle formed", zh: "未明显呈平圆" }
         technique: { en: "Horizontal Cudgel Windmill Waving with One Hand", zh: "平抡棍" }
+        styles: [gunshu]
         by-style:
           changquan: { names: { en: "No obvious horizontal circle formed", zh: "未明显呈平圆" }, technique: { en: "Horizontal Cudgel Windmill Waving with One Hand", zh: "平抡棍" } }
       - code: "65"
         value: "0.1"
         names: { en: "The spear/cudgel does not rotate in an obvious vertical plane", zh: "未明显呈立圆" }
         technique: { en: "Vertical Figure “8” with the Spear; Vertical Figure “8” with the Cudgel; Vertical Uppercutting Cudgel with Both Hands", zh: "立舞花枪；立舞花棍；双手提撩花棍" }
+        styles: [qiangshu, gunshu]
         by-style:
           changquan: { names: { en: "The spear/cudgel does not rotate in an obvious vertical plane", zh: "未明显呈立圆" }, technique: { en: "Vertical Figure “8” with the Spear; Vertical Figure “8” with the Cudgel; Vertical Uppercutting Cudgel with Both Hands", zh: "立舞花枪；立舞花棍；双手提撩花棍" } }
       - code: "66"
         value: "0.1"
         names: { en: "Weapon caught in a hugging manner; Failure to catch the straight sword/broadsword by the handle; the cudgel/spear shaft with a single hand; Failure to catch the fan by the bottom/handle with a single hand", zh: "抱接器械；未单手接握剑柄、刀柄、枪身、棍身；未单手接握扇骨底部" }
         technique: { en: "Weapon Throwing & Catching Techniques; Fan Toss/Throw & Catch", zh: "器械抛接；抛接扇" }
+        styles: [daoshu, jianshu, gunshu, qiangshu, taijishan]
         by-style:
           changquan: { names: { en: "Weapon caught in a hugging manner; Failure to catch the straight sword/broadsword by the handle; the cudgel/spear shaft with a single hand", zh: "抱接器械；未单手接握剑柄、刀柄、枪身、棍身" }, technique: { en: "Weapon Throwing & Catching Techniques", zh: "器械抛接" } }
           taiji: { names: { en: "Failure to catch the fan by the bottom/handle with a single hand", zh: "未单手接握扇骨底部" }, technique: { en: "Fan Toss/Throw & Catch", zh: "抛接扇" } }
@@ -390,18 +416,21 @@ code-tables:
         value: "0.1"
         names: { en: "The end of the cudgel handle is not planted firmly on the ground; The tip of the cudgel is below the athlete's head level", zh: "把端未拄地；梢端低于头" }
         technique: { en: "Cudgel Handle Planting", zh: "顶棍" }
+        styles: [nangun]
         by-style:
           nanquan: { names: { en: "The end of the cudgel handle is not planted firmly on the ground; The tip of the cudgel is below the athlete's head level", zh: "把端未拄地；梢端低于头" }, technique: { en: "Cudgel Handle Planting", zh: "顶棍" } }
       - code: "68"
         value: "0.1"
         names: { en: "Tip of the straight sword not travelling in a clearly- defined vertical circle", zh: "剑尖绕环未明显呈立圆" }
         technique: { en: "Straight Sword Enveloping", zh: "绞剑" }
+        styles: [taijijian]
         by-style:
           taiji: { names: { en: "Tip of the straight sword not travelling in a clearly- defined vertical circle", zh: "剑尖绕环未明显呈立圆" }, technique: { en: "Straight Sword Enveloping", zh: "绞剑" } }
       - code: "69"
         value: "0.1"
         names: { en: "No obvious wrist lift", zh: "手腕未明显上提" }
         technique: { en: "Fan Pointing", zh: "点扇" }
+        styles: [taijishan]
         by-style:
           taiji: { names: { en: "No obvious wrist lift", zh: "手腕未明显上提" }, technique: { en: "Fan Pointing", zh: "点扇" } }
       - code: "70A"
@@ -419,12 +448,15 @@ code-tables:
       - code: "73"
         value: "0.1"
         names: { en: "Weapon unintentionally makes contact with the floor; Loss of grip; Weapon strikes the body; Weapon deforms; Fan surface is detached from fan's ribs", zh: "器械触地、脱把、碰身、变形，扇面与扇骨脱离" }
+        styles: [daoshu, jianshu, gunshu, qiangshu, nandao, nangun, taijijian, taijishan, duilian, jiti]
       - code: "74"
         value: "0.2"
         names: { en: "Weapon Broken; Main or minor ribs of the fan breaks, nails on the ribs falls off/detached", zh: "器械折断；扇大骨或扇小骨折断、扇钉脱落" }
+        styles: [daoshu, jianshu, gunshu, qiangshu, nandao, nangun, taijijian, taijishan, duilian, jiti]
       - code: "75"
         value: "0.3"
         names: { en: "Weapon dropped on the floor", zh: "器械掉地" }
+        styles: [daoshu, jianshu, gunshu, qiangshu, nandao, nangun, taijijian, taijishan, duilian, jiti]
       - code: "76"
         value: "0.1"
         names: { en: "Broad Sword Ribbon; Straight sword Tassel; Spear Tassel; Garment Item; Headwear dropped on the floor; Broad Sword Ribbon; Straight sword Tassel; Soft Weapon entangles hand or body; Costume torn or button opened up; Shoes dropped off", zh: "刀彩、剑穗、枪缨、服饰、头饰掉地；刀彩、剑穗、软器械缠手（缠身）；服装开纽或撕裂；鞋脱落" }
@@ -437,6 +469,52 @@ code-tables:
       - code: "79"
         value: "0.1"
         names: { en: "Forgetting (Movement Forgotten)", zh: "遗忘" }
+      - code: "90"
+        value: "0.1"
+        names: { en: "Attack goes wide or off target area; Footwork/Stance, Leg Technique not meeting the requirements", zh: "远离或偏离进攻部位；步型、腿法动作与要求不符" }
+        by-style:
+          duilian: { names: { en: "Attack goes wide or off target area", zh: "远离或偏离进攻部位" } }
+          jiti: { names: { en: "Footwork/Stance, Leg Technique not meeting the requirements", zh: "步型、腿法动作与要求不符" } }
+      - code: "91"
+        value: "0.1"
+        names: { en: "Motionless state held for more than 3 seconds; Jumping technique, Tumbling Technique not meeting the requirements", zh: "静止姿势超过3秒钟；跳跃、跌扑动作与要求不符" }
+        by-style:
+          duilian: { names: { en: "Motionless state held for more than 3 seconds", zh: "静止姿势超过3秒钟" } }
+          jiti: { names: { en: "Jumping technique, Tumbling Technique not meeting the requirements", zh: "跳跃、跌扑动作与要求不符" } }
+      - code: "92"
+        value: "0.1"
+        names: { en: "Duration without attack and defense exceeds 3 seconds; Weapon Technique not meeting the requirements", zh: "无攻防演练超过3秒钟；器械方法与要求不符" }
+        by-style:
+          duilian: { names: { en: "Duration without attack and defense exceeds 3 seconds", zh: "无攻防演练超过3秒钟" } }
+          jiti: { names: { en: "Weapon Technique not meeting the requirements", zh: "器械方法与要求不符" } }
+      - code: "93"
+        value: "0.1"
+        names: { en: "Misses in attack or defense; Misses in attack or defense during sparring content", zh: "击打落空或防守落空；对练时击打落空或防守落空" }
+        by-style:
+          duilian: { names: { en: "Misses in attack or defense", zh: "击打落空或防守落空" } }
+          jiti: { names: { en: "Misses in attack or defense during sparring content", zh: "对练时击打落空或防守落空" } }
+      - code: "94"
+        value: "0.1"
+        names: { en: "Waiting for partner to attack; Waiting for partner to attack during sparring content", zh: "等待对方进攻；对练时等待对方进攻" }
+        by-style:
+          duilian: { names: { en: "Waiting for partner to attack", zh: "等待对方进攻" } }
+          jiti: { names: { en: "Waiting for partner to attack during sparring content", zh: "对练时等待对方进攻" } }
+      - code: "95"
+        value: "0.1"
+        names: { en: "Mishit on Partner/s; Mishit on Partner/s during sparring content", zh: "误中对方；对练时误中对方" }
+        by-style:
+          duilian: { names: { en: "Mishit on Partner/s", zh: "误中对方" } }
+          jiti: { names: { en: "Mishit on Partner/s during sparring content", zh: "对练时误中对方" } }
+      - code: "96"
+        value: "0.1"
+        names: { en: "Single technique not executed uniformly", zh: "同一动作不整齐" }
+        by-style:
+          jiti: { names: { en: "Single technique not executed uniformly", zh: "同一动作不整齐" } }
+      - code: "97"
+        value: "0.1"
+        names: { en: "Group formation not uniform", zh: "队形不整齐" }
+        by-style:
+          jiti: { names: { en: "Group formation not uniform", zh: "队形不整齐" } }
   choreography:
     # Table 10-4-1 of the 2024 rules: the head judge's own codes (11.3). No panel
     # claims this table, so a code applied from it comes off the result, as the
@@ -1040,13 +1118,17 @@ result:
   adjustments:
     increment: "0.05"
     predefined: [choreography, a-deductions]   # 11.3: any code may also be applied by the head judge alone
-    time:   # Article 26 §1.1: 0.1 per started 2 s under or over time (5 s for the taiji family)
-      - { style-groups: [changquan, nanquan], per: 2s, value: "0.1" }
-      - { style-groups: [taiji], per: 5s, value: "0.1" }
+    time:   # Article 26 §1.1: 0.1 per started 2 s under or over time (5 s for the taiji family and Jiti).
+            # The group family has no row: nothing is suggested for it.
+      - { style-groups: [changquan, nanquan, duilian], per: 2s, value: "0.1" }
+      - { style-groups: [taiji, jiti], per: 5s, value: "0.1" }
   time-limits:   # Article 11, optional routines, adult divisions. Junior, children and
                  # compulsory routines have other limits; an event may override these.
+                 # The group family has no row: its routines have no duration here.
     - { style-groups: [changquan, nanquan], minimum: 1m20s, maximum: 1m35s }
     - { style-groups: [taiji], minimum: 2m45s, maximum: 3m15s }
+    - { style-groups: [duilian], minimum: 50s, maximum: 1m }
+    - { style-groups: [jiti], minimum: 3m, maximum: 4m }
 
 tie-breaks:   # D7, Article 14 §5.1
   - { value: result, direction: higher }

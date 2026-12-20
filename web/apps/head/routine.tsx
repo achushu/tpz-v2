@@ -35,6 +35,7 @@ import { MarkGraph } from '../../shared/markgraph';
 import type { PublishRequest } from './publish';
 import { useTypedForm } from './typed';
 import { rejection } from '../../sync/sync';
+import { focus, setFocus, typedInto } from './reference';
 
 /**
  * How the result is made up (10.7), in a dialog over the page. It shows the
@@ -58,6 +59,8 @@ export function RoutineCard(props: { ring: RingView; routine: Routine; onPublish
   const { ring, routine } = props;
   const s = sync();
   useStore(rulesetsLoaded);
+  // What the reference shows (11.16): a click on a mark, a matched code or a badge of a time graph sets it.
+  const focused = useStore(focus);
   const def = definition(routine.event.ruleset);
   const panels = ring.panels || [];
   const inputs = routine.inputs;
@@ -188,6 +191,11 @@ export function RoutineCard(props: { ring: RingView; routine: Routine; onPublish
           const tl = timelines.find((x) => x.panel === p.id);
           if (tl) return (
             <MarkGraph key={p.id} timeline={tl} lane={(position) => markLane(p.id, position)} action={reopenPanel(p)} describe={describeDeduction}
+              onFocus={(w) => setFocus(w.mark !== undefined ? { kind: 'mark', entry: routine.entry, panel: p.id, mark: w.mark }
+                : w.deduction !== undefined ? { kind: 'deduction', entry: routine.entry, panel: p.id, index: w.deduction }
+                  : { kind: 'head', entry: routine.entry, panel: p.id, id: w.head! })}
+              focused={focused && focused.entry === routine.entry && (focused.kind === 'mark' || focused.kind === 'deduction' || focused.kind === 'head') && focused.panel === p.id
+                ? { mark: focused.kind === 'mark' ? focused.mark : undefined, deduction: focused.kind === 'deduction' ? focused.index : undefined, head: focused.kind === 'head' ? focused.id : undefined } : undefined}
               onRemove={published ? undefined : (id) => void sync().command('adjustment.remove', routine.entry, { entry: routine.entry, adjustment: id })}>
               {!published ? <AddDeduction routine={routine} /> : null}
             </MarkGraph>
@@ -403,20 +411,21 @@ function AddDeduction(props: { routine: Routine }) {
     setBusy(true);
     const a = await sync().command('adjustment.add', routine.entry, { entry: routine.entry, code: String(found.code) });
     setBusy(false);
-    if (a.accepted) setCode(''); else setError(rejection(a));
+    if (a.accepted) { setCode(''); typedInto(routine.entry, 'deduct', ''); } else setError(rejection(a));
   };
   return (
     <div class="add-deduction" data-testid="add-deduction">
       <label>
         <span>{t('head.deduct')}</span>
         <input type="text" value={code} placeholder={t('marks.code')} data-testid="deduct-code"
-          onInput={(e) => { setCode((e.target as HTMLInputElement).value); setError(''); }}
+          onFocus={() => setFocus({ kind: 'typing', entry: routine.entry, from: 'deduct', text: code })}
+          onInput={(e) => { const v = (e.target as HTMLInputElement).value; setCode(v); setError(''); typedInto(routine.entry, 'deduct', v); }}
           onKeyDown={(e) => { if (e.key === 'Enter') void add(); }} />
       </label>
       <Button kind="primary" class="small" disabled={!found || busy} onClick={() => void add()} testid="deduct-add">{t('head.deduct.add')}</Button>
       {typed ? (
         <span class={found ? 'ok' : 'bad'} data-testid="deduct-hint" data-found={found ? 'true' : 'false'}>
-          {found ? t('head.adjust.code', { code: String(found.code), value: codeFor(found, styleGroup).value, name: nameOf(codeHint(found, styleGroup)) }) : t('marks.code.unknown')}
+          {found ? t('head.adjust.code', { code: String(found.code), name: nameOf(codeHint(found, styleGroup)) }) : t('marks.code.unknown')}
         </span>
       ) : null}
       {typed ? <small class="warn" data-testid="deduct-typed">{t('head.deduct.typed')}</small> : null}
@@ -528,7 +537,7 @@ function Adjustments(props: { ring: RingView; routine: Routine }) {
   const add = async (payload: Record<string, unknown>) => {
     setError('');
     const a = await sync().command('adjustment.add', routine.entry, { entry: routine.entry, ...payload });
-    if (a.accepted) { setAmount(''); setReason(''); setFilled(''); } else setError(rejection(a));
+    if (a.accepted) { setAmount(''); setReason(''); setFilled(''); typedInto(routine.entry, 'reason', ''); } else setError(rejection(a));
   };
   const coded = def && reason.trim() ? findDeduction(def, reason.trim()) : null;
   const codedValue = coded ? codeFor(coded, styleGroup) : null;
@@ -563,7 +572,8 @@ function Adjustments(props: { ring: RingView; routine: Routine }) {
       {open ? (
         <div class="adjust-form" data-testid="adjust-form">
           <label class="field"><span>{t('head.adjust.amount')} ({ring.adjustment_increment})</span><input type="text" inputMode="decimal" value={amount} onInput={(e) => setAmount((e.target as HTMLInputElement).value)} data-testid="adjust-amount" /></label>
-          <label class="field"><span>{t('head.adjust.reason')}</span><input type="text" value={reason} onInput={(e) => onReason((e.target as HTMLInputElement).value)}
+          <label class="field"><span>{t('head.adjust.reason')}</span><input type="text" value={reason} onInput={(e) => { const v = (e.target as HTMLInputElement).value; onReason(v); typedInto(routine.entry, 'reason', v); }}
+            onFocus={() => setFocus({ kind: 'typing', entry: routine.entry, from: 'reason', text: reason })}
             onKeyDown={(e) => { if (e.key === 'Enter' && amount.trim() && reason.trim()) submit(); }} data-testid="adjust-reason" /></label>
           <Button kind="primary" disabled={!amount.trim() || !reason.trim()} onClick={submit} testid="adjust-add">{t('head.adjust.add')}</Button>
         </div>

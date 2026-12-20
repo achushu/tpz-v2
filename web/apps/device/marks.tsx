@@ -15,13 +15,18 @@
 // mark still on its way is placed beside them from its instant. When the head
 // judge reopens the position (8.8) its Done is withdrawn and the judge is
 // told to check the marks and submit again.
+//
+// Beside the marks stands the chart of the codes that apply to the routine's
+// event style (8.11, shared/reference.tsx): a sidebar the judge shows and
+// hides, which follows what is typed in a code box and fills nothing.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { nameOf, t } from '../../shared/i18n';
 import { sync } from '../../shared/device';
-import { codeHasLonger, codeHint, definition, findCode, rulesetsLoaded, styleGroupOf } from '../../shared/ruleset';
+import { appliesTo, codeHasLonger, codeHint, definition, findCode, rulesetsLoaded, styleGroupOf } from '../../shared/ruleset';
 import { useStore, useTick } from '../../shared/store';
 import { between, wallTime } from '../../shared/time';
 import { MarkGraph } from '../../shared/markgraph';
+import { CodeChart, OutsideSign, Sidebar, useWide } from '../../shared/reference';
 import { Button } from '../../shared/ui';
 import type { Mark, MarkTimeline, Panel, Routine } from '../../shared/types';
 import { rejection } from '../../sync/sync';
@@ -71,6 +76,10 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
   // An estimate, fresh or held through a network gap, is all a mark needs (8.1).
   const ready = s.markInstant() !== null;
   const root = useRef<HTMLDivElement>(null);
+  // The code box the chart follows (8.11): the one with the focus, and the
+  // one that last had it for a chart opened over the whole of a narrow screen.
+  const [box, setBox] = useState<{ id: string; focused: boolean }>({ id: '', focused: false });
+  const wide = useWide(1024, true);
 
   const mark = async () => {
     const now = performance.now();
@@ -150,9 +159,12 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
   };
 
   // The space bar is the mark key wherever the focus is on this screen: in a
-  // code box (no code has a space), on a button here, or nowhere. Controls
-  // outside the marks keep their own space bar, and with a pair on screen the
-  // key belongs to the routine whose marks hold the focus.
+  // code box (no code has a space), on a button here, or nowhere. The chart
+  // of codes and the button that shows and hides it are part of this screen
+  // (they are inside `root`): with the focus on either, the key marks and
+  // presses nothing. Controls outside the marks keep their own space bar, and
+  // with a pair on screen the key belongs to the routine whose marks hold the
+  // focus.
   const live = useRef({ mark, editable });
   live.current = { mark, editable };
   useEffect(() => {
@@ -199,8 +211,13 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
     timeline = { ...served, marks: placed.concat(waiting.map((m) => ({ id: m.id, position, offset: offsetOf(m) }))) };
   }
 
+  const boxMark = box.id ? all.find((x) => x.mark.id === box.id) : undefined;
+  const typed = boxMark && (box.focused || !wide) ? valueOf(boxMark.mark) : '';
+  const chart = def && panel.codes && def['code-tables'] && def['code-tables'][panel.codes];
+
   return (
-    <div class="marks-view" data-testid="marks" ref={root}>
+    <div class={`marks-screen ${chart ? 'has-ref' : ''}`} data-testid="marks" ref={root}>
+    <div class="marks-view">
       {editable ? (
         <Button kind="primary" class="mark-button" disabled={!ready} onClick={() => void mark()} testid="mark">{t('marks.mark')}</Button>
       ) : null}
@@ -213,14 +230,21 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
           const code = valueOf(m);
           const entry = def && code ? findCode(def, panel.codes || '', code) : null;
           const desc = entry ? nameOf(codeHint(entry, styleGroup)) : '';
+          // A code of the table that is not among the event's is accepted like any other (8.2); its
+          // name is marked as the chart marks it (8.11), by the definition's rule and nothing else.
+          const table = def && def['code-tables'] ? def['code-tables'][panel.codes || ''] : undefined;
+          const outside = !!(def && table && entry) && !appliesTo(def, table, entry, routine.event.style);
           return (
             <div class={`mark ${coded(m) ? '' : 'uncoded'}`} key={m.id} data-testid="mark-row" data-coded={coded(m) ? 'true' : 'false'} onClick={focusCode}>
               <span class="n">{i + 1}</span>
               <span class="at">{t('marks.at', { time: wallTime(m.at) })}{x.local ? ' · ' + (x.local.status === 'failed' ? t('marks.failed', { reason: x.local.reason || '' }) : t('marks.unsent')) : ''}</span>
-              <span class={`hint ${entry ? '' : 'unknown'}`} data-testid={code ? 'mark-desc' : undefined}>{code ? (entry ? desc : t('marks.code.unknown')) : ''}</span>
+              <span class={`hint ${entry ? '' : 'unknown'} ${outside ? 'outside' : ''}`} data-testid={code ? 'mark-desc' : undefined}>
+                {code ? (entry ? desc : t('marks.code.unknown')) : ''}{outside ? <OutsideSign code={String(entry!.code)} testid="mark-outside" /> : null}
+              </span>
               <span class="code-cell">
                 {editable ? (
                   <input type="text" inputMode="numeric" value={code} placeholder={t('marks.code')} aria-label={t('marks.code')} data-testid="mark-code"
+                    onFocus={() => setBox({ id: m.id, focused: true })} onBlur={() => setBox((b) => (b.id === m.id ? { id: m.id, focused: false } : b))}
                     onInput={(e) => void setCode(m, (e.target as HTMLInputElement).value.trim())}
                     onKeyDown={(e) => { if (e.key === 'Enter' && def && findCode(def, panel.codes || '', code)) focusNext(m.id); }} />
                 ) : <strong>{code}</strong>}
@@ -242,6 +266,12 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
           {doneStatus && doneStatus !== 'sending' ? <p class="bad">{t('marks.failed', { reason: doneStatus })}</p> : null}
         </div>
       ) : null}
+    </div>
+    {chart ? (
+      <Sidebar app="device" wide={wide} show={t('ref.codes')} hide={t('ref.codes.hide')}>
+        <CodeChart key={routine.entry} def={def!} table={panel.codes!} style={routine.event.style} typed={typed} />
+      </Sidebar>
+    ) : null}
     </div>
   );
 }

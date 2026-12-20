@@ -13,6 +13,7 @@ nandu = json.load(io.open(V1 + 'iwuf2024_nandu.json', encoding='utf-8'))
 conn = json.load(io.open(V1 + 'iwuf2024_nandu_connections.json', encoding='utf-8'))
 bystyle = json.load(io.open(SP + 'deductions_by_style.json', encoding='utf-8'))
 techniques = json.load(io.open(SP + 'techniques_by_style.json', encoding='utf-8'))
+reference = json.load(io.open(SP + 'reference.json', encoding='utf-8'))
 time_section = io.open(SP + 'time_section.yaml', encoding='utf-8').read().rstrip('\n')
 
 # 312A is three kicks in the changquan table (front slap kick, slant kick,
@@ -37,6 +38,16 @@ ded['84'].update(en='Compulsory Routines: ' + ded['84']['en'], zh='规定套路�
 # palm, sword fingers, hand techniques and body posture loses 0.3 at most,
 # however often its error is marked.
 TAIJI_LIMIT = {'01': '0.3', '02': '0.3', '04': '0.3', '05': '0.3', '06': '0.3'}
+
+# Tables 10-1-4 and 10-1-5: the codes 90-97 of Duilian and Jiti (D13). 90-95 mean
+# one thing in a Duilian routine and another in a Jiti routine, so each family
+# has its own wording, and the general wording is the two joined, Duilian's
+# first, which is what the group family reads. v1's names join them so too,
+# except that its 90 also carries Jiti's 91 and 92.
+STYLE_FAMILIES = ('changquan', 'nanquan', 'taiji', 'duilian', 'jiti')
+for c in sorted(set(bystyle['duilian']) | set(bystyle['jiti'])):
+    parts = [bystyle[g][c] for g in ('duilian', 'jiti') if c in bystyle[g]]
+    ded[c].update(en='; '.join(x for b in parts for x in b['en']), zh='；'.join(x for b in parts for x in b['zh']))
 
 TECHNIQUE_CODES = set(c for style in nandu.values() for c in style)
 
@@ -121,17 +132,34 @@ def a_deductions():
     emit('    # family; by-style gives the family\'s own wording where it differs.')
     emit('    # technique is the tables\' Technique Name column: the hint shown for a code.')
     emit('    # limit is the most a code takes off in one routine (Table 10-1-3, 2.1.2).')
+    emit('    # 90-97 are the codes of Duilian and Jiti (Tables 10-1-4 and 10-1-5), worded')
+    emit('    # for each; the general wording joins the two.')
+    emit('    # styles, sections and all-codes are for the reference charts (3.10): the event')
+    emit('    # styles a code applies to within its families, the headings, and the family')
+    emit('    # that is shown every code. They change no result and restrict nothing.')
     emit('    kind: deduction')
+    emit('    all-codes: [%s]' % ', '.join(reference['all-codes']))
+    codes = sorted((c for c in ded if code_key(c)[0] < 80 and c != '00' or 90 <= code_key(c)[0] <= 97), key=code_key)
+    emit('    sections:')
+    under = set()
+    for sec in reference['sections']:
+        listed = [c for c in codes if sec['from'] <= code_key(c)[0] <= sec['to']]
+        assert listed and not under & set(listed), sec
+        under |= set(listed)
+        emit('      - { names: { en: %s, zh: %s }, codes: [%s] }' % (q(sec['en']), q(sec['zh']), ', '.join(q(c) for c in listed)))
+    assert under == set(codes), sorted(set(codes) - under)
+    assert set(reference['styles']) <= set(codes), sorted(set(reference['styles']) - set(codes))
     emit('    codes:')
-    codes = [c for c in ded if c not in ('00',) and code_key(c)[0] < 80]
-    for c in sorted(codes, key=code_key):
+    for c in codes:
         e = ded[c]
         emit('      - code: %s' % q(c))
         emit('        value: %s' % q(val(e['value'])))
         emit('        names: { en: %s, zh: %s }' % (q(e['en']), q(e['zh'])))
         if general_technique(c):
             emit('        technique: %s' % technique(general_technique(c)))
-        styles = [(g, bystyle[g][c]) for g in ('changquan', 'nanquan', 'taiji') if c in bystyle[g]]
+        if c in reference['styles']:
+            emit('        styles: [%s]' % ', '.join(reference['styles'][c]))
+        styles = [(g, bystyle[g][c]) for g in STYLE_FAMILIES if c in bystyle[g]]
         if styles:
             v1_en = [s.strip() for s in e['en'].split(';')]
             v1_zh = [s.strip() for s in e['zh'].split('；')]
@@ -139,7 +167,7 @@ def a_deductions():
             for g, b in styles:
                 en = '; '.join(clean(x, v1_en, 'en') for x in b['en'])
                 zh = '；'.join(clean(x, v1_zh, 'zh') for x in b['zh'])
-                tech = ', technique: %s' % technique(techniques[g][c]) if c in techniques[g] else ''
+                tech = ', technique: %s' % technique(techniques[g][c]) if c in techniques.get(g, {}) else ''
                 limit = ', limit: %s' % q(TAIJI_LIMIT[c]) if g == 'taiji' and c in TAIJI_LIMIT else ''
                 emit('          %s: { names: { en: %s, zh: %s }%s%s }' % (g, q(en), q(zh), tech, limit))
         assert c not in TAIJI_LIMIT or 'taiji' in dict(styles), c
@@ -218,10 +246,18 @@ def tables():
 
 TABLES = tables()
 
+# Duilian and Jiti are one event style each: bare-hand, weapon and bare-hand
+# against weapon Duilian differ in compulsory content (Article 32), not in
+# scoring. group is for a group routine that is neither as the rules define
+# them: it is shown every A code and has neither a duration nor a time
+# deduction (specs/reference-charts-design.md, section 7).
 STYLE_GROUPS = """style-groups:
   changquan: [changquan, daoshu, jianshu, gunshu, qiangshu]
   nanquan: [nanquan, nandao, nangun]
-  taiji: [taijiquan, taijijian, taijishan]"""
+  taiji: [taijiquan, taijijian, taijishan]
+  duilian: [duilian]   # Table 10-1-4; scored as an event without difficulty (Article 23)
+  jiti: [jiti]         # Table 10-1-5; likewise
+  group: [group]       # any other group routine: every A code, no duration"""
 
 PANEL_A = """  - id: A
     label: Quality of movements

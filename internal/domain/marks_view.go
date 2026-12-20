@@ -58,12 +58,17 @@ type TimelineMark struct {
 }
 
 // TimelineDeduction is a standing deduction: its code and value, and the
-// offsets of the first and last marks that matched for it.
+// marks that matched for it, by their ids on the same time line and in time
+// order. Which marks they are is the server's to say: the agreement takes at
+// most one mark of a position and uses a mark once, so a mark of the same
+// code between two of them may belong to another deduction or to none
+// (reference-charts-design.md 5.4). A client draws the deduction from the
+// first of them to the last, by their offsets on the line: no offsets of its
+// own are sent.
 type TimelineDeduction struct {
-	Code  string        `json:"code"`
-	Value string        `json:"value"`
-	From  time.Duration `json:"from"`
-	To    time.Duration `json:"to"`
+	Code  string   `json:"code"`
+	Value string   `json:"value"`
+	Marks []string `json:"marks"`
 }
 
 // markTimelines builds the time graph of each timed-marks panel in the
@@ -145,15 +150,9 @@ func markTimeline(calc *Calculation, p *ruleset.Panel, position string) MarkTime
 			if !g.Stands {
 				continue
 			}
-			d := TimelineDeduction{Code: string(g.Code), Value: g.Value.String()}
-			for k, m := range g.Marks {
-				o := offsets[m.ID]
-				if k == 0 || o < d.From {
-					d.From = o
-				}
-				if k == 0 || o > d.To {
-					d.To = o
-				}
+			d := TimelineDeduction{Code: string(g.Code), Value: g.Value.String(), Marks: make([]string, 0, len(g.Marks))}
+			for _, m := range g.Marks {
+				d.Marks = append(d.Marks, m.ID)
 			}
 			tl.Deductions = append(tl.Deductions, d)
 		}

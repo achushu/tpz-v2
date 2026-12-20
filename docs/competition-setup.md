@@ -86,6 +86,13 @@ device. Nothing it does touches a real competition's location.
    restore a backup* on the same page instead ([backup-and-swap.md](backup-and-swap.md)).
 3. Create the competition: name, theme, rings; or import a competition file — the host's spreadsheet
    through the CSV mapping, or a converter's output ([competition-file.md](competition-file.md)).
+   Give each event its ruleset and its style: the style picks the wording of the deduction codes, the
+   codes a judge's reference chart lists and the routine's time limits. A Duilian (choreographed
+   sparring) event has the style `duilian`, a Jiti (group) event `jiti`, and any other group routine
+   `group`, which lists every code and has no time limit. These three are scored as events without
+   difficulty: give them **IWUF 2024 without difficulty** (`iwuf-2024-ab`). The ruleset with
+   difficulty knows the styles too, but would score such a routine out of 8.0, with no difficulty
+   declared.
 4. On the **Setup** page set the backup location and interval, the join code if the hall is not
    controlled, and the all-around options if standings are wanted. On the **Display** page set what
    the scoreboards show: how long a result is held, the displays' language, and whether they list

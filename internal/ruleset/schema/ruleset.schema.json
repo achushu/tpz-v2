@@ -150,7 +150,27 @@
       "properties": {
         "kind": { "enum": ["deduction", "difficulty", "connection"] },
         "grades": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
-        "codes": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/codeEntry" } }
+        "codes": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/codeEntry" } },
+        "sections": {
+          "description": "The headings a reference chart groups the table's codes under, in order. A code in no section goes under a last heading with no name. Optional; a table without them is one list.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["names", "codes"],
+            "properties": {
+              "names": { "$ref": "#/$defs/names" },
+              "codes": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/code" } }
+            }
+          }
+        },
+        "all-codes": {
+          "description": "Style groups that take every code of the table on a reference chart, whatever the codes' by-style and styles say. Optional.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/identifier" }
+        }
       }
     },
     "codeEntry": {
@@ -174,6 +194,12 @@
         "limit": {
           "description": "The most a deduction code takes off its panel in one routine, however often it stands. Deduction tables only. Optional; a code without one is not limited.",
           "$ref": "#/$defs/decimal"
+        },
+        "styles": {
+          "description": "The event styles the code applies to on a reference chart, where it applies to some styles of its families only. It restricts nothing that is accepted. Optional; a code without them applies to every style of its families.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
         },
         "by-style": {
           "description": "Overrides per style group, where the rules word, value, grade or limit a code differently per style family, or name other techniques for it. A field left out falls back to the general entry.",

@@ -427,6 +427,65 @@ func (c *checker) codeTables() {
 					}
 				}
 			}
+			c.codeStyles(epath+".styles", &e)
+		}
+		c.sections(path+".sections", t.Sections, seen)
+		named := map[string]int{}
+		for i, g := range t.AllCodes {
+			gpath := fmt.Sprintf("%s.all-codes[%d]", path, i)
+			if !c.hasStyleGroup(g) {
+				c.add(gpath, "unknown style group %q", g)
+			}
+			if j, dup := named[g]; dup {
+				c.add(gpath, "style group %q is already listed at all-codes[%d]", g, j)
+			}
+			named[g] = i
+		}
+	}
+}
+
+// codeStyles checks the event styles a code applies to (3.10): each is a style
+// of a style group, and of one the code's by-style names where it names any,
+// since a code worded for some families applies to those alone.
+func (c *checker) codeStyles(path string, e *CodeEntry) {
+	listed := map[string]int{}
+	for i, s := range e.Styles {
+		spath := fmt.Sprintf("%s[%d]", path, i)
+		if j, dup := listed[s]; dup {
+			c.add(spath, "style %q is already listed at styles[%d]", s, j)
+			continue
+		}
+		listed[s] = i
+		group := c.def.StyleGroupOf(s)
+		if group == "" {
+			c.add(spath, "style %q is in no style group", s)
+			continue
+		}
+		if _, ok := e.ByStyle[group]; len(e.ByStyle) > 0 && !ok {
+			c.add(spath, "style %q is of style group %q, which the code's by-style does not name", s, group)
+		}
+	}
+}
+
+// sections checks a table's headings: each code they name is in the table,
+// and under one heading only.
+func (c *checker) sections(path string, sections []CodeSection, codes map[Code]int) {
+	under := map[Code]int{}
+	for i, s := range sections {
+		if len(s.Names) == 0 {
+			c.add(fmt.Sprintf("%s[%d].names", path, i), "a section needs a name in at least one language")
+		}
+		for k, code := range s.Codes {
+			cpath := fmt.Sprintf("%s[%d].codes[%d]", path, i, k)
+			if _, ok := codes[code]; !ok {
+				c.add(cpath, "code %q is not in the table", code)
+				continue
+			}
+			if j, dup := under[code]; dup {
+				c.add(cpath, "code %q is already under sections[%d]", code, j)
+				continue
+			}
+			under[code] = i
 		}
 	}
 }

@@ -11,7 +11,7 @@ import (
 
 // The time graph (11.14): marks from the earliest one while the routine is
 // untimed, from the timer's start once it is timed; a standing deduction
-// spans its first and last matched marks.
+// names its matched marks, the first and the last of which it spans.
 func TestMarkTimeline(t *testing.T) {
 	r := newRing(t)
 	a := r.entries["a"]
@@ -41,8 +41,10 @@ func TestMarkTimeline(t *testing.T) {
 		if len(tl.Deductions) != 1 {
 			t.Fatalf("deductions %+v", tl.Deductions)
 		}
-		if d := tl.Deductions[0]; d.Code != "10" || d.Value != "0.1" || d.From != sec(offsets[0]) || d.To != sec(offsets[1]) {
-			t.Errorf("deduction %+v", d)
+		// The deduction names the two marks that agreed, A1's and then A2's, which are the
+		// first two of the line: it is drawn from the first's offset to the second's.
+		if d := tl.Deductions[0]; d.Code != "10" || d.Value != "0.1" || len(d.Marks) != 2 || d.Marks[0] != tl.Marks[0].ID || d.Marks[1] != tl.Marks[1].ID {
+			t.Errorf("deduction %+v, want marks %s and %s", d, tl.Marks[0].ID, tl.Marks[1].ID)
 		}
 	}
 	check(false, 0, 1.5, 28)
@@ -170,5 +172,63 @@ func TestOwnMarkTimeline(t *testing.T) {
 		if tls := own(n); tls != nil {
 			t.Errorf("judge %d in a USWU event is sent %+v", n, tls)
 		}
+	}
+}
+
+// A deduction that stands names the marks of its group, in time order, and no
+// other (reference-charts-design.md 5.4). The agreement takes one mark of a
+// position and uses a mark once, so a mark of the same code between a
+// deduction's two marks is not one of them: A1 marks code 10 at 10 s and
+// again at 11 s, and A2 at 12 s. The deduction is A1's first with A2's, and
+// A1's second is in none until A3 agrees with it, when it is in a second.
+func TestTimelineDeductionNamesItsMarks(t *testing.T) {
+	r := newRing(t)
+	a := r.entries["a"]
+	r.goTo(a)
+	r.must(r.as(r.judge(1), "", &MarkAdd{Entry: a, Mark: "first", At: at(10), Code: "10"}))
+	r.must(r.as(r.judge(1), "", &MarkAdd{Entry: a, Mark: "second", At: at(11), Code: "10"}))
+	r.must(r.as(r.judge(2), "", &MarkAdd{Entry: a, Mark: "m1", At: at(12), Code: "10"}))
+
+	// named gives each deduction's marks as position and mark, and checks that
+	// each is a mark of the time line.
+	named := func() []string {
+		t.Helper()
+		tl := markTimelines(r.calc(a))[0]
+		offsets := map[string]time.Duration{}
+		for _, m := range tl.Marks {
+			offsets[m.ID] = m.Offset
+		}
+		var out []string
+		for _, d := range tl.Deductions {
+			var ids []string
+			for i, id := range d.Marks {
+				o, ok := offsets[id]
+				if !ok {
+					t.Fatalf("deduction %+v names %q, which is no mark of the time line %+v", d, id, tl.Marks)
+				}
+				if i > 0 && o < offsets[d.Marks[i-1]] {
+					t.Errorf("deduction %+v does not name its marks in time order", d)
+				}
+				ids = append(ids, strings.TrimPrefix(id, a+"/"))
+			}
+			if len(d.Marks) == 0 {
+				t.Errorf("deduction %+v names no mark", d)
+			}
+			out = append(out, d.Code+": "+strings.Join(ids, " "))
+		}
+		return out
+	}
+	if got := named(); len(got) != 1 || got[0] != "10: 1/first 2/m1" {
+		t.Fatalf("deductions %v, want A1's first mark with A2's", got)
+	}
+	r.must(r.as(r.judge(3), "", &MarkAdd{Entry: a, Mark: "m1", At: at(13.5), Code: "10"}))
+	if got := named(); len(got) != 2 || got[0] != "10: 1/first 2/m1" || got[1] != "10: 1/second 3/m1" {
+		t.Fatalf("deductions %v, want a second of A1's second mark with A3's", got)
+	}
+	// On the wire the marks are a list, never null (the client reads them as one), and the two
+	// offsets they replace are gone.
+	b, _ := json.Marshal(markTimelines(r.calc(a))[0].Deductions[0])
+	if !strings.Contains(string(b), `"marks":["`) || strings.Contains(string(b), `"from"`) || strings.Contains(string(b), `"to"`) {
+		t.Errorf("a deduction on the wire: %s", b)
 	}
 }

@@ -2,7 +2,7 @@
 // /api/ruleset once per version and cached (3.7: no per-ruleset client code,
 // the definition drives the views).
 import { Store } from './store';
-import type { CodeEntry, Definition, RulesetRef } from './types';
+import type { CodeEntry, CodeTable, Definition, MarkTimeline, RulesetRef } from './types';
 
 const defs = new Map<string, Definition>();
 const loading = new Map<string, Promise<Definition | null>>();
@@ -71,6 +71,53 @@ export function codeHint(e: CodeEntry, styleGroup: string): Record<string, strin
 }
 
 /**
+ * Whether a code of a table applies to an event style, as
+ * ruleset.Definition.CodeApplies has it (3.10): an event with no style, and a
+ * style of a group the table names in all-codes, take every code; otherwise
+ * the style's group must be one the code's by-style names, where it names any,
+ * and the style one of the code's styles, where it has them. The rule is the
+ * definition's; this reads it. It says what a reference chart lists, and
+ * restricts nothing: every code of the table is accepted (8.2).
+ */
+export function appliesTo(def: Definition, table: CodeTable, e: CodeEntry, style: string | undefined): boolean {
+  if (!style) return true;
+  const group = styleGroupOf(def, style);
+  if ((table['all-codes'] || []).includes(group)) return true;
+  const by = e['by-style'];
+  if (by && Object.keys(by).length && !by[group]) return false;
+  const styles = e.styles || [];
+  return !styles.length || styles.includes(style);
+}
+
+/** One heading of a reference chart and its codes; `names` is null for the codes under no heading. */
+export interface ReferenceSection { names: Record<string, string> | null; rows: { entry: CodeEntry; applies: boolean }[] }
+
+/**
+ * A table's codes as a reference chart lists them (8.11): under the table's
+ * sections, in their order, each code with whether it applies to the event's
+ * style. A code under no section comes under a last heading with no name, and
+ * a table without sections is one list.
+ */
+export function referenceCodes(def: Definition, table: string, style: string | undefined): ReferenceSection[] {
+  const t = def['code-tables'] && def['code-tables'][table];
+  if (!t) return [];
+  const row = (entry: CodeEntry) => ({ entry, applies: appliesTo(def, t, entry, style) });
+  const under: Record<string, boolean> = {};
+  const out: ReferenceSection[] = [];
+  for (const s of t.sections || []) {
+    const rows: ReferenceSection['rows'] = [];
+    for (const code of s.codes) {
+      const entry = t.codes.find((c) => String(c.code) === String(code));
+      if (entry && !under[String(entry.code)]) { under[String(entry.code)] = true; rows.push(row(entry)); }
+    }
+    out.push({ names: s.names, rows });
+  }
+  const rest = t.codes.filter((c) => !under[String(c.code)]).map(row);
+  if (rest.length) out.push({ names: null, rows: rest });
+  return out;
+}
+
+/**
  * A code among a table's entries as a person typed it: letters match in
  * either case (70a finds 70A), an exact match first. The entry's code is the
  * table's spelling, which is what gets sent and recorded.
@@ -115,16 +162,55 @@ function deductionTables(def: Definition): string[] {
  * in any table first, then in either case.
  */
 export function findDeduction(def: Definition, code: string): CodeEntry | null {
+  const found = findDeductionIn(def, code);
+  return found ? found.entry : null;
+}
+
+/** findDeduction with the table the code was found in, which says what it counts on (11.3). */
+export function findDeductionIn(def: Definition, code: string): { table: string; entry: CodeEntry } | null {
   if (!code) return null;
   const tables = def['code-tables'] || {};
   const ids = deductionTables(def);
   for (const id of ids) {
     const e = tables[id].codes.find((c) => String(c.code) === code);
-    if (e) return e;
+    if (e) return { table: id, entry: e };
   }
   for (const id of ids) {
     const e = foldFind(tables[id].codes, code);
-    if (e) return e;
+    if (e) return { table: id, entry: e };
   }
   return null;
+}
+
+/**
+ * The head judge's own deduction tables, in the order a code is looked up in
+ * them: those no panel's judges mark from, which is a table a panel names in
+ * head-judge-codes and a table no panel is given (the IWUF choreography
+ * codes, found through `predefined`).
+ */
+export function headJudgeTables(def: Definition): string[] {
+  const marked = def.panels.filter((p) => p.input === 'timed-marks' && p.codes).map((p) => p.codes);
+  return deductionTables(def).filter((id) => !marked.includes(id));
+}
+
+/** A timed-marks panel's agreement window in nanoseconds, as its marks' offsets are; 0 where it has none. */
+export function agreementWindow(def: Definition, panel: string): number {
+  const p = def.panels.find((x) => x.id === panel);
+  const step = p && (p.aggregation || []).find((a) => a.kind === 'timed-agreement');
+  return (step && step.window) || 0;
+}
+
+/**
+ * The other positions' marks of a time line within the agreement window of
+ * one of them, in time order: what the head judge compares that mark with
+ * before correcting a code (11.16). The mark itself and its own position's
+ * other marks are left out, since a mark agrees with marks of other
+ * positions only (one for each position, 10.5). It lists what is near and
+ * decides nothing: which deductions stand is the server's, in `deductions`.
+ */
+export function nearMarks(tl: MarkTimeline, mark: string, window: number): NonNullable<MarkTimeline['marks']> {
+  const marks = tl.marks || [];
+  const at = marks.find((m) => m.id === mark);
+  if (!at) return [];
+  return marks.filter((m) => m.position !== at.position && Math.abs(m.offset - at.offset) <= window);
 }

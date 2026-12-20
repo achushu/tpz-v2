@@ -1,10 +1,14 @@
   adjustments:
     increment: "0.05"
     predefined: [choreography, a-deductions]   # 11.3: any code may also be applied by the head judge alone
-    time:   # Article 26 §1.1: 0.1 per started 2 s under or over time (5 s for the taiji family)
-      - { style-groups: [changquan, nanquan], per: 2s, value: "0.1" }
-      - { style-groups: [taiji], per: 5s, value: "0.1" }
+    time:   # Article 26 §1.1: 0.1 per started 2 s under or over time (5 s for the taiji family and Jiti).
+            # The group family has no row: nothing is suggested for it.
+      - { style-groups: [changquan, nanquan, duilian], per: 2s, value: "0.1" }
+      - { style-groups: [taiji, jiti], per: 5s, value: "0.1" }
   time-limits:   # Article 11, optional routines, adult divisions. Junior, children and
                  # compulsory routines have other limits; an event may override these.
+                 # The group family has no row: its routines have no duration here.
     - { style-groups: [changquan, nanquan], minimum: 1m20s, maximum: 1m35s }
     - { style-groups: [taiji], minimum: 2m45s, maximum: 3m15s }
+    - { style-groups: [duilian], minimum: 50s, maximum: 1m }
+    - { style-groups: [jiti], minimum: 3m, maximum: 4m }

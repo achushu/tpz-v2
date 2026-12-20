@@ -844,5 +844,121 @@
     "No obvious wrist lift"
    ]
   }
+ },
+ "duilian": {
+  "90": {
+   "zh": [
+    "远离或偏离进攻部位"
+   ],
+   "en": [
+    "Attack goes wide or off target area"
+   ]
+  },
+  "91": {
+   "zh": [
+    "静止姿势超过3秒钟"
+   ],
+   "en": [
+    "Motionless state held for more than 3 seconds"
+   ]
+  },
+  "92": {
+   "zh": [
+    "无攻防演练超过3秒钟"
+   ],
+   "en": [
+    "Duration without attack and defense exceeds 3 seconds"
+   ]
+  },
+  "93": {
+   "zh": [
+    "击打落空或防守落空"
+   ],
+   "en": [
+    "Misses in attack or defense"
+   ]
+  },
+  "94": {
+   "zh": [
+    "等待对方进攻"
+   ],
+   "en": [
+    "Waiting for partner to attack"
+   ]
+  },
+  "95": {
+   "zh": [
+    "误中对方"
+   ],
+   "en": [
+    "Mishit on Partner/s"
+   ]
+  }
+ },
+ "jiti": {
+  "90": {
+   "zh": [
+    "步型、腿法动作与要求不符"
+   ],
+   "en": [
+    "Footwork/Stance, Leg Technique not meeting the requirements"
+   ]
+  },
+  "91": {
+   "zh": [
+    "跳跃、跌扑动作与要求不符"
+   ],
+   "en": [
+    "Jumping technique, Tumbling Technique not meeting the requirements"
+   ]
+  },
+  "92": {
+   "zh": [
+    "器械方法与要求不符"
+   ],
+   "en": [
+    "Weapon Technique not meeting the requirements"
+   ]
+  },
+  "93": {
+   "zh": [
+    "对练时击打落空或防守落空"
+   ],
+   "en": [
+    "Misses in attack or defense during sparring content"
+   ]
+  },
+  "94": {
+   "zh": [
+    "对练时等待对方进攻"
+   ],
+   "en": [
+    "Waiting for partner to attack during sparring content"
+   ]
+  },
+  "95": {
+   "zh": [
+    "对练时误中对方"
+   ],
+   "en": [
+    "Mishit on Partner/s during sparring content"
+   ]
+  },
+  "96": {
+   "zh": [
+    "同一动作不整齐"
+   ],
+   "en": [
+    "Single technique not executed uniformly"
+   ]
+  },
+  "97": {
+   "zh": [
+    "队形不整齐"
+   ],
+   "en": [
+    "Group formation not uniform"
+   ]
+  }
  }
 }

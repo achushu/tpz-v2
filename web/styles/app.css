@@ -146,12 +146,81 @@ select.lang { font: inherit; padding: 6px 10px; border-radius: var(--radius); bo
 .mark input { font: inherit; font-size: 1.3rem; padding: 8px 10px; width: 110px; border: 2px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); min-height: var(--tap); }
 .mark .hint { min-width: 0; font-size: 1rem; text-align: left; }
 .mark .hint.unknown { color: var(--bad); }
+.mark .hint.outside { color: var(--warn); }
 .mark .desc { grid-column: 1 / -1; color: var(--muted); font-size: .9rem; }
 .mark .desc.unknown { color: var(--bad); }
 .done { min-height: 72px; font-size: 1.3rem; }
 /* the judge's own time graph (8.10): one line, between the Mark button and the list */
 .marks-view .mark-graph.own { margin: 0; }
 .marks-view .mark-graph.own .mg-body { background: var(--panel); }
+
+/* the reference sidebar and its charts (8.11, 11.16): a column at the right of the content on a
+   wide screen, the whole screen on a narrow one, and a strip with its button when hidden. A grid
+   column that changes width, with no transition a judge would wait for. */
+.marks-screen { display: flex; flex: 1; gap: 12px; align-items: stretch; min-width: 0; }
+.marks-screen > .marks-view { min-width: 0; }
+.ref-side { display: flex; flex: none; align-items: stretch; min-height: 0; }
+/* On a wide screen it keeps its place while the page scrolls, shown or hidden, under the shell's
+   header and over its notices: both are drawn over what passes under them, and their heights are
+   measured (--edge-top, --edge-bottom; useShellEdges). The bottom has the page's margins under it
+   too, so that it keeps its distance from the header at the end of the page. */
+.ref-side.wide { position: sticky; top: calc(var(--edge-top, 0px) + 8px); align-self: flex-start; }
+.ref-side.wide.shown { width: 34%; max-width: 440px; min-width: 300px; max-height: calc(100vh - var(--edge-top, 0px) - var(--edge-bottom, 16px) - 8px); }
+.ref-side.narrow.shown { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 40; background: var(--bg); flex-direction: row-reverse; padding: 8px; }
+.ref-strip { flex: none; width: 32px; display: flex; }
+.ref-toggle { width: 32px; min-height: 120px; padding: 8px 0; align-self: flex-start; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.ref-toggle span:last-child { writing-mode: vertical-rl; white-space: nowrap; }
+.ref-chevron { font-size: 1.2rem; line-height: 1; }
+.ref-body { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; border: 2px solid var(--line); border-radius: var(--radius); background: var(--panel); margin-left: 6px; overflow: hidden; }
+.ref-side.narrow .ref-body { margin: 0 6px 0 0; }
+.ref-chart { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.ref-list { overflow-y: auto; min-height: 0; flex: 1; padding: 4px 8px 8px; }
+.ref-section h4 { margin: 10px 0 4px; font-size: .8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; position: sticky; top: 0; background: var(--panel); padding: 2px 0; }
+.ref-row { display: grid; grid-template-columns: 3.2em minmax(0, 1fr); gap: 8px; align-items: baseline; padding: 5px 6px; border-radius: 6px; border: 2px solid transparent; }
+.ref-row .ref-code { font-size: 1.35rem; }
+.ref-row .ref-technique { min-width: 0; }
+.ref-card .ref-value { color: var(--muted); font-size: .85rem; white-space: nowrap; }
+.ref-row.other { opacity: .5; }
+.ref-row.match { border-color: var(--accent); background: var(--bg); opacity: 1; }
+.ref-outside { margin: 8px 8px 0; padding: 5px 6px; display: grid; grid-template-columns: 3.2em minmax(0, 1fr); gap: 8px; align-items: baseline; }
+.ref-outside .ref-code { font-size: 1.35rem; }
+/* a code that is not among the event's: its name in the warning colour, the sign at its right */
+.ref-technique.outside { color: var(--warn); }
+.ref-warn-icon { display: inline-block; margin-left: 5px; vertical-align: -2px; line-height: 0; color: var(--warn); }
+.ref-all { margin: 6px 8px 8px; align-self: flex-start; }
+.ref-head { margin: 8px 8px 0; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+/* the head judge's reference (11.16): the same sidebar as a third column where the screen is wide
+   enough for it beside the cards. On a narrower screen it takes nothing of the layout: hidden, its
+   button stands at the screen's lower right corner, over the page's margin; shown, it is the whole
+   screen. */
+.head-layout.has-ref { grid-template-columns: 300px minmax(0, 1fr) auto; }
+.head-layout .ref-side.wide.shown { width: 320px; min-width: 320px; }
+.head-layout .ref-side.narrow.hidden { position: fixed; right: 0; bottom: 24px; z-index: 30; }
+.ref-head-judge { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.ref-scroll { overflow-y: auto; min-height: 0; flex: 1; padding: 0 8px 8px; }
+.ref-scroll h4 { margin: 12px 0 4px; font-size: .8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.ref-chart.flat { display: block; }
+.ref-chart.flat .ref-list { overflow: visible; padding: 0; }
+.ref-chart.flat .ref-section h4 { position: static; }
+.ref-chart.flat .ref-all { margin-left: 0; }
+.ref-empty { margin: 8px 0; }
+.ref-pinned { position: sticky; top: 0; z-index: 1; background: var(--panel); padding-bottom: 2px; }
+.ref-card { border: 2px solid var(--line); border-radius: var(--radius); padding: 8px 10px; margin: 8px 0; display: flex; flex-direction: column; gap: 4px; background: var(--bg); }
+.ref-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.ref-card .ref-code { font-size: 1.6rem; }
+.ref-card .ref-technique { font-weight: 600; }
+.ref-card p { margin: 0; font-size: .9rem; }
+.ref-cards.several { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.ref-cards.several .ref-card { margin: 0; }
+.ref-marks { list-style: none; margin: 4px 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.ref-marks li { display: grid; grid-template-columns: 2.4em 4.2em minmax(0, 1fr); gap: 6px; padding: 4px 6px; border-radius: 6px; align-items: baseline; font-size: .9rem; }
+/* what was clicked is outlined where it was clicked */
+.mark-graph .mg-mark.clickable { cursor: pointer; }
+.mark-graph .mg-mark.focused i { box-shadow: 0 0 0 3px var(--accent); }
+.mg-badge.focused, th.focused { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mg-code, .cm-combo { font: inherit; color: inherit; background: none; border: 0; padding: 0 2px; border-radius: 4px; cursor: pointer; text-decoration: underline dotted; }
+.mg-code.focused, .cm-combo.focused { outline: 2px solid var(--accent); }
+.check-matrix th.clickable { cursor: pointer; }
 
 /* checklist (9) */
 .checklist { display: flex; flex-direction: column; gap: 10px; }
@@ -204,6 +273,15 @@ body.head { font-size: 16px; }
 @media (max-width: 1000px) { .head-layout { grid-template-columns: 1fr; } }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
 .order { max-height: 60vh; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
+/* Beside the routines the event order keeps its place while the page scrolls, as the reference
+   sidebar does: under the shell's header and no taller than the window leaves (--edge-top,
+   --edge-bottom; useShellEdges), its list taking what its own controls leave and scrolling in it.
+   Where it stands over the routines, on a narrow screen, it scrolls away with the page. */
+@media (min-width: 1001px) {
+  .order-card { position: sticky; top: calc(var(--edge-top, 0px) + 8px); max-height: calc(100vh - var(--edge-top, 0px) - var(--edge-bottom, 16px) - 8px); overflow-y: auto; }
+  .order-card > * { flex: none; }
+  .order-card > .order { flex: 0 1 auto; max-height: none; min-height: 6em; }
+}
 .order .row { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
 .order .row .n { flex: none; min-width: 1.5em; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 .order .row.current .n { color: inherit; }

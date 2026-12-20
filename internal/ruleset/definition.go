@@ -8,6 +8,7 @@
 package ruleset
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/shopspring/decimal"
@@ -164,6 +165,20 @@ type CodeTable struct {
 	// Grades lists the grades used by this table's codes, lowest first.
 	Grades []string    `json:"grades"`
 	Codes  []CodeEntry `json:"codes"`
+	// Sections are the headings a reference chart groups the table's codes
+	// under, in order (8.11); a code in none goes under a last heading with
+	// no name. They change no result.
+	Sections []CodeSection `json:"sections"`
+	// AllCodes lists the style groups that take every code of the table,
+	// whatever the codes' ByStyle and Styles say: a family whose routines
+	// may hold anything. It changes no result.
+	AllCodes []string `json:"all-codes"`
+}
+
+// CodeSection is one heading of a code table and the codes under it.
+type CodeSection struct {
+	Names map[string]string `json:"names"`
+	Codes []Code            `json:"codes"`
 }
 
 // Find returns the entry for a code, or nil when the table has no such code.
@@ -221,6 +236,11 @@ type CodeEntry struct {
 	Limit *decimal.Decimal `json:"limit"`
 	// ByStyle holds per-style-group overrides, keyed by style group.
 	ByStyle map[string]StyleVariant `json:"by-style"`
+	// Styles lists the event styles the code applies to, where it applies to
+	// some styles of its families only (a staff technique in the changquan
+	// family). It narrows what a reference chart lists and restricts nothing
+	// that is accepted (3.10, 8.2).
+	Styles []string `json:"styles"`
 }
 
 // StyleVariant is a code's wording, value or grade for one style group. A
@@ -231,6 +251,28 @@ type StyleVariant struct {
 	Value     *decimal.Decimal  `json:"value"`
 	Grade     string            `json:"grade"`
 	Limit     *decimal.Decimal  `json:"limit"`
+}
+
+// CodeApplies reports whether a code of a table applies to an event style, as
+// the reference charts read it (3.10): an event with no style, and a style
+// of a group the table names in AllCodes, take every code; otherwise the
+// style's group must be one the code's ByStyle names, where it names any, and
+// the style one of the code's Styles, where it has them. It says what a chart
+// lists; every code of the table is accepted whatever it answers (8.2).
+func (d *Definition) CodeApplies(t *CodeTable, e *CodeEntry, style string) bool {
+	if style == "" {
+		return true
+	}
+	group := d.StyleGroupOf(style)
+	if slices.Contains(t.AllCodes, group) {
+		return true
+	}
+	if len(e.ByStyle) > 0 {
+		if _, ok := e.ByStyle[group]; !ok {
+			return false
+		}
+	}
+	return len(e.Styles) == 0 || slices.Contains(e.Styles, style)
 }
 
 // For returns the code's value, grade and names for a style group, falling

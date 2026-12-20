@@ -21,6 +21,8 @@ import { nameOf, t } from '../../shared/i18n';
 import { Button } from '../../shared/ui';
 import type { Element, Outcome, Panel, Routine, ViewSeat } from '../../shared/types';
 import { SeatWho } from './seat';
+import { useStore } from '../../shared/store';
+import { focus, setFocus } from './reference';
 
 /** What a column is headed with: a movement by its code, a connection by the "+" that joins its two halves. */
 function heading(e: Element): string {
@@ -55,11 +57,27 @@ export function ChecklistMatrix(props: { panel: Panel; seats: ViewSeat[]; routin
   const drafts = ((routine.inputs && routine.inputs.ChecklistDrafts) || []).filter((x) => x.panel === panel.id);
   const published = routine.state === 'published';
   const codes = declaredCodes(routine.declared);
+  // The reference (11.16): a column's heading shows its element, and a combination of the declared
+  // difficulty above the matrix shows the elements it is made of. The declared combinations and the
+  // elements' are the same ones in the same order; where they do not pair off, nothing is clicked.
+  const focused = useStore(focus);
+  const inFocus = focused && focused.kind === 'elements' && focused.entry === routine.entry ? focused.indices : [];
+  const combos: number[][] = [];
+  elements.forEach((e, i) => { if (i === 0 || startOf(elements, i)) combos.push([]); combos[combos.length - 1].push(e.index); });
+  const declaredSections = (routine.declared || []).map((s) => s.trim().split(/\s+/).filter((x) => x)).filter((s) => s.length);
+  const paired = declaredSections.reduce((n, s) => n + s.length, 0) === combos.length;
+  let combo = 0;
   return (
     <div class="check-matrix" data-testid={'check-matrix-' + panel.id}>
       <div class="panel-head"><h3>{t('head.matrix', { panel: panel.id })}</h3>{props.reopenPanel}</div>
       {/* What the judges are confirming, shown and not edited here: correcting it is the organizer's. */}
-      {codes ? <p class="cm-declared" data-testid="declaration"><span class="muted">{t('head.nandu')}</span> <b>{codes}</b></p> : null}
+      {codes ? (
+        <p class="cm-declared" data-testid="declaration"><span class="muted">{t('head.nandu')}</span> <b>{!paired ? codes : declaredSections.map((s, i) => [i ? ' | ' : '', s.map((c, k) => {
+          const indices = combos[combo++];
+          return [k ? ' ' : '', <button key={i + '-' + k} type="button" class={`cm-combo ${inFocus.length && indices.indexOf(inFocus[0]) >= 0 ? 'focused' : ''}`} data-testid="declared-combination"
+            onClick={() => setFocus({ kind: 'elements', entry: routine.entry, indices })}>{c}</button>];
+        })])}</b></p>
+      ) : null}
       <div class="cm-scroll">
         <table>
           <thead>
@@ -70,7 +88,8 @@ export function ChecklistMatrix(props: { panel: Panel; seats: ViewSeat[]; routin
                 const name = (connection && nameOf(e.short)) || nameOf(e.names, connection ? t('checklist.connection') : t('checklist.technique'));
                 return (
                   <th key={e.index} scope="col" title={`${e.code} · ${name}`} data-testid={'matrix-element-' + e.index} data-class={e.class}
-                    class={`${connection ? 'connection' : ''} ${startOf(elements, i)}`}>
+                    class={`clickable ${connection ? 'connection' : ''} ${startOf(elements, i)} ${inFocus.length === 1 && inFocus[0] === e.index ? 'focused' : ''}`}
+                    onClick={() => setFocus({ kind: 'elements', entry: routine.entry, indices: [e.index] })}>
                     {heading(e)}
                   </th>
                 );

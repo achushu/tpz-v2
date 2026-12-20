@@ -15,12 +15,12 @@
 // of the judge's own marks (8.10): `own` names the position, and nothing of
 // the panel's agreement is shown, since judging is independent.
 //
-// The server places the marks and names the matches; nothing is computed
-// here but where to draw them.
+// The server places the marks and names the matches, each deduction with
+// the marks that made it; nothing is computed here but where to draw them.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { t } from './i18n';
-import type { MarkTimeline } from './types';
+import type { MarkTimeline, TimelineDeduction } from './types';
 
 const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
 // A lane's height, the height of one more row of labels, and the room a label needs.
@@ -45,6 +45,24 @@ export function labelRows(labels: { at: number; width: number }[]): number[] {
   });
 }
 
+/**
+ * Where a deduction stands on the line: the least and the greatest offset
+ * among the marks the server named for it (11.14). Null when it names no mark
+ * of this time line, which one view never does: such a deduction is not
+ * drawn, since a place worked out here could be the wrong one.
+ */
+export function deductionBounds(tl: MarkTimeline, d: TimelineDeduction): { from: number; to: number } | null {
+  const named = d.marks || [];
+  let from = 0, to = 0, any = false;
+  for (const m of tl.marks || []) {
+    if (named.indexOf(m.id) < 0) continue;
+    if (!any || m.offset < from) from = m.offset;
+    if (!any || m.offset > to) to = m.offset;
+    any = true;
+  }
+  return any ? { from, to } : null;
+}
+
 /** m:ss of an offset in seconds, signed: a mark before the timer's start is negative. */
 function clock(sec: number): string {
   const a = Math.abs(sec);
@@ -67,6 +85,13 @@ export function MarkGraph(props: {
   describe?: (d: { id: string; code: string; value: string }) => string;
   /** Under the title, above the readout of the matched deductions. */
   children?: ComponentChildren;
+  /**
+   * The head judge's reference (11.16): a click on a mark, on a matched code of the readout (by its
+   * place among the deductions) or on a head judge's badge is reported, and what is in focus is
+   * outlined. Absent, nothing here is clicked.
+   */
+  onFocus?: (what: { mark?: string; deduction?: number; head?: string }) => void;
+  focused?: { mark?: string; deduction?: number; head?: string };
 }) {
   const tl = props.timeline;
   const own = props.own;
@@ -117,11 +142,12 @@ export function MarkGraph(props: {
         <p class="mg-readout mg-head-judge" data-testid="mark-head-judge" data-codes={headJudge.map((d) => d.code).join(' ')}>
           <span>{t('head.marks.head-judge')}</span>
           {headJudge.map((d) => (
-            <span key={d.id} class="mg-badge" data-testid="head-deduction" data-code={d.code} title={props.describe ? props.describe(d) : undefined}>
+            <span key={d.id} class={`mg-badge ${props.focused && props.focused.head === d.id ? 'focused' : ''}`} data-testid="head-deduction" data-code={d.code} title={props.describe ? props.describe(d) : undefined}
+              onClick={props.onFocus ? () => props.onFocus!({ head: d.id }) : undefined}>
               <b>{d.code}</b>
               {props.onRemove ? (
                 <button type="button" class="mg-badge-x" aria-label={t('head.marks.head-judge.remove', { code: d.code })} title={t('head.marks.head-judge.remove', { code: d.code })}
-                  onClick={() => props.onRemove!(d.id)} data-testid="head-deduction-remove">×</button>
+                  onClick={(e) => { e.stopPropagation(); props.onRemove!(d.id); }} data-testid="head-deduction-remove">×</button>
               ) : null}
             </span>
           ))}
@@ -129,23 +155,33 @@ export function MarkGraph(props: {
       ) : null}
       {own ? null : (
         <p class="mg-readout" data-testid="mark-readout" data-codes={deductions.map((d) => d.code).join(' ')}>
-          {deductions.length ? t('head.marks.matched', { codes: deductions.map((d) => d.code).join(', ') }) : t('head.marks.matched.none')}
+          {!deductions.length ? t('head.marks.matched.none') : !props.onFocus ? t('head.marks.matched', { codes: deductions.map((d) => d.code).join(', ') }) : (() => {
+            // The same words, with each code a control of its own: the text is cut where the codes go.
+            const around = t('head.marks.matched', { codes: '\u0000' }).split('\u0000');
+            return [around[0], deductions.map((d, i) => [i ? ', ' : '',
+              <button key={i} type="button" class={`mg-code ${props.focused && props.focused.deduction === i ? 'focused' : ''}`} data-testid="matched-code" data-code={d.code}
+                onClick={() => props.onFocus!({ deduction: i })}>{d.code}</button>]), around[1] || ''];
+          })()}
         </p>
       )}
       <div class="mg-body">
         <div class="mg-labels">{rows.map((r) => <div key={r.position} class="mg-label" style={{ height: r.height + 'px' }}>{(props.lane && props.lane(r.position)) || <b>{tl.panel}{r.position}</b>}</div>)}</div>
         <div class="mg-plot" ref={plot}>
-          {deductions.map((d, i) => (
-            <div key={'d' + i} data-testid="mark-deduction" data-code={d.code}>
-              <i class="mg-span" style={{ left: x(d.from), width: `calc(${x(d.to)} - ${x(d.from)})` }} />
-              <i class="mg-bar" style={{ left: x(d.from) }} title={`${d.code} · −${d.value} · ${clock(sec(d.from))}`} />
-              {d.to !== d.from ? <i class="mg-bar" style={{ left: x(d.to) }} title={`${d.code} · −${d.value} · ${clock(sec(d.to))}`} /> : null}
-            </div>
-          ))}
+          {deductions.map((d, i) => {
+            const at = deductionBounds(tl, d);
+            return at ? (
+              <div key={'d' + i} data-testid="mark-deduction" data-code={d.code}>
+                <i class="mg-span" style={{ left: x(at.from), width: `calc(${x(at.to)} - ${x(at.from)})` }} />
+                <i class="mg-bar" style={{ left: x(at.from) }} title={`${d.code} · −${d.value} · ${clock(sec(at.from))}`} />
+                {at.to !== at.from ? <i class="mg-bar" style={{ left: x(at.to) }} title={`${d.code} · −${d.value} · ${clock(sec(at.to))}`} /> : null}
+              </div>
+            ) : null;
+          })}
           {rows.map((r) => (
             <div key={r.position} class="mg-lane" style={{ height: r.height + 'px' }} data-testid={'mark-lane-' + tl.panel + r.position}>
               {r.marks.map((m) => (
-                <span key={m.id} class={`mg-mark ${m.code ? 'coded' : 'uncoded'}`} style={{ left: x(m.offset) }} title={clock(sec(m.offset))}
+                <span key={m.id} class={`mg-mark ${m.code ? 'coded' : 'uncoded'} ${props.onFocus ? 'clickable' : ''} ${props.focused && props.focused.mark === m.id ? 'focused' : ''}`} style={{ left: x(m.offset) }} title={clock(sec(m.offset))}
+                  onClick={props.onFocus ? () => props.onFocus!({ mark: m.id }) : undefined}
                   data-testid="mark-point" data-code={m.code || ''} data-offset-ms={Math.round(m.offset / 1e6)}>
                   {m.code ? <b style={r.row[m.id] ? { bottom: (26 + r.row[m.id] * ROW) + 'px' } : undefined} data-row={r.row[m.id]}>{m.code}</b> : null}<i />
                 </span>

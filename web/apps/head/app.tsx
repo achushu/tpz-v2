@@ -8,6 +8,9 @@ import { LeaveButton } from '../../shared/leave';
 import { Button, Confirm, ConnectionBadge, Identify, NoticeArea, seatLabel, useScrollTop } from '../../shared/ui';
 import type { Order, RingView, ViewSeat } from '../../shared/types';
 import { RoutineCard } from './routine';
+import { Reference, useFocusRules } from './reference';
+import { Sidebar, useShellEdges, useWide } from '../../shared/reference';
+import { definition, rulesetsLoaded } from '../../shared/ruleset';
 import { PublishDialog, type PublishRequest } from './publish';
 import { rejection } from '../../sync/sync';
 
@@ -78,10 +81,23 @@ function HeadBody(props: { ring: RingView }) {
   const [publish, setPublish] = useState<PublishRequest | null>(null);
   const [error, setError] = useState('');
   const [hideDone, setHideDone] = useState(readHide);
+  // The reference (11.16) is for a ruleset with code tables; one without has nothing to look up.
+  useStore(rulesetsLoaded);
+  // Beside the cards only where they keep their layout with it there: the event order, a card
+  // whose three top panels stand in one row (11.12) and the reference need 1480 px between them.
+  // On a narrower screen, a 1366 px laptop among them, it is hidden at first and takes the whole
+  // screen when shown.
+  const wide = useWide(1480);
+  useFocusRules(current);
+  const currentDef = current[0] ? definition(current[0].event.ruleset) : null;
+  const reference = !!currentDef && Object.keys(currentDef['code-tables'] || {}).length > 0;
 
   // The run of show follows the cursor: when the current competitor changes and its row is scrolled
   // out of the list's view, the list jumps to it. A row already in view is left where it is.
   const orderBox = useRef<HTMLDivElement>(null);
+  // The event order keeps its place beside the routines while the page is scrolled, under the header.
+  const orderCard = useRef<HTMLElement>(null);
+  useShellEdges(orderCard);
   const currentRows = (r.running_order || []).filter((o) => o.current).map((o) => o.entry).join(' ');
   useEffect(() => {
     const box = orderBox.current;
@@ -149,8 +165,8 @@ function HeadBody(props: { ring: RingView }) {
   const hidden = new Set(byEvent.filter((g) => !open[g.event]).map((g) => g.event)).size;
 
   return (
-    <div class="head-layout">
-      <aside class="card">
+    <div class={`head-layout ${reference && wide ? 'has-ref' : ''}`}>
+      <aside class="card order-card" ref={orderCard} data-testid="order-card">
         <h3>{t('head.order')}</h3>
         <div class="nav">
           <Button onClick={() => void move('ring.previous')} testid="previous">{t('head.previous')}</Button>
@@ -193,6 +209,11 @@ function HeadBody(props: { ring: RingView }) {
           <RoutineCard key={routine.entry} ring={r} routine={routine} onPublish={(req) => setPublish(req)} />
         ))}
       </section>
+      {reference ? (
+        <Sidebar app="head" wide={wide} show={t('ref.reference')} hide={t('ref.reference.hide')}>
+          <Reference ring={r} />
+        </Sidebar>
+      ) : null}
       {confirmMove ? (
         <Confirm text={confirmMove.message} yes={t('head.confirm.move')} onYes={() => { const c = confirmMove; setConfirmMove(null); void move(c.kind, c.entry, true); }} onNo={() => setConfirmMove(null)} testid="move-confirm" />
       ) : null}

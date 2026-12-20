@@ -1,0 +1,42 @@
+# The competition of the reference-chart scenarios (tasks 91 and 92): five
+# rings, each with one IWUF event without difficulty, so that a judge of each
+# event style can be looked at beside the others: a taiji sword event, a
+# barehand changquan event, an event with no style, a Jiti event and a group
+# event; and a sixth ring with a declared routine, for the head judge's
+# reference. Loaded through the import pipeline by `tpz import`.
+format: tpz-competition
+version: 1
+source: "reference charts scenario"
+competition: { name: "Reference Cup", theme: red }
+rings:
+  - { key: ring-1, name: "Ring 1" }
+  - { key: ring-2, name: "Ring 2" }
+  - { key: ring-3, name: "Ring 3" }
+  - { key: ring-4, name: "Ring 4" }
+  - { key: ring-5, name: "Ring 5" }
+  - { key: ring-6, name: "Ring 6" }
+competitors:
+  - { key: c1, name: "Wei Zhang", bib: 101 }
+  - { key: c2, name: "Li Na", bib: 102 }
+  - { key: c3, name: "Kim Lee", bib: 103 }
+  - { key: c4, name: "Sam Park", bib: 104 }
+  - { key: c5, name: "Ana Souza", bib: 105 }
+events:
+  - { key: tjj, name: "Taijijian", ring: ring-1, ruleset: { id: iwuf-2024-ab, version: 2 }, style: taijijian }
+  - { key: cq, name: "Changquan", ring: ring-2, ruleset: { id: iwuf-2024-ab, version: 2 }, style: changquan }
+  - { key: open, name: "Open routine", ring: ring-3, ruleset: { id: iwuf-2024-ab, version: 2 } }
+  - { key: jiti, name: "Jiti", ring: ring-4, ruleset: { id: iwuf-2024-ab, version: 2 }, style: jiti }
+  - { key: group, name: "Group routine", ring: ring-5, ruleset: { id: iwuf-2024-ab, version: 2 }, style: group }
+  - { key: nandu, name: "Changquan with difficulty", ring: ring-6, ruleset: { id: iwuf-2024, version: 2 }, style: changquan }
+entries:
+  - { key: tjj/c1, event: tjj, competitor: c1 }
+  - { key: tjj/c2, event: tjj, competitor: c2 }
+  - { key: cq/c2, event: cq, competitor: c2 }
+  - { key: open/c3, event: open, competitor: c3 }
+  - { key: jiti/c4, event: jiti, competitor: c4 }
+  - { key: group/c5, event: group, competitor: c5 }
+  - key: nandu/c1
+    event: nandu
+    competitor: c1
+    declared:
+      sections: ["312A+324B 323B+1", "323A+3", "143B", ""]

@@ -1,0 +1,141 @@
+{
+ "_": "What the reference charts read (specs/reference-charts-design.md, sections 2, 3 and 7): the event styles of the codes that apply to some styles of their families only, the headings of the A table, and the style groups that are shown every code. None of it changes a result.",
+ "styles": {
+  "60": [
+   "jianshu",
+   "taijijian",
+   "taijishan"
+  ],
+  "61": [
+   "jianshu",
+   "taijijian",
+   "taijishan"
+  ],
+  "62": [
+   "daoshu",
+   "nandao"
+  ],
+  "63": [
+   "qiangshu",
+   "taijishan"
+  ],
+  "64": [
+   "gunshu"
+  ],
+  "65": [
+   "qiangshu",
+   "gunshu"
+  ],
+  "66": [
+   "daoshu",
+   "jianshu",
+   "gunshu",
+   "qiangshu",
+   "taijishan"
+  ],
+  "67": [
+   "nangun"
+  ],
+  "68": [
+   "taijijian"
+  ],
+  "69": [
+   "taijishan"
+  ],
+  "73": [
+   "daoshu",
+   "jianshu",
+   "gunshu",
+   "qiangshu",
+   "nandao",
+   "nangun",
+   "taijijian",
+   "taijishan",
+   "duilian",
+   "jiti"
+  ],
+  "74": [
+   "daoshu",
+   "jianshu",
+   "gunshu",
+   "qiangshu",
+   "nandao",
+   "nangun",
+   "taijijian",
+   "taijishan",
+   "duilian",
+   "jiti"
+  ],
+  "75": [
+   "daoshu",
+   "jianshu",
+   "gunshu",
+   "qiangshu",
+   "nandao",
+   "nangun",
+   "taijijian",
+   "taijishan",
+   "duilian",
+   "jiti"
+  ]
+ },
+ "sections": [
+  {
+   "en": "Hand forms and body",
+   "zh": "手型与身型",
+   "from": 1,
+   "to": 9
+  },
+  {
+   "en": "Balances",
+   "zh": "平衡",
+   "from": 10,
+   "to": 19
+  },
+  {
+   "en": "Leg techniques",
+   "zh": "腿法",
+   "from": 20,
+   "to": 29
+  },
+  {
+   "en": "Jumps and tumbling",
+   "zh": "跳跃与跌扑",
+   "from": 30,
+   "to": 49
+  },
+  {
+   "en": "Stances",
+   "zh": "步型",
+   "from": 50,
+   "to": 58
+  },
+  {
+   "en": "Steps",
+   "zh": "步法",
+   "from": 59,
+   "to": 59
+  },
+  {
+   "en": "Weapon methods",
+   "zh": "器械方法",
+   "from": 60,
+   "to": 69
+  },
+  {
+   "en": "Other errors",
+   "zh": "其他错误",
+   "from": 70,
+   "to": 79
+  },
+  {
+   "en": "Duilian and Jiti",
+   "zh": "对练与集体项目",
+   "from": 90,
+   "to": 97
+  }
+ ],
+ "all-codes": [
+  "group"
+ ]
+}

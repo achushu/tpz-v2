@@ -109,7 +109,9 @@ judge has them, and its own `marks` alone, each with its `offset` in nanoseconds
 start, or from the judge's own earliest mark while the routine is not timed; `deductions` is empty,
 since which deductions stand depends on the other positions' marks. The head judge's carries
 every panel and every position's checklist in progress (11.15), each timed-marks panel's time line
-with every position's marks and the deductions that stand (11.14), the adjustment increment and
+with every position's marks and the deductions that stand (11.14), each with its `code`, its `value`
+and `marks`, the ids of the marks that matched for it, in time order: a deduction is drawn from its
+first and its last, and which marks they are is never worked out by a client. It also carries the adjustment increment and
 whether pairing is open; the head judge's `panel.reopen` of a timed-marks position, or of the whole
 panel, withdraws its *Done* and leaves its marks (8.8, 11.8). While the ring is about to advance by
 itself, the head judge's and the organizer's ring view also carry `advance`, `{"at": <instant>}`:

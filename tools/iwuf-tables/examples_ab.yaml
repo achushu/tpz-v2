@@ -66,3 +66,48 @@ examples:
     expect:
       result: "9.500"
       components: { A: "7.0", B: "2.500" }
+
+  - name: "Table 10-1-4, Article 26 §1.1: a Duilian routine loses 0.1 for each error two judges agree on, and 0.1 for 2 s over time"
+    style: duilian
+    inputs:
+      A:
+        # 90 (an attack off the target area) and 93 (a miss) are each given by
+        # two judges within 3 s. 2 s over the minute is one period of 2 s.
+        "1": [{ at: 12s, code: 90 }, { at: 31s, code: 93 }]
+        "2": [{ at: 13s, code: 90 }]
+        "3": [{ at: 32s, code: 93 }]
+      B: { "1": "2.50", "2": "2.50", "3": "2.50", "4": "2.50", "5": "2.50" }
+    adjustments:
+      - { value: "0.1", reason: "Over time by 2 s: 0.1 per 2 s started" }
+    expect:
+      result: "9.200"   # A 7.0 − 0.1 − 0.1 = 6.8; 6.8 + 2.500 − 0.1
+      components: { A: "6.8", B: "2.500" }
+
+  - name: "Table 10-1-5, Article 26 §1.1: a Jiti routine, a code one judge gives alone does not stand, and 6 s under time is two periods of 5 s"
+    style: jiti
+    inputs:
+      A:
+        # 96 (a technique not executed uniformly) is agreed. 92 (a weapon
+        # technique) is one judge's alone and counts nothing.
+        "1": [{ at: 40s, code: 96 }, { at: 95s, code: 92 }]
+        "2": [{ at: 41s, code: 96 }]
+      B: { "1": "2.50", "2": "2.50", "3": "2.50", "4": "2.50", "5": "2.50" }
+    adjustments:
+      - { value: "0.2", reason: "Under time by 6 s: 0.1 per 5 s started" }
+    expect:
+      result: "9.200"   # A 7.0 − 0.1 = 6.9; 6.9 + 2.500 − 0.2
+      components: { A: "6.9", B: "2.500" }
+
+  - name: "A group routine takes any A code at its general value, and has no time deduction whatever its length"
+    style: group
+    inputs:
+      A:
+        # A routine of 4 min 30 s: 23 (a kick) and 97 (the formation) are
+        # agreed. The group family has neither a duration nor a time deduction.
+        "1": [{ at: 50s, code: 23 }, { at: 3m10s, code: 97 }]
+        "2": [{ at: 51s, code: 23 }]
+        "3": [{ at: 3m11s, code: 97 }]
+      B: { "1": "2.50", "2": "2.50", "3": "2.50", "4": "2.50", "5": "2.50" }
+    expect:
+      result: "9.300"   # A 7.0 − 0.1 − 0.1 = 6.8; 6.8 + 2.500
+      components: { A: "6.8", B: "2.500" }

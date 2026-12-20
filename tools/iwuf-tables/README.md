@@ -18,6 +18,13 @@ Inputs:
   English is the gloss in parentheses, without the pinyin.
 - `time_section.yaml`, `examples_iwuf.yaml`, `examples_ab.yaml`: the adjustments, time limits and worked
   examples, written by hand.
+- `deductions_by_style.json` also holds the wording of the codes 90–97 for the `duilian` and `jiti`
+  families, transcribed on 19 December 2026 from Tables 10-1-4 and 10-1-5 of the same PDF (pages 56
+  and 57 of the rules). Their general wording is made by the generator, the two joined.
+- `reference.json`: what the reference charts read (specs/reference-charts-design.md): the event styles
+  of the weapon codes 60–69 and 73–75, the headings of the A table, and the families that are shown
+  every code. Written by hand from the Technique Name and Category columns of the tables. None of it
+  changes a result.
 
 The generator writes version 2 of both definitions (task 86, the rules audit of 19 December 2026).
 Version 1 is no longer shipped, and nothing here writes it. What the audit corrected in v1's data is

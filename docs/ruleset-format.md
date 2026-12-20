@@ -150,6 +150,40 @@ taken; a display lists only what counted. A limit is greater than zero and a ste
 adjustment `increment`; it belongs to deduction tables only, and a code without one is not limited.
 The shipped IWUF definitions limit five codes to 0.3 for the taiji family (2024 rules, Table 10-1-3).
 
+Three more fields are for the reference charts the judges read (the A judge's chart of the codes for
+the event, the head judge's reference). All three are optional, none changes a result, and none
+restricts what is accepted: every code of the table is taken from every judge whatever the event's
+style.
+
+```yaml
+code-tables:
+  a-deductions:
+    kind: deduction
+    all-codes: [group]                   # style groups that are shown every code of the table
+    sections:                            # the headings the chart groups the codes under, in order
+      - { names: { en: "Balances", zh: "平衡" }, codes: [10, 12, 13] }
+      - { names: { en: "Weapon methods", zh: "器械方法" }, codes: [60, 64] }
+    codes:
+      - code: 64
+        value: "0.1"
+        names: { en: "No obvious horizontal circle formed" }
+        by-style:
+          changquan: { names: { en: "No obvious horizontal circle formed" } }
+        styles: [gunshu]                 # the event styles the code applies to
+```
+
+A chart lists the codes that apply to the event's style. A code with `by-style` entries applies to
+the style groups they name, and a code without them to every group. `styles` narrows a code to some
+event styles of those groups, as a staff technique to `gunshu` within the changquan family: each must
+be a style of a style group, and of a group the code's `by-style` names where it names any. A group
+in the table's `all-codes` is shown every code, whatever `by-style` and `styles` say, in its own
+wording where a code has one for it and the general wording otherwise. An event with no style is
+shown every code too.
+
+`sections` name the headings, in the order they are shown. Every code they list must be in the table
+and under one heading only; a code under none is shown under a last heading with no name, and a
+table without `sections` is one list.
+
 A deduction code's `names` are what is deducted for; `technique` names the technique or techniques
 the code belongs to, where the rules give them. When a judge or the head judge enters a code, the
 hint shown is the technique for the event's style group, else the general technique, else the

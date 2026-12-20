@@ -76,8 +76,20 @@ itself after ten seconds; a message from the organizer, a warning and an error s
    and a time deduction each become a badge where they were added, whose **×** takes them off
    again; anything else is listed under **Adjustments**, where **Remove** does. All of it can be
    taken off until you publish.
+   - **Reference**, the sidebar at the right of the screen, explains whatever you last clicked. Click a
+     mark on the time graph to read its code's name and the other judges' marks within three seconds of
+     it, with the codes they used side by side where they differ: the comparison to make before you
+     correct a code. Click a code in the list of matched deductions for the marks that matched for it,
+     one of your own deductions for its code, a column heading of the difficulty matrix or a
+     combination after *Nandu:* for the movement's name and grade. It changes only when you
+     click, never because a judge marks, and **Clear** or Escape empties it. With **Add deduction** or
+     an adjustment's reason in use it lists your own codes and the event's
+     A codes, follows what you type and shows a complete code on a card; you
+     still type the code, a click on a row fills nothing. **Hide reference** puts it away, and on a
+     narrow screen it is hidden until you open it and then takes the whole screen. The A judges have
+     the same sidebar, **Codes**, with the codes for the event.
    - **Add deduction**, under the A panel's title and above its list of matched deductions: type a deduction code (`70A` or `70a`: codes
-     are taken in either case), read its value and name beside the box, and press **Add** or Enter.
+     are taken in either case), read its name beside the box, and press **Add** or Enter.
      In IWUF events an A-panel code added this way counts as a deduction of the **A score**, as if
      the panel had agreed on it: the A component drops, the explanation lists it under A as the head
      judge's, and the A panel's graph names it under *Head judge's deductions* as a badge, and it is

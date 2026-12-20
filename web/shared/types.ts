@@ -61,10 +61,16 @@ export interface RoutineInputs {
  * A timed-marks judge is sent the line of their own position's marks alone, without the
  * deductions (8.10).
  */
+export interface TimelineDeduction { code: string; value: string; marks?: string[] | null }
+
 export interface MarkTimeline {
   panel: string; positions: number; timed: boolean; stop?: number;
   marks: { id: string; position: string; offset: number; code?: string }[] | null;
-  deductions: { code: string; value: string; from: number; to: number }[] | null;
+  /**
+   * The deductions that stand, each with the marks that matched for it, by their ids among `marks`
+   * and in time order: which marks they are is the server's to say (11.14).
+   */
+  deductions: TimelineDeduction[] | null;
   /** Deductions of the panel the head judge made by code (11.3); they have no place on the line. */
   head_judge?: { id: string; code: string; value: string }[] | null;
 }
@@ -173,10 +179,27 @@ export interface CodeEntry {
   code: string; value: string; class?: string; grade?: string; names?: Record<string, string>;
   /** The technique or techniques a deduction code belongs to, where the rules name them. */
   technique?: Record<string, string> | null;
-  'by-style'?: Record<string, { names?: Record<string, string>; technique?: Record<string, string> | null; value?: string | null; grade?: string }>;
+  'by-style'?: Record<string, { names?: Record<string, string>; technique?: Record<string, string> | null; value?: string | null; grade?: string }> | null;
+  /** The event styles the code applies to, where it applies to some styles of its families only (3.10). */
+  styles?: string[] | null;
+  /** What a connection adds to the technique before it (9.1). */
+  short?: Record<string, string> | null;
 }
-export interface CodeTable { kind: string; grades?: string[]; codes: CodeEntry[] }
-export interface DefPanel { id: string; label: string; input: string; range?: Range | null; codes?: string }
+/** A heading of a code table and the codes under it, for the reference charts (3.10). */
+export interface CodeSection { names: Record<string, string>; codes: string[] }
+export interface CodeTable {
+  kind: string; grades?: string[] | null; codes: CodeEntry[];
+  sections?: CodeSection[] | null;
+  /** The style groups that are shown every code of the table (3.10). */
+  'all-codes'?: string[] | null;
+}
+export interface DefPanel {
+  id: string; label: string; input: string; range?: Range | null; codes?: string;
+  /** Deduction tables whose codes count on this panel when the head judge applies one (11.3). */
+  'head-judge-codes'?: string[] | null;
+  /** The panel's aggregation steps; `window` (nanoseconds) is a timed-agreement step's. */
+  aggregation?: { kind: string; window?: number }[] | null;
+}
 export interface Definition {
   id: string; version: number; name: string; pairing: boolean;
   'style-groups'?: Record<string, string[]>;
