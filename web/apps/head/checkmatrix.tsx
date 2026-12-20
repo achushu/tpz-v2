@@ -19,7 +19,7 @@
 import type { ComponentChildren } from 'preact';
 import { nameOf, t } from '../../shared/i18n';
 import type { Element, Outcome, Panel, Routine, ViewSeat } from '../../shared/types';
-import { ReopenButton, SeatWho } from './seat';
+import { askedClass, ReopenButton, SeatWho } from './seat';
 import { shortOver } from '../../shared/ruleset';
 import { useStore } from '../../shared/store';
 import { focus, setFocus } from './reference';
@@ -103,7 +103,7 @@ export function ChecklistMatrix(props: { panel: Panel; seats: ViewSeat[]; routin
               // Marks made and not yet submitted, by a position still judging or revising after a reopen.
               const draft = drafts.find((x) => x.position === pos);
               return (
-                <tr key={seat.id} data-testid={'input-' + seat.position} data-submitted={cl ? 'true' : 'false'} data-live={draft ? 'true' : 'false'}>
+                <tr key={seat.id} class={askedClass(routine, seat.position!).trim() || undefined} data-testid={'input-' + seat.position} data-submitted={cl ? 'true' : 'false'} data-live={draft ? 'true' : 'false'}>
                   <th scope="row">
                     <span class="cm-seat">
                       <SeatWho seat={seat} class="cm-who">

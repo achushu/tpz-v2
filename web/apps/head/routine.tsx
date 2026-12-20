@@ -30,7 +30,7 @@ import { TimerPanel } from '../../shared/timer';
 import { Button, Confirm, Keypad, Modal, floorClass, floorLabel, formatScore, inRange, seatLabel } from '../../shared/ui';
 import type { Adjustment, Panel, RingView, Routine, Score, ViewSeat } from '../../shared/types';
 import { ChecklistMatrix } from './checkmatrix';
-import { ReopenButton, SeatDot, SeatWho, seatWho } from './seat';
+import { askedClass, ReopenButton, SeatDot, SeatWho, seatWho } from './seat';
 import { MarkGraph } from '../../shared/markgraph';
 import type { PublishRequest } from './publish';
 import { useTypedForm } from './typed';
@@ -99,7 +99,7 @@ export function RoutineCard(props: { ring: RingView; routine: Routine; onPublish
     if (!seat) return null;
     const done = (inputs && inputs.Dones || []).some((x) => x.panel === panel && x.position === position);
     return (
-      <span class="mg-seat" data-testid={'input-' + seat.position} data-submitted={done ? 'true' : 'false'}>
+      <span class={`mg-seat${askedClass(routine, seat.position!)}`} data-testid={'input-' + seat.position} data-submitted={done ? 'true' : 'false'}>
         <SeatWho seat={seat} class="mg-who">
           {done ? <span class="ok" data-testid="marks-done">{t('marks.done.given')}</span> : <span class="waiting" data-testid="waiting">{t('head.waiting.short')}</span>}
         </SeatWho>
@@ -299,7 +299,7 @@ function ScoreSeat(props: { panel: Panel; seat: ViewSeat; routine: Routine; onBe
   // Reopened: the position's current score is open for another (7.5).
   const locked = !!sc && !sc.reopened;
   return (
-    <div class={`seat-panel${sc ? ' submitted' : ''}`} data-testid={'input-' + seat.position} data-submitted={sc ? 'true' : 'false'}>
+    <div class={`seat-panel${sc ? ' submitted' : ''}${askedClass(routine, seat.position!)}`} data-testid={'input-' + seat.position} data-submitted={sc ? 'true' : 'false'}>
       <div class="sp-head">
         <span class="sp-seat"><b>{seat.position}</b> <SeatDot seat={seat} /> {seat.judge_name || seatLabel(seat)}</span>
       </div>
@@ -346,7 +346,7 @@ function InputRow(props: { panel: Panel; seat: ViewSeat; routine: Routine; def: 
   // One button a position: Reopen while it holds a submitted input (for timed marks, Done: 8.8).
   const locked = submitted && !reopened;
   return (
-    <tr data-testid={'input-' + seat.position} data-submitted={submitted ? 'true' : 'false'}>
+    <tr class={askedClass(routine, seat.position!).trim() || undefined} data-testid={'input-' + seat.position} data-submitted={submitted ? 'true' : 'false'}>
       <td><SeatDot seat={seat} /> {seat.position} <small>{seatWho(seat)}</small></td>
       <td>{submitted ? cell : <span class="waiting" data-testid="waiting">{t('head.waiting.short')}</span>}</td>
       <td>

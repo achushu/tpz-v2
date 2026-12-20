@@ -144,11 +144,11 @@ and lets the judge add, change and remove marks again and then submit again (8.8
 
 **A judge can ask you for it (7.11).** A judge whose score or checklist is submitted, or who has given
 *Done*, has **Ask to reopen** where the submit control stood. When one asks, that position's
-**Reopen** pulses on your screen (it is highlighted steadily on a device set to reduce motion) and a
-notice says who asks and for what: *B2 (Li Wei) asks to reopen their score*. Nothing else changes:
+**Reopen** pulses on your screen (it is highlighted steadily on a device set to reduce motion), and
+the judge's score panel, row of the checklist matrix or line of the time graph is framed in the same
+amber as the button's border. No notice is shown. Nothing else changes:
 the input stands and counts until you reopen it, and whether to reopen is yours to decide. Pressing
-the pulsing **Reopen** is the ordinary reopen. The notice stays until you dismiss it or the ask is
-answered; dismissed, it does not come back for that ask, and the button goes on pulsing. An ask ends
+the pulsing **Reopen** is the ordinary reopen. An ask ends
 when you reopen the position or its panel, publish the routine or move the ring on. Asks are not kept
 in the audit trail, and a restart of the server forgets those that stood; the judge can ask again.
 

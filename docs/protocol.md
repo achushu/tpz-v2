@@ -191,7 +191,7 @@ reports it with `{"type":"notice","kind":"rejected","text":"..."}`, which reache
 as a message (16.8). A judge whose input is submitted asks the head judge to reopen it with
 `{"type":"notice","kind":"reopen-ask","text":"<entry>"}` (7.11): the server keeps the ask in memory,
 not in the log, lists the position in the routine's `reopen_asks` and sends the ring its view again;
-it sends no notice of its own, the head judge's application raising one from the view. An ask from a
+it sends no notice, the head judge's application marking the position from the view. An ask from a
 seat with nothing submitted for that routine, or for a routine that is not current or is published, is
 ignored. A seat has one ask for a routine, so a judge of a pair may ask for both routines. An ask ends
 with the `panel.reopen`, `panel.clear` or `publish` that answers it, with a `competition.reset`, or

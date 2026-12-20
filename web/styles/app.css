@@ -151,6 +151,12 @@ select.lang { font: inherit; padding: 6px 10px; border-radius: var(--radius); bo
 @media (prefers-reduced-motion: reduce) {
   .btn.asked { animation: none; background: #ffe66d; color: #000; box-shadow: 0 0 0 3px rgba(255, 214, 51, .55); }
 }
+/* And what holds that Reopen is framed in the colour of its border: a score's panel by its own border,
+   the head of a checklist's row and a line's seat on the time graph by a frame drawn inside or around
+   them, which moves nothing. A submitted panel's green border gives way to it. */
+.seat-panel.asked, .seat-panel.submitted.asked { border-color: var(--warn); }
+.inputs tr.asked > :first-child { box-shadow: inset 0 0 0 1px var(--warn); }
+.mark-graph .mg-seat.asked { border-radius: 4px; box-shadow: 0 0 0 3px var(--bg), 0 0 0 4px var(--warn); }
 .submitted-value { font-size: 3rem; font-weight: 700; text-align: center; }
 .comparison { border: 2px solid var(--ok); border-radius: var(--radius); padding: 10px; background: var(--panel); display: flex; gap: 20px; justify-content: center; flex-wrap: wrap; }
 .comparison .big { font-size: 1.8rem; font-weight: 700; }

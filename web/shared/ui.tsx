@@ -59,11 +59,10 @@ export const noticeSeconds = 10;
  * Whether a notice goes by itself after a while (20.8): what the system says
  * of a change that has already happened to the device — a new panel position,
  * a new ring, the positions that changed at an event boundary. A message the
- * organizer wrote, the Ready question, a warning and an error stay until read,
- * and so does a judge's ask to reopen (7.11), which waits for the head judge.
+ * organizer wrote, the Ready question, a warning and an error stay until read.
  */
 export function dismissesItself(n: NoticeItem): boolean {
-  return n.lifetime === 'until-read' && n.severity === 'info' && n.kind !== 'ready' && n.kind !== 'message' && n.kind !== 'identify' && n.kind !== 'reopen-ask';
+  return n.lifetime === 'until-read' && n.severity === 'info' && n.kind !== 'ready' && n.kind !== 'message' && n.kind !== 'identify';
 }
 
 /**

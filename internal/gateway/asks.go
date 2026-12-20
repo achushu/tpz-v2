@@ -21,8 +21,8 @@ import (
 // An ask belongs to a seat and a routine, not to a device (design §1,
 // decision 6): a device that takes the seat over shows it too. The ring view
 // carries it (ViewRoutine.ReopenAsks), and the head judge's application
-// raises its notice from the view, so that the notice and the marked Reopen
-// button cannot disagree; the server sends no notice.
+// marks the position and its Reopen button from the view alone; the server
+// sends no notice, and the application raises none.
 
 // reopenAsk is one ask: the seat, the routine, and the panel position the
 // seat had under the routine's event when it asked.

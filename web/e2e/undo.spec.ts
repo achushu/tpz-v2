@@ -3,7 +3,7 @@
 // on the device for the undo window and taken back with Undo; a marks judge's
 // marks are read-only from the press of Submit, which waits for the routine's
 // timer; and a judge whose input is submitted asks the head judge to reopen
-// it, which marks the position's Reopen and raises a notice there.
+// it, which marks the position and its Reopen there and raises no notice.
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
 import { Server, joinInfo, root, scenario, type JoinInfo } from './server';
@@ -351,7 +351,7 @@ test('marks lock at Done: Submit waits for the timer, and the marks are read-onl
   }
 });
 
-test('ask to reopen: a score, a checklist and marks; the head judge\'s Reopen pulses and a notice says who asks', async ({ browser }) => {
+test('ask to reopen: a score, a checklist and marks; the head judge\'s Reopen pulses and the position is framed, with no notice', async ({ browser }) => {
   test.setTimeout(240_000);
   const server = new Server(18179);
   server.setup(scenario('scenario.yaml'), [{ key: 'ring-1', judges: 10, timekeeper: true }], { score_undo_seconds: 0, auto_advance: false });
@@ -362,7 +362,9 @@ test('ask to reopen: a score, a checklist and marks; the head judge\'s Reopen pu
     const { A1: a1, B1: b1, C1: c1 } = judges;
     const reopen = (position: string) => head.getByTestId('reopen-' + position);
     const notices = head.getByTestId('notice-reopen-ask');
-    const notice = (position: string) => notices.filter({ hasText: position });
+    // What holds a position's input: a score's panel, a row of the checklist matrix, a line's seat on the time graph.
+    const held = (position: string) => head.getByTestId('input-' + position);
+    const border = (of: ReturnType<typeof held>) => of.evaluate((e) => getComputedStyle(e).borderTopColor);
 
     // ---- each judge submits; Ask to reopen stands where the submit control stood ----
     await typeScore(b1, '250', '2.50');
@@ -377,9 +379,11 @@ test('ask to reopen: a score, a checklist and marks; the head judge\'s Reopen pu
     await expect(a1.getByTestId('done')).toHaveText('Done');
     for (const page of [a1, b1, c1]) await expect(page.getByTestId('reopen-ask')).toHaveText('Ask to reopen');
     for (const p of ['A1', 'B1', 'C1']) await expect(reopen(p)).toHaveAttribute('data-asked', 'false');
+    for (const p of ['A1', 'B1', 'C1']) await expect(held(p)).not.toHaveClass(/\basked\b/);
     await expect(notices).toHaveCount(0);
+    const submittedBorder = await border(held('B1'));
 
-    // ---- one tap asks: the position's Reopen pulses, and a notice says who asks and for what ----
+    // ---- one tap asks: the position's Reopen pulses and its panel takes the button's border colour; no notice ----
     await b1.getByTestId('reopen-ask').click();
     await expect(b1.getByTestId('reopen-asked')).toHaveText('Asked — waiting for the head judge');
     await expect(b1.getByTestId('reopen-ask')).toHaveCount(0);
@@ -387,21 +391,25 @@ test('ask to reopen: a score, a checklist and marks; the head judge\'s Reopen pu
     await expect(reopen('B1')).toHaveClass(/\basked\b/);
     await expect(reopen('B1')).toHaveAttribute('title', 'The judge asks for this to be reopened');
     await expect(reopen('B1')).toHaveCSS('animation-name', 'asked');
-    await expect(notice('B1')).toContainText('B1 asks to reopen their score');
+    await expect(held('B1')).toHaveClass(/\basked\b/);
+    expect(await border(held('B1'))).toBe(await border(reopen('B1')));
+    expect(await border(held('B1'))).not.toBe(submittedBorder);
+    await expect(notices).toHaveCount(0);
     // Only the position that asked: the others' buttons are as they were, and Reopen panel is not marked.
     await expect(reopen('A1')).toHaveAttribute('data-asked', 'false');
     await expect(reopen('C1')).toHaveAttribute('data-asked', 'false');
+    for (const p of ['A1', 'C1']) await expect(held(p)).not.toHaveClass(/\basked\b/);
     await expect(head.getByTestId('reopen-panel-B')).not.toHaveClass(/\basked\b/);
     // A judge is told nothing of another's ask.
     await expect(a1.getByTestId('reopen-ask')).toBeVisible();
     await c1.getByTestId('reopen-ask').click();
     await a1.getByTestId('reopen-ask').click();
-    await expect(notice('C1')).toContainText('C1 asks to reopen their checklist');
-    await expect(notice('A1')).toContainText('A1 asks to reopen their marks');
-    await expect(notices).toHaveCount(3);
     for (const p of ['A1', 'C1']) await expect(reopen(p)).toHaveAttribute('data-asked', 'true');
-    // The notice waits for the head judge: it does not go by itself.
-    await expect(notice('B1')).toHaveAttribute('data-timed', 'false');
+    // A checklist's row and a line of the time graph have no border of their own: a frame is drawn on them.
+    for (const p of ['A1', 'C1']) await expect(held(p)).toHaveClass(/\basked\b/);
+    await expect(held('C1').locator('th')).not.toHaveCSS('box-shadow', 'none');
+    await expect(held('A1')).not.toHaveCSS('box-shadow', 'none');
+    await expect(notices).toHaveCount(0);
     // Looked at with the pulse at its steady form, so that the picture does not depend on the instant.
     await head.emulateMedia({ reducedMotion: 'reduce' });
     await shot(head, 'head-asked');
@@ -409,18 +417,16 @@ test('ask to reopen: a score, a checklist and marks; the head judge\'s Reopen pu
     await shot(b1, 'score-asked');
     await shot(c1, 'checklist-asked');
 
-    // ---- dismissed, a notice does not come back while the ask stands; the pulse stays ----
-    await notice('B1').getByTestId('notice-dismiss').click();
-    await expect(notices).toHaveCount(2);
-    await expect(reopen('B1')).toHaveAttribute('data-asked', 'true');
-    // Where motion is reduced the button is highlighted steadily.
+    // ---- where motion is reduced the button is highlighted steadily, and the frame is as it was ----
     await head.emulateMedia({ reducedMotion: 'reduce' });
     await expect(reopen('B1')).toHaveCSS('animation-name', 'none');
+    await expect(held('B1')).toHaveClass(/\basked\b/);
     await head.emulateMedia({ reducedMotion: 'no-preference' });
-    // A page loaded again announces the asks that stand, from its first view.
+    // A page loaded again shows the asks that stand, from its first view.
     await head.reload();
     await expect(head.getByTestId('head')).toBeVisible();
-    await expect(notices).toHaveCount(3);
+    for (const p of ['A1', 'B1', 'C1']) await expect(held(p)).toHaveClass(/\basked\b/);
+    await expect(notices).toHaveCount(0);
     await expect(reopen('B1')).toHaveAttribute('data-asked', 'true');
     // And so does the judge's: the ask is the seat's, kept by the server.
     await b1.reload();
@@ -430,15 +436,15 @@ test('ask to reopen: a score, a checklist and marks; the head judge\'s Reopen pu
     await reopen('B1').click();
     await expect(b1.getByTestId('score-reopened')).toBeVisible();
     await expect(b1.getByTestId('keypad')).toBeVisible();
-    await expect(notice('B1')).toHaveCount(0);
-    await expect(notices).toHaveCount(2);
+    await expect(held('B1')).not.toHaveClass(/\basked\b/);
+    for (const p of ['A1', 'C1']) await expect(held(p)).toHaveClass(/\basked\b/);
     await reopen('C1').click();
     await expect(c1.getByTestId('checklist')).toHaveAttribute('data-locked', 'false');
     await expect(c1.getByTestId('checklist-submit')).toBeVisible();
     await reopen('A1').click();
     await expect(a1.getByTestId('done-reopened')).toBeVisible();
     await expect(a1.getByTestId('mark')).toBeVisible();
-    await expect(notices).toHaveCount(0);
+    for (const p of ['A1', 'B1', 'C1']) await expect(held(p)).not.toHaveClass(/\basked\b/);
 
     // ---- submitted again, nothing is asked until the judge asks again ----
     await typeScore(b1, '260', '2.60');
@@ -446,7 +452,7 @@ test('ask to reopen: a score, a checklist and marks; the head judge\'s Reopen pu
     await expect(b1.getByTestId('score-locked')).toBeVisible();
     await expect(b1.getByTestId('reopen-ask')).toBeVisible();
     await expect(reopen('B1')).toHaveAttribute('data-asked', 'false');
-    await expect(notices).toHaveCount(0);
+    await expect(held('B1')).not.toHaveClass(/\basked\b/);
 
     // ---- asked while the connection is away, the ask is sent when it returns ----
     await offline(b1);
@@ -456,7 +462,8 @@ test('ask to reopen: a score, a checklist and marks; the head judge\'s Reopen pu
     await online(b1);
     await expect(reopen('B1')).toHaveAttribute('data-asked', 'true');
     await expect(b1.getByTestId('reopen-asked')).toHaveText('Asked — waiting for the head judge');
-    await expect(notice('B1')).toContainText('B1 asks to reopen their score');
+    await expect(held('B1')).toHaveClass(/\basked\b/);
+    await expect(notices).toHaveCount(0);
   } finally {
     for (const c of contexts) await c.close();
     await server.dispose();
@@ -494,8 +501,10 @@ test('ask to reopen for both routines of a pair: each ask stands, and neither ta
     await expect(judge.getByTestId('reopen-ask')).toHaveCount(2);
     // A position's Reopen is the one control that says whether its judge asks.
     const asked = head.locator('button[data-asked="true"]');
+    const framed = head.locator('.seat-panel.asked');
     const notices = head.getByTestId('notice-reopen-ask');
     await expect(asked).toHaveCount(0);
+    await expect(framed).toHaveCount(0);
 
     // ---- one, then the other: the first ask stays when the second is made ----
     await judge.getByTestId('reopen-ask').first().click();
@@ -505,14 +514,15 @@ test('ask to reopen for both routines of a pair: each ask stands, and neither ta
     await expect(judge.getByTestId('reopen-ask')).toHaveCount(0);
     await expect(judge.getByTestId('reopen-asked')).toHaveCount(2);
     for (const said of await judge.getByTestId('reopen-asked').all()) await expect(said).toHaveText('Asked — waiting for the head judge');
-    // Both at once on the head judge's screen: one Reopen pulsing in each routine's card, and a notice for each.
+    // Both at once on the head judge's screen: one Reopen pulsing in each routine's card, in a framed panel, and no notice.
     await expect(asked).toHaveCount(2);
     for (const i of [0, 1]) await expect(cards.nth(i).locator('button[data-asked="true"]')).toHaveCount(1);
-    await expect(notices).toHaveCount(2);
+    for (const i of [0, 1]) await expect(cards.nth(i).locator('.seat-panel.asked')).toHaveCount(1);
+    await expect(notices).toHaveCount(0);
     // And they stay: neither ask is sent again, so neither comes and goes.
     await judge.waitForTimeout(1500);
     await expect(asked).toHaveCount(2);
-    await expect(notices).toHaveCount(2);
+    await expect(framed).toHaveCount(2);
     await expect(judge.getByTestId('reopen-asked')).toHaveCount(2);
 
     // ---- a reopen answers the ask of its routine and leaves the other's ----
@@ -521,7 +531,9 @@ test('ask to reopen for both routines of a pair: each ask stands, and neither ta
     await expect(judge.getByTestId('reopen-asked')).toHaveCount(1);
     await expect(asked).toHaveCount(1);
     await expect(cards.nth(1).locator('button[data-asked="true"]')).toHaveCount(1);
-    await expect(notices).toHaveCount(1);
+    await expect(framed).toHaveCount(1);
+    await expect(cards.nth(1).locator('.seat-panel.asked')).toHaveCount(1);
+    await expect(notices).toHaveCount(0);
   } finally {
     for (const c of contexts) await c.close();
     await server.dispose();
