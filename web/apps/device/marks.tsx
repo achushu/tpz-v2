@@ -29,6 +29,14 @@
 // judge's to change again, and the judge is told to check them and submit
 // again.
 //
+// A mark's row reads the time into the routine, the reading of its circle on
+// the graph (8.10, task 94): from the timer's start, or without one from the
+// judge's own first mark. When the timer is stopped while marks lack a code,
+// the first of them is brought into view and marked out, and takes the cursor
+// where the judge has used a key on this routine (8.9): on a tablet without a
+// keyboard the cursor would open the on-screen one over Mark, under a judge
+// who may still be watching.
+//
 // Beside the marks stands the chart of the codes that apply to the routine's
 // event style (8.11, shared/reference.tsx): a sidebar the judge shows and
 // hides, which follows what is typed in a code box and fills nothing.
@@ -38,7 +46,7 @@ import { sync } from '../../shared/device';
 import { appliesTo, codeHasLonger, codeHint, definition, findCode, rulesetsLoaded, styleGroupOf } from '../../shared/ruleset';
 import { useStore, useTick } from '../../shared/store';
 import { between, wallTime } from '../../shared/time';
-import { MarkGraph } from '../../shared/markgraph';
+import { MarkGraph, markClock } from '../../shared/markgraph';
 import { CodeChart, OutsideSign, Sidebar, useWide } from '../../shared/reference';
 import { Button } from '../../shared/ui';
 import type { Mark, MarkTimeline, Panel, Routine } from '../../shared/types';
@@ -71,7 +79,12 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
   // The code last sent for each mark, which the server's view may not show yet.
   const sentCodes = useRef<Record<string, string>>({});
 
-  useEffect(() => { sentCodes.current = {}; setLocal({}); setCodes({}); setDoneStatus(''); setFailed({}); wasDone.current = false; setReopened(false); }, [routine.entry]);
+  // A key was used on this routine: the space bar to mark, or a key in a code box (8.9).
+  const keyboardSeen = useRef(false);
+  // The mark brought forward at the timer's stop, for a moment.
+  const [forward, setForward] = useState('');
+
+  useEffect(() => { keyboardSeen.current = false; setForward(''); sentCodes.current = {}; setLocal({}); setCodes({}); setDoneStatus(''); setFailed({}); wasDone.current = false; setReopened(false); }, [routine.entry]);
   // Acknowledged marks leave the local list.
   useEffect(() => {
     const ids = new Set(serverMarks.map((m) => m.id));
@@ -188,7 +201,7 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
       }
       // Also on keyup, so that a focused button here is not clicked by the key.
       e.preventDefault();
-      if (e.type === 'keydown' && !e.repeat) void live.current.mark();
+      if (e.type === 'keydown' && !e.repeat) { keyboardSeen.current = true; void live.current.mark(); }
     };
     document.addEventListener('keydown', onKey);
     document.addEventListener('keyup', onKey);
@@ -203,6 +216,36 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
   // Submit waits for the routine to end: Done locks the marks, and the judge is still marking (8.8).
   const timing = !!(routine.timer && routine.timer.start && !routine.timer.stop);
   const canDone = editable && uncoded === 0 && !timing;
+  // The timer is stopped as the judge looks on (8.9): the first mark without a code comes into
+  // view, marked out. A page that opens on a stopped timer, a stop taken again and a reset are no
+  // such moment, and a cursor the judge put in a code box stays there.
+  const wasTiming = useRef({ entry: routine.entry, timing });
+  const atStop = useRef({ all, coded, editable, wide });
+  atStop.current = { all, coded, editable, wide };
+  useEffect(() => {
+    // Another routine on the floor is no stop of this one's timer.
+    const before = wasTiming.current.entry === routine.entry && wasTiming.current.timing;
+    wasTiming.current = { entry: routine.entry, timing };
+    const now = atStop.current;
+    if (!before || timing || !(routine.timer && routine.timer.stop) || !now.editable || !root.current) return;
+    const active = document.activeElement;
+    if (active && active.getAttribute('data-testid') === 'mark-code') return;
+    // A chart open over the whole of a narrow screen is what the judge is looking at.
+    if (!now.wide && root.current.querySelector('[data-testid="sidebar"][data-shown="true"]')) return;
+    const i = now.all.findIndex((x) => !now.coded(x.mark));
+    if (i < 0) return;
+    const row = root.current.querySelectorAll<HTMLElement>('[data-testid="mark-row"]')[i];
+    if (!row) return;
+    if (row.scrollIntoView) row.scrollIntoView({ block: 'nearest' });
+    setForward(now.all[i].mark.id);
+    const input = row.querySelector('input');
+    if (keyboardSeen.current && input) input.focus();
+  }, [timing, routine.entry]);
+  useEffect(() => {
+    if (!forward) return;
+    const id = window.setTimeout(() => setForward(''), 1500);
+    return () => window.clearTimeout(id);
+  }, [forward]);
   const offline = s.connection() !== 'connected' && s.connection() !== 'not-ready';
 
   // The judge's own time graph (8.10): the server's line of this position's marks, and beside
@@ -223,6 +266,10 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
     };
     timeline = { ...served, marks: placed.concat(waiting.map((m) => ({ id: m.id, position, offset: offsetOf(m) }))) };
   }
+
+  // Each row's time is its circle's (8.10): the offsets the graph is drawn from, by mark.
+  const offsets: Record<string, number> = {};
+  if (timeline) for (const m of timeline.marks || []) offsets[m.id] = m.offset;
 
   const boxMark = box.id ? all.find((x) => x.mark.id === box.id) : undefined;
   const typed = boxMark && (box.focused || !wide) ? valueOf(boxMark.mark) : '';
@@ -247,10 +294,13 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
           // name is marked as the chart marks it (8.11), by the definition's rule and nothing else.
           const table = def && def['code-tables'] ? def['code-tables'][panel.codes || ''] : undefined;
           const outside = !!(def && table && entry) && !appliesTo(def, table, entry, routine.event.style);
+          // Without a time line for the panel the row keeps the time of day, so that it is never empty.
+          const at = offsets[m.id];
           return (
-            <div class={`mark ${coded(m) ? '' : 'uncoded'}`} key={m.id} data-testid="mark-row" data-coded={coded(m) ? 'true' : 'false'} onClick={focusCode}>
+            <div class={`mark ${coded(m) ? '' : 'uncoded'} ${forward === m.id ? 'next-code' : ''}`} key={m.id} data-testid="mark-row" data-coded={coded(m) ? 'true' : 'false'}
+              data-offset-ms={at === undefined ? undefined : Math.round(at / 1e6)} onClick={focusCode}>
               <span class="n">{i + 1}</span>
-              <span class="at">{t('marks.at', { time: wallTime(m.at) })}{x.local ? ' · ' + (x.local.status === 'failed' ? t('marks.failed', { reason: x.local.reason || '' }) : t('marks.unsent')) : ''}</span>
+              <span class="at"><span data-testid="mark-time">{at === undefined ? t('marks.at', { time: wallTime(m.at) }) : t('marks.into', { time: markClock(at, !timeline!.timed) })}</span>{x.local ? ' · ' + (x.local.status === 'failed' ? t('marks.failed', { reason: x.local.reason || '' }) : t('marks.unsent')) : ''}</span>
               <span class={`hint ${entry ? '' : 'unknown'} ${outside ? 'outside' : ''}`} data-testid={code ? 'mark-desc' : undefined}>
                 {code ? (entry ? desc : t('marks.code.unknown')) : ''}{outside ? <OutsideSign code={String(entry!.code)} testid="mark-outside" /> : null}
               </span>
@@ -259,7 +309,7 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
                   <input type="text" inputMode="numeric" value={code} placeholder={t('marks.code')} aria-label={t('marks.code')} data-testid="mark-code"
                     onFocus={() => setBox({ id: m.id, focused: true })} onBlur={() => setBox((b) => (b.id === m.id ? { id: m.id, focused: false } : b))}
                     onInput={(e) => void setCode(m, (e.target as HTMLInputElement).value.trim())}
-                    onKeyDown={(e) => { if (e.key === 'Enter' && def && findCode(def, panel.codes || '', code)) focusNext(m.id); }} />
+                    onKeyDown={(e) => { keyboardSeen.current = true; if (e.key === 'Enter' && def && findCode(def, panel.codes || '', code)) focusNext(m.id); }} />
                 ) : <strong>{code}</strong>}
                 {editable ? <Button onClick={() => void remove(m)} testid="mark-remove">{t('marks.remove')}</Button> : null}
               </span>

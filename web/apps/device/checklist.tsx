@@ -2,7 +2,10 @@
 // connections in performance order, grouped by section, with code and name;
 // each set confirmed or failed, changeable until submitted; the submission
 // summary says how untouched elements were counted (D6); no valid
-// declaration says so. A connection is named by what it adds to the
+// declaration says so. Until it is submitted the same count stands above
+// Submit and follows every touch (9.3, task 94), a connection failed with its
+// technique among the failed, so that the line before Submit is the line
+// after it. It is a count and asks nothing. A connection is named by what it adds to the
 // technique boxes beside it: one that ends in a landing by the landing, one
 // between two techniques is titled "(Connection)" in place of its code, with
 // its step limit beneath.
@@ -108,11 +111,14 @@ export function ChecklistView(props: { routine: Routine; panel: Panel; position:
     if (!combos.has(e.combination)) combos.set(e.combination, []);
     combos.get(e.combination)!.push(e);
   }
-  const summary = (os: Outcome[]) => {
-    let confirmed = 0, failed = 0, untouched = 0;
-    elements.forEach((e) => { const o = os[e.index] || ''; if (o === 'confirmed') confirmed++; else if (o === '') untouched++; else failed++; });
-    return t('checklist.summary', { confirmed, failed, untouched });
-  };
+  // The count of what stands (9.3): `outcomeOf` is what was submitted when the checklist is
+  // locked, and before that what the judge set, with the connections a failed technique fails.
+  let confirmed = 0, failed = 0, untouched = 0;
+  elements.forEach((e) => { const o = outcomeOf(e); if (o === 'confirmed') confirmed++; else if (o === '') untouched++; else failed++; });
+  const summary = t('checklist.summary', { confirmed, failed, untouched });
+  // The same words with the number failed set out, when there is one: a wrong Failed is what costs the athlete.
+  const failedWords = t('checklist.summary.failed', { failed });
+  const cut = failed > 0 ? summary.indexOf(failedWords) : -1;
 
   return (
     <div class="checklist" data-testid="checklist" data-locked={locked ? 'true' : 'false'}>
@@ -149,11 +155,16 @@ export function ChecklistView(props: { routine: Routine; panel: Panel; position:
       ))}
       {locked ? (
         <div>
-          <p class="status received" data-testid="checklist-submitted">{t('checklist.submitted')}: {summary(own!.outcomes)}</p>
+          <p class="status received" data-testid="checklist-submitted">{t('checklist.submitted')}: {summary}</p>
           <AskReopen routine={routine} position={props.position} />
         </div>
       ) : editable ? (
-        <Button kind="primary" class="done" disabled={status === 'sending'} onClick={() => void submit()} testid="checklist-submit">{t('checklist.submit')}</Button>
+        <div>
+          <p class="muted checklist-summary" data-testid="checklist-summary">
+            {cut < 0 ? summary : [summary.slice(0, cut), <strong>{failedWords}</strong>, summary.slice(cut + failedWords.length)]}
+          </p>
+          <Button kind="primary" class="done" disabled={status === 'sending'} onClick={() => void submit()} testid="checklist-submit">{t('checklist.submit')}</Button>
+        </div>
       ) : null}
       {status && status !== 'sending' ? <p class="bad">{status}</p> : null}
     </div>

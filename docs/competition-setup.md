@@ -2,8 +2,8 @@
 
 What to prepare before the devices arrive: the server machine, the network, the device power
 settings, and the first start (Requirement 1, 20.7, 22.3, C3; task 52). The operator guides for the
-day are [operator-guide.md](operator-guide.md), [head-judge-guide.md](head-judge-guide.md) and
-[timekeeper-guide.md](timekeeper-guide.md); backups and the replacement machine are in
+day are [operator-guide.md](operator-guide.md), [head-judge-guide.md](head-judge-guide.md),
+[judge-guide.md](judge-guide.md) and [timekeeper-guide.md](timekeeper-guide.md); backups and the replacement machine are in
 [backup-and-swap.md](backup-and-swap.md); the public relay is in [relay-host.md](relay-host.md).
 
 ## The server machine

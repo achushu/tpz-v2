@@ -162,6 +162,12 @@ select.lang { font: inherit; padding: 6px 10px; border-radius: var(--radius); bo
 .mark-list { display: flex; flex-direction: column; gap: 8px; }
 .mark { display: grid; grid-template-columns: auto auto 1fr auto; gap: 10px; align-items: center; padding: 8px 10px; border: 2px solid var(--line); border-radius: var(--radius); background: var(--panel); }
 .mark.uncoded { border-color: var(--warn); }
+/* The first mark without a code, brought forward when the timer is stopped (8.9). */
+.mark.next-code { animation: next-code .75s ease-in-out 2; }
+@keyframes next-code { 50% { box-shadow: 0 0 0 5px var(--warn); } }
+@media (prefers-reduced-motion: reduce) { .mark.next-code { animation: none; box-shadow: 0 0 0 4px var(--warn); } }
+.checklist-summary { margin: 10px 0 6px; }
+.checklist-summary strong { color: var(--bad); }
 .mark { cursor: text; }
 .mark .n { font-weight: 700; } .mark .at { color: var(--muted); font-size: .85rem; }
 .mark input { font: inherit; font-size: 1.3rem; padding: 8px 10px; width: 110px; border: 2px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); min-height: var(--tap); }

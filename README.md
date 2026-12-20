@@ -111,7 +111,8 @@ and updates a machine that has one.
 instructions. They change nothing on the machine. `manifest.json` lists every file with its SHA-256.
 
 The guides for the day are the [organizer's guide](docs/operator-guide.md), the
-[head judge's guide](docs/head-judge-guide.md) and the [timekeeper's guide](docs/timekeeper-guide.md).
+[head judge's guide](docs/head-judge-guide.md), the [judge's guide](docs/judge-guide.md) and the
+[timekeeper's guide](docs/timekeeper-guide.md).
 [docs/backup-and-swap.md](docs/backup-and-swap.md) covers backups and moving to a replacement machine,
 and [docs/relay-host.md](docs/relay-host.md) covers the public results relay.
 
@@ -261,7 +262,7 @@ After adding, removing or updating a dependency, run `go run ./tools/notices` to
 | Preparing the machine, network and devices | [competition-setup.md](docs/competition-setup.md) |
 | A first look with the sample competition | [sample-competition.md](docs/sample-competition.md) |
 | The evening-before rehearsal | [rehearsal.md](docs/rehearsal.md) |
-| Running the day | [operator-guide.md](docs/operator-guide.md), [head-judge-guide.md](docs/head-judge-guide.md), [timekeeper-guide.md](docs/timekeeper-guide.md) |
+| Running the day | [operator-guide.md](docs/operator-guide.md), [head-judge-guide.md](docs/head-judge-guide.md), [judge-guide.md](docs/judge-guide.md), [timekeeper-guide.md](docs/timekeeper-guide.md) |
 | Backups, restore and a replacement machine | [backup-and-swap.md](docs/backup-and-swap.md) |
 | Public results on a relay | [relay-host.md](docs/relay-host.md) |
 | Preparing an entry list | [competition-file.md](docs/competition-file.md), [converters.md](docs/converters.md) |

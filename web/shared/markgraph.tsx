@@ -71,6 +71,19 @@ function clock(sec: number): string {
   return `${sec < 0 ? '−' : ''}${m}:${s < 10 ? '0' : ''}${s}`;
 }
 
+/**
+ * A mark's time as its row and its circle give it (8.10): m:ss.t of an offset
+ * in nanoseconds, negative before the timer's start. `relative` is a time
+ * line that is not timed, whose offsets run from the judge's own earliest
+ * mark: it is written with a plus, so that it is not read as the routine's.
+ */
+export function markClock(ns: number, relative: boolean): string {
+  const tenths = Math.floor(Math.abs(ns) / 1e8);
+  const m = Math.floor(tenths / 600);
+  const s = (tenths - m * 600) / 10;
+  return `${ns < 0 ? '−' : relative ? '+' : ''}${m}:${s < 10 ? '0' : ''}${s.toFixed(1)}`;
+}
+
 export function MarkGraph(props: {
   timeline: MarkTimeline;
   /** What heads a position's line; the position's name without it. */
@@ -180,7 +193,7 @@ export function MarkGraph(props: {
           {rows.map((r) => (
             <div key={r.position} class="mg-lane" style={{ height: r.height + 'px' }} data-testid={'mark-lane-' + tl.panel + r.position}>
               {r.marks.map((m) => (
-                <span key={m.id} class={`mg-mark ${m.code ? 'coded' : 'uncoded'} ${props.onFocus ? 'clickable' : ''} ${props.focused && props.focused.mark === m.id ? 'focused' : ''}`} style={{ left: x(m.offset) }} title={clock(sec(m.offset))}
+                <span key={m.id} class={`mg-mark ${m.code ? 'coded' : 'uncoded'} ${props.onFocus ? 'clickable' : ''} ${props.focused && props.focused.mark === m.id ? 'focused' : ''}`} style={{ left: x(m.offset) }} title={markClock(m.offset, !tl.timed)}
                   onClick={props.onFocus ? () => props.onFocus!({ mark: m.id }) : undefined}
                   data-testid="mark-point" data-code={m.code || ''} data-offset-ms={Math.round(m.offset / 1e6)}>
                   {m.code ? <b style={r.row[m.id] ? { bottom: (26 + r.row[m.id] * ROW) + 'px' } : undefined} data-row={r.row[m.id]}>{m.code}</b> : null}<i />
