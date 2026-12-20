@@ -58,16 +58,44 @@ export function codeFor(e: CodeEntry, styleGroup: string): { value: string; grad
 }
 
 /**
- * The hint for a code once entered (8.2): the technique it belongs to, which
- * a judge recognises sooner than the deduction's wording, for the style
- * group where the table gives one, else the general one; the code's name
- * where the rules name no technique.
+ * A code's short name for a style group, as ruleset.CodeEntry.ShortFor (3.11):
+ * the group's own before the general one, language by language. Empty where
+ * the table gives none; it holds only the languages the table wrote.
+ */
+export function shortFor(e: CodeEntry, styleGroup: string): Record<string, string> {
+  const v = e['by-style'] && e['by-style'][styleGroup];
+  return { ...(e.short || {}), ...((v && v.short) || {}) };
+}
+
+/**
+ * A name with its short one laid over it (3.11): the short name in the
+ * languages the table wrote one in, the longer name in any other. Give the
+ * result to `nameOf`; a short name is never read through `nameOf` alone where
+ * it stands in for a name, since that would show its English to a reader whose
+ * language has only the longer one.
+ */
+export function shortOver(names: Record<string, string> | null | undefined, short: Record<string, string> | null | undefined): Record<string, string> {
+  return { ...(names || {}), ...(short || {}) };
+}
+
+/** A deduction code's name for a style group, by its short one where the table has one (11.14). */
+export function codeName(e: CodeEntry, styleGroup: string): Record<string, string> {
+  return shortOver(codeFor(e, styleGroup).names, shortFor(e, styleGroup));
+}
+
+/**
+ * The hint for a code once entered (8.2): its short name where the table
+ * gives one (3.11); else the technique it belongs to, which a judge
+ * recognises sooner than the deduction's wording, for the style group where
+ * the table gives one, else the general one; the code's name where the rules
+ * name no technique.
  */
 export function codeHint(e: CodeEntry, styleGroup: string): Record<string, string> {
   const v = e['by-style'] && e['by-style'][styleGroup];
-  if (v && v.technique && Object.keys(v.technique).length) return v.technique;
-  if (e.technique && Object.keys(e.technique).length) return e.technique;
-  return codeFor(e, styleGroup).names;
+  const long = v && v.technique && Object.keys(v.technique).length ? v.technique
+    : e.technique && Object.keys(e.technique).length ? e.technique
+      : codeFor(e, styleGroup).names;
+  return shortOver(long, shortFor(e, styleGroup));
 }
 
 /**

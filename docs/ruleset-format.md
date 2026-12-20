@@ -114,6 +114,7 @@ code-tables:
         value: "0.1"
         names: { en: "Face of fist uneven", zh: "拳面不平" }
         technique: { en: "Fist", zh: "拳" }   # optional: the technique the code belongs to
+        short: { en: "Fist" }                # optional: a short name, shown in place of a longer one
         by-style:                        # optional overrides per style group
           nanquan: { names: { en: "Fist not clenched", zh: "拳不紧" }, technique: { en: "Fist; Tiger's Claw" } }
           taiji: { names: { en: "Face of fist uneven", zh: "拳面不平" }, limit: "0.3" }   # optional: see below
@@ -122,6 +123,11 @@ code-tables:
     grades: [A, B, C]                    # lowest first; needed when codes carry grades
     codes:
       - { code: 312A, value: "0.2", grade: A, names: { en: "Jumping front slap kick" } }
+      - code: 143A
+        value: "0.2"
+        grade: A
+        names: { en: "Low balance with leg stretched forward" }
+        short: { en: "Low balance, leg forward" }    # optional: the name on the checklist
   connections:
     kind: connection
     grades: [A, B, C, D]
@@ -189,11 +195,21 @@ the code belongs to, where the rules give them. When a judge or the head judge e
 hint shown is the technique for the event's style group, else the general technique, else the
 name (8.2). `technique` changes no result.
 
-A connection code's `short` names what the connection adds to the technique before it: the landing
-or stance it ends in, or the step limit between two techniques ("(within 4 steps)"). The checklist
-shows the techniques in their own boxes, so it names a connection that ends in a landing by `short`
-alone, and one between two techniques is titled "(Connection)" in place of its code, with `short` beneath (9.1). Without `short`
-the first shows the full name and the second nothing more. `short` changes no result.
+`short` is a short name, shown in place of a longer one (3.11). It is optional, it may be given for a
+style group in `by-style` where a family's differs, and it changes no result. It is read language by
+language: a language `short` leaves out shows the longer name in that language, so a definition may
+shorten its English alone.
+
+- On a deduction code it is the hint and the code's name on a reference chart, in place of
+  `technique` or of the name ("Standing Leg-Hold Balance" for a technique the rules name in a
+  sentence). The reason written for a deduction the head judge makes by that code keeps the name
+  as `names` has it (11.3).
+- On a difficulty code it is the technique's name on the checklist (9.1).
+- On a connection code it names what the connection adds to the technique before it: the landing
+  or stance it ends in, or the step limit between two techniques ("(within 4 steps)"). The checklist
+  shows the techniques in their own boxes, so it names a connection that ends in a landing by `short`
+  alone, and one between two techniques is titled "(Connection)" in place of its code, with `short`
+  beneath (9.1). Without `short` the first shows the full name and the second nothing more.
 
 ### declared-content (checklist rulesets)
 

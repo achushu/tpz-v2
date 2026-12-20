@@ -72,6 +72,8 @@ code-tables:
     # 10-1-6 (other errors) of the 2024 rules. The general wording covers every
     # family; by-style gives the family's own wording where it differs.
     # technique is the tables' Technique Name column: the hint shown for a code.
+    # short is a shorter name, shown as the hint in its place (3.11); a language
+    # it leaves out reads the technique, or the name where there is none.
     # limit is the most a code takes off in one routine (Table 10-1-3, 2.1.2).
     # 90-97 are the codes of Duilian and Jiti (Tables 10-1-4 and 10-1-5), worded
     # for each; the general wording joins the two.
@@ -138,6 +140,7 @@ code-tables:
         value: "0.1"
         names: { en: "Supporting Leg Bent; Raised Leg Bent", zh: "支撑腿弯曲；上举腿弯曲" }
         technique: { en: "Grasp the foot and bring it to head level with the leg held vertically while remaining standing; Side kick up to catch the foot at head level with the leg held vertically while remaining standing", zh: "搬脚朝天直立；侧踢抱脚直立" }
+        short: { en: "Standing Leg-Hold Balance" }
         by-style:
           changquan: { names: { en: "Supporting Leg Bent; Raised Leg Bent", zh: "支撑腿弯曲；上举腿弯曲" }, technique: { en: "Grasp the foot and bring it to head level with the leg held vertically while remaining standing; Side kick up to catch the foot at head level with the leg held vertically while remaining standing", zh: "搬脚朝天直立；侧踢抱脚直立" } }
       - code: "12"
@@ -156,6 +159,7 @@ code-tables:
         value: "0.1"
         names: { en: "Thigh of supporting leg is not at horizontal level", zh: "支撑腿大腿未达水平" }
         technique: { en: "Rear Cross-Legged Balance; Front Cross-Legged Balance", zh: "扣腿平衡；盘腿平衡" }
+        short: { en: "Rear / Front Cross-Legged Balance" }
         by-style:
           changquan: { names: { en: "Thigh of supporting leg is not at horizontal level", zh: "支撑腿大腿未达水平" }, technique: { en: "Rear Cross-Legged Balance; Front Cross-Legged Balance", zh: "扣腿平衡；盘腿平衡" } }
       - code: "15"
@@ -234,6 +238,7 @@ code-tables:
         value: "0.1"
         names: { en: "Raised knee not above waist level; Raised shank/calf of the leg is not turning obliquely inwards; Raised foot's toes not pointed and hooking inwards", zh: "提膝未过腰；提起腿小腿未斜垂里扣；提起腿脚未崩平内收" }
         technique: { en: "Single Knee Raised Position", zh: "提膝（独立）" }
+        short: { en: "Raised-Knee Stance" }
         by-style:
           changquan: { names: { en: "Raised knee not above waist level; Raised shank/calf of the leg is not turning obliquely inwards; Raised foot's toes not pointed and hooking inwards", zh: "提膝未过腰；提起腿小腿未斜垂里扣；提起腿脚未崩平内收" }, technique: { en: "Single Knee Raised Position", zh: "提膝（独立）" } }
           nanquan: { names: { en: "Raised knee not above waist level; Raised shank/calf of the leg is not turning obliquely inwards; Raised foot's toes not pointed and hooking inwards", zh: "提膝未过腰；提起腿小腿未斜垂里扣；提起腿脚未崩平内收" }, technique: { en: "Single Knee Raised Position", zh: "提膝（独立）" } }
@@ -356,6 +361,7 @@ code-tables:
         value: "0.1"
         names: { en: "Knee and toes of supporting leg misaligned; Foot is dragged when stepping (excluding special techniques); Center of gravity moving/fluctuating up and down when stepping; Toes of the raised foot is above the ankle of the other leg when advancing", zh: "支撑腿膝与脚尖未对正；脚拖地（特殊动作要求除外）；移动时重心起伏；上步时抬起脚脚尖高于踝关节" }
         technique: { en: "Advancing Step; Retreating Step; Forward Step; Follow-up Step; Sideways Step", zh: "上步；退步；进步；跟步；侧行步" }
+        short: { en: "Taiji Steps" }
         by-style:
           taiji: { names: { en: "Knee and toes of supporting leg misaligned; Foot is dragged when stepping (excluding special techniques); Center of gravity moving/fluctuating up and down when stepping; Toes of the raised foot is above the ankle of the other leg when advancing", zh: "支撑腿膝与脚尖未对正；脚拖地（特殊动作要求除外）；移动时重心起伏；上步时抬起脚脚尖高于踝关节" }, technique: { en: "Advancing Step; Retreating Step; Forward Step; Follow-up Step; Sideways Step", zh: "上步；退步；进步；跟步；侧行步" } }
       - code: "60"
@@ -386,10 +392,11 @@ code-tables:
         value: "0.1"
         names: { en: "Spear head not travelling in a clearly defined arc; Rear handle of spear end protruding from grip (extending past rear grip); The thrusting arm and the spear shaft do not form a straight line horizontally; Arm and fan are not aligned", zh: "拦、拿枪枪尖未明显划弧；后手留把；平扎枪臂与枪身未成水平直线；臂与扇骨未呈一直线" }
         technique: { en: "Outward Blocking with the Spear; Inward Blocking with the Spear; Spear Thrust; Fan Thrust; Fan Chop", zh: "拦枪；拿枪；扎枪；刺扇；劈扇" }
+        short: { en: "Spear Block and Thrust; Fan Thrust and Chop" }
         styles: [qiangshu, taijishan]
         by-style:
-          changquan: { names: { en: "Spear head not travelling in a clearly defined arc; Rear handle of spear end protruding from grip (extending past rear grip); The thrusting arm and the spear shaft do not form a straight line horizontally", zh: "拦、拿枪枪尖未明显划弧；后手留把；平扎枪臂与枪身未成水平直线" }, technique: { en: "Outward Blocking with the Spear; Inward Blocking with the Spear; Spear Thrust", zh: "拦枪；拿枪；扎枪" } }
-          taiji: { names: { en: "Arm and fan are not aligned", zh: "臂与扇骨未呈一直线" }, technique: { en: "Fan Thrust; Fan Chop", zh: "刺扇；劈扇" } }
+          changquan: { names: { en: "Spear head not travelling in a clearly defined arc; Rear handle of spear end protruding from grip (extending past rear grip); The thrusting arm and the spear shaft do not form a straight line horizontally", zh: "拦、拿枪枪尖未明显划弧；后手留把；平扎枪臂与枪身未成水平直线" }, technique: { en: "Outward Blocking with the Spear; Inward Blocking with the Spear; Spear Thrust", zh: "拦枪；拿枪；扎枪" }, short: { en: "Spear Block and Thrust" } }
+          taiji: { names: { en: "Arm and fan are not aligned", zh: "臂与扇骨未呈一直线" }, technique: { en: "Fan Thrust; Fan Chop", zh: "刺扇；劈扇" }, short: { en: "Fan Thrust and Chop" } }
       - code: "64"
         value: "0.1"
         names: { en: "No obvious horizontal circle formed", zh: "未明显呈平圆" }
@@ -401,6 +408,7 @@ code-tables:
         value: "0.1"
         names: { en: "The spear/cudgel does not rotate in an obvious vertical plane", zh: "未明显呈立圆" }
         technique: { en: "Vertical Figure “8” with the Spear; Vertical Figure “8” with the Cudgel; Vertical Uppercutting Cudgel with Both Hands", zh: "立舞花枪；立舞花棍；双手提撩花棍" }
+        short: { en: "Spear / Cudgel Vertical Figure “8” / Uppercutting" }
         styles: [qiangshu, gunshu]
         by-style:
           changquan: { names: { en: "The spear/cudgel does not rotate in an obvious vertical plane", zh: "未明显呈立圆" }, technique: { en: "Vertical Figure “8” with the Spear; Vertical Figure “8” with the Cudgel; Vertical Uppercutting Cudgel with Both Hands", zh: "立舞花枪；立舞花棍；双手提撩花棍" } }
@@ -448,66 +456,79 @@ code-tables:
       - code: "73"
         value: "0.1"
         names: { en: "Weapon unintentionally makes contact with the floor; Loss of grip; Weapon strikes the body; Weapon deforms; Fan surface is detached from fan's ribs", zh: "器械触地、脱把、碰身、变形，扇面与扇骨脱离" }
+        short: { en: "Weapon touches the floor / body, deforms; Loss of grip" }
         styles: [daoshu, jianshu, gunshu, qiangshu, nandao, nangun, taijijian, taijishan, duilian, jiti]
       - code: "74"
         value: "0.2"
         names: { en: "Weapon Broken; Main or minor ribs of the fan breaks, nails on the ribs falls off/detached", zh: "器械折断；扇大骨或扇小骨折断、扇钉脱落" }
+        short: { en: "Weapon Broken" }
         styles: [daoshu, jianshu, gunshu, qiangshu, nandao, nangun, taijijian, taijishan, duilian, jiti]
       - code: "75"
         value: "0.3"
         names: { en: "Weapon dropped on the floor", zh: "器械掉地" }
+        short: { en: "Weapon Dropped" }
         styles: [daoshu, jianshu, gunshu, qiangshu, nandao, nangun, taijijian, taijishan, duilian, jiti]
       - code: "76"
         value: "0.1"
         names: { en: "Broad Sword Ribbon; Straight sword Tassel; Spear Tassel; Garment Item; Headwear dropped on the floor; Broad Sword Ribbon; Straight sword Tassel; Soft Weapon entangles hand or body; Costume torn or button opened up; Shoes dropped off", zh: "刀彩、剑穗、枪缨、服饰、头饰掉地；刀彩、剑穗、软器械缠手（缠身）；服装开纽或撕裂；鞋脱落" }
+        short: { en: "Tassel or costume drops, tangles, or tears" }
       - code: "77"
         value: "0.1"
         names: { en: "Balance technique not completed rhythmically and quickly according to the characteristics of the event; Balance technique not maintained for at least 2 seconds", zh: "平衡动作未按项目特点有节奏快速完成；平衡动作静止时间不足2秒钟" }
+        short: { en: "Balance not completed or maintained" }
       - code: "78"
         value: "0.1"
         names: { en: "Out-of-bounds", zh: "出界" }
       - code: "79"
         value: "0.1"
         names: { en: "Forgetting (Movement Forgotten)", zh: "遗忘" }
+        short: { en: "Movement Forgotten" }
       - code: "90"
         value: "0.1"
         names: { en: "Attack goes wide or off target area; Footwork/Stance, Leg Technique not meeting the requirements", zh: "远离或偏离进攻部位；步型、腿法动作与要求不符" }
+        short: { en: "Attack off target; Stance or leg technique incorrect" }
         by-style:
-          duilian: { names: { en: "Attack goes wide or off target area", zh: "远离或偏离进攻部位" } }
-          jiti: { names: { en: "Footwork/Stance, Leg Technique not meeting the requirements", zh: "步型、腿法动作与要求不符" } }
+          duilian: { names: { en: "Attack goes wide or off target area", zh: "远离或偏离进攻部位" }, short: { en: "Attack off target" } }
+          jiti: { names: { en: "Footwork/Stance, Leg Technique not meeting the requirements", zh: "步型、腿法动作与要求不符" }, short: { en: "Stance or leg technique incorrect" } }
       - code: "91"
         value: "0.1"
         names: { en: "Motionless state held for more than 3 seconds; Jumping technique, Tumbling Technique not meeting the requirements", zh: "静止姿势超过3秒钟；跳跃、跌扑动作与要求不符" }
+        short: { en: "Motionless over 3 seconds; Jump or tumbling incorrect" }
         by-style:
-          duilian: { names: { en: "Motionless state held for more than 3 seconds", zh: "静止姿势超过3秒钟" } }
-          jiti: { names: { en: "Jumping technique, Tumbling Technique not meeting the requirements", zh: "跳跃、跌扑动作与要求不符" } }
+          duilian: { names: { en: "Motionless state held for more than 3 seconds", zh: "静止姿势超过3秒钟" }, short: { en: "Motionless over 3 seconds" } }
+          jiti: { names: { en: "Jumping technique, Tumbling Technique not meeting the requirements", zh: "跳跃、跌扑动作与要求不符" }, short: { en: "Jump or tumbling incorrect" } }
       - code: "92"
         value: "0.1"
         names: { en: "Duration without attack and defense exceeds 3 seconds; Weapon Technique not meeting the requirements", zh: "无攻防演练超过3秒钟；器械方法与要求不符" }
+        short: { en: "No attack or defense over 3 seconds; Weapon technique incorrect" }
         by-style:
-          duilian: { names: { en: "Duration without attack and defense exceeds 3 seconds", zh: "无攻防演练超过3秒钟" } }
-          jiti: { names: { en: "Weapon Technique not meeting the requirements", zh: "器械方法与要求不符" } }
+          duilian: { names: { en: "Duration without attack and defense exceeds 3 seconds", zh: "无攻防演练超过3秒钟" }, short: { en: "No attack or defense over 3 seconds" } }
+          jiti: { names: { en: "Weapon Technique not meeting the requirements", zh: "器械方法与要求不符" }, short: { en: "Weapon technique incorrect" } }
       - code: "93"
         value: "0.1"
         names: { en: "Misses in attack or defense; Misses in attack or defense during sparring content", zh: "击打落空或防守落空；对练时击打落空或防守落空" }
+        short: { en: "Misses in attack or defense" }
         by-style:
           duilian: { names: { en: "Misses in attack or defense", zh: "击打落空或防守落空" } }
           jiti: { names: { en: "Misses in attack or defense during sparring content", zh: "对练时击打落空或防守落空" } }
       - code: "94"
         value: "0.1"
         names: { en: "Waiting for partner to attack; Waiting for partner to attack during sparring content", zh: "等待对方进攻；对练时等待对方进攻" }
+        short: { en: "Waiting for partner's attack" }
         by-style:
           duilian: { names: { en: "Waiting for partner to attack", zh: "等待对方进攻" } }
           jiti: { names: { en: "Waiting for partner to attack during sparring content", zh: "对练时等待对方进攻" } }
       - code: "95"
         value: "0.1"
         names: { en: "Mishit on Partner/s; Mishit on Partner/s during sparring content", zh: "误中对方；对练时误中对方" }
+        short: { en: "Mishit on partner" }
         by-style:
           duilian: { names: { en: "Mishit on Partner/s", zh: "误中对方" } }
           jiti: { names: { en: "Mishit on Partner/s during sparring content", zh: "对练时误中对方" } }
       - code: "96"
         value: "0.1"
         names: { en: "Single technique not executed uniformly", zh: "同一动作不整齐" }
+        short: { en: "Technique not in unison" }
         by-style:
           jiti: { names: { en: "Single technique not executed uniformly", zh: "同一动作不整齐" } }
       - code: "97"
@@ -518,20 +539,24 @@ code-tables:
   choreography:
     # Table 10-4-1 of the 2024 rules: the head judge's own codes (11.3). No panel
     # claims this table, so a code applied from it comes off the result, as the
-    # time deduction does (Articles 26 and 27).
+    # time deduction does (Articles 26 and 27). Its one section is the heading a
+    # reference chart lists it under (3.10), and short the name shown for a code (3.11).
     kind: deduction
+    sections:
+      - { names: { en: "Choreography", zh: "编舞" }, codes: ["80", "81", "82", "83", "84", "85", "86"] }
     codes:
-      - { code: "80", value: "0.2", names: { en: "For each missing/altering compulsory/mandatory technique in optional routines; For each missing/additional/altering compulsory/mandatory technique in compulsory routines", zh: "自选套路：每减少或改变一个规定动作；规定套路：每增加、减少或改变一个规定动作" } }
-      - { code: "81", value: "0.1", names: { en: "Compulsory Routines: Missing or additional step", zh: "规定套路：每增加或减少一步" } }
-      - { code: "82", value: "0.2", names: { en: "Nanquan, Nandao, Nangun Compulsory Routines: For each missing or additional vocalization or did not vocalize in accordance with the requirement", zh: "南拳、南刀、南棍规定套路：未按规定发声或每增加或减少一次发声" } }
-      - { code: "83", value: "0.1", names: { en: "A static state (excluding balance techniques) which is held for longer than 2 seconds; During Taijiquan or Taijijian there is an obvious unmethodical pause prior to the execution of Degree of Difficulty technique; Performing non-offensive or non-defensive actions that disrupts the routine's rhythm before executing the Degree of Difficulty techniques", zh: "静止姿势（平衡动作除外）停顿时间超过2秒；太极拳、太极剑难度动作前出现停顿；难度动作前出现影响套路节奏的无攻防动作演练" } }
-      - { code: "84", value: "0.1", names: { en: "Compulsory Routines: For Changquan type and Nanquan Type events (including weapon routines), movements done in averted directions exceeding 90 degrees; For Taijiquan and Taijijian events, movements done in averted directions exceeding 45 degrees", zh: "规定套路：长拳、南拳及其器械动作每偏向超过90°；太极拳、太极剑、太极扇动作每偏向超过45°" } }
-      - { code: "85", value: "0.1", names: { en: "Between 2 groups of Degree of Difficulty techniques, there are less than 2 complete technique movements", zh: "两组难度之间少于两个完整的技术动作" } }
-      - { code: "86", value: "0.5", names: { en: "Events Requiring Musical Accompaniment: No music or music which includes vocals/lyrics", zh: "要求配乐的项目未配乐或配乐伴有说唱" } }
+      - { code: "80", value: "0.2", names: { en: "For each missing/altering compulsory/mandatory technique in optional routines; For each missing/additional/altering compulsory/mandatory technique in compulsory routines", zh: "自选套路：每减少或改变一个规定动作；规定套路：每增加、减少或改变一个规定动作" }, short: { en: "Compulsory technique missing, altered, or added" } }
+      - { code: "81", value: "0.1", names: { en: "Compulsory Routines: Missing or additional step", zh: "规定套路：每增加或减少一步" }, short: { en: "Compulsory step missing or added" } }
+      - { code: "82", value: "0.2", names: { en: "Nanquan, Nandao, Nangun Compulsory Routines: For each missing or additional vocalization or did not vocalize in accordance with the requirement", zh: "南拳、南刀、南棍规定套路：未按规定发声或每增加或减少一次发声" }, short: { en: "Nanquan compulsory vocalization missing, added, or incorrect" } }
+      - { code: "83", value: "0.1", names: { en: "A static state (excluding balance techniques) which is held for longer than 2 seconds; During Taijiquan or Taijijian there is an obvious unmethodical pause prior to the execution of Degree of Difficulty technique; Performing non-offensive or non-defensive actions that disrupts the routine's rhythm before executing the Degree of Difficulty techniques", zh: "静止姿势（平衡动作除外）停顿时间超过2秒；太极拳、太极剑难度动作前出现停顿；难度动作前出现影响套路节奏的无攻防动作演练" }, short: { en: "Unmethodical pause over 2 seconds or before Degree of Difficulty technique" } }
+      - { code: "84", value: "0.1", names: { en: "Compulsory Routines: For Changquan type and Nanquan Type events (including weapon routines), movements done in averted directions exceeding 90 degrees; For Taijiquan and Taijijian events, movements done in averted directions exceeding 45 degrees", zh: "规定套路：长拳、南拳及其器械动作每偏向超过90°；太极拳、太极剑、太极扇动作每偏向超过45°" }, short: { en: "Compulsory direction averted (over 90°; taiji 45°)" } }
+      - { code: "85", value: "0.1", names: { en: "Between 2 groups of Degree of Difficulty techniques, there are less than 2 complete technique movements", zh: "两组难度之间少于两个完整的技术动作" }, short: { en: "Fewer than 2 techniques between Degree of Difficulty techniques" } }
+      - { code: "86", value: "0.5", names: { en: "Events Requiring Musical Accompaniment: No music or music which includes vocals/lyrics", zh: "要求配乐的项目未配乐或配乐伴有说唱" }, short: { en: "No music, or music with vocals" } }
   difficulty:
     # Tables 10-3-4 to 10-3-6 of the 2024 rules, all three style families in one
     # table: a declared code is valid when it exists anywhere (2.10). Names
     # differ per family for some codes (323A is 360° in changquan, 180° in taiji).
+    # short is a shorter name for the checklist, where the name runs long (3.11).
     kind: difficulty
     grades: [A, B, C]
     codes:
@@ -539,10 +564,12 @@ code-tables:
         value: "0.2"
         grade: A
         names: { en: "Grasp the foot and bring it to head level with the leg held vertically while remaining standing", zh: "搬腿朝天直立" }
+        short: { en: "Front Leg-Hold Balance" }
       - code: "112A"
         value: "0.2"
         grade: A
         names: { en: "Side kick up to catch the foot at head level with the leg held vertically while remaining standing", zh: "侧踢抱脚直立" }
+        short: { en: "Side Kick Leg-Hold Balance" }
       - code: "123A"
         value: "0.2"
         grade: A
@@ -559,10 +586,12 @@ code-tables:
         value: "0.2"
         grade: A
         names: { en: "Low Balance with Leg Stretched Forward", zh: "前举腿低势平衡" }
+        short: { en: "Low Balance, Leg Forward" }
       - code: "143B"
         value: "0.3"
         grade: B
         names: { en: "Low Balance with Leg Crossed Behind", zh: "后插腿低势平衡" }
+        short: { en: "Low Balance, Leg Behind" }
       - code: "153A"
         value: "0.2"
         grade: A
@@ -682,7 +711,7 @@ code-tables:
         value: "0.1"
         grade: A
         names: { en: "Forward Stepping Kick with Low Step Balance + 180° Body Turn into Single Raised-Knee Stance", zh: "低势前蹬踩脚平衡+转体 180°成提膝独立" }
-        short: { en: "180° Body Turn into Single Raised-Knee Stance", zh: "转体 180°成提膝独立" }
+        short: { en: "180° Turn to Raised-Knee Stance", zh: "转体 180°成提膝独立" }
       - code: "143A+212A"
         value: "0.1"
         grade: A
@@ -691,7 +720,7 @@ code-tables:
         value: "0.1"
         grade: A
         names: { en: "Low Balance with Leg Stretched Forward + 180° Body Turn into Single Raised-Knee Stance", zh: "前举腿低势平衡+转体 180°成提膝独立" }
-        short: { en: "180° Body Turn into Single Raised-Knee Stance", zh: "转体 180°成提膝独立" }
+        short: { en: "180° Turn to Raised-Knee Stance", zh: "转体 180°成提膝独立" }
       - code: "143B+212A"
         value: "0.15"
         grade: B
@@ -700,7 +729,7 @@ code-tables:
         value: "0.15"
         grade: B
         names: { en: "Low Balance with Leg Crossed Behind + Lotus Kick into 180° Body Turn into Single Raised-Knee Stance", zh: "后插腿低势平衡+摆莲脚转体 180°成提膝独立" }
-        short: { en: "Lotus Kick into 180° Body Turn into Single Raised-Knee Stance", zh: "摆莲脚转体 180°成提膝独立" }
+        short: { en: "Lotus Kick, 180° Turn to Raised-Knee Stance", zh: "摆莲脚转体 180°成提膝独立" }
       - code: "244A+6"
         value: "0.1"
         grade: A
@@ -710,7 +739,7 @@ code-tables:
         value: "0.1"
         grade: A
         names: { en: "Jumping Front Slap Kick + Single Raised-Knee Stance", zh: "腾空飞脚+提膝独立" }
-        short: { en: "Single Raised-Knee Stance", zh: "提膝独立" }
+        short: { en: "Raised-Knee Stance", zh: "提膝独立" }
       - code: "312A+323A"
         value: "0.1"
         grade: A
@@ -792,7 +821,7 @@ code-tables:
         value: "0.15"
         grade: B
         names: { en: "Tornado Kick 360° + Single Raised-Knee Stance", zh: "旋风脚 360°+提膝独立" }
-        short: { en: "Single Raised-Knee Stance", zh: "提膝独立" }
+        short: { en: "Raised-Knee Stance", zh: "提膝独立" }
         by-style:
           nanquan: { value: "0.2", grade: C }
           taiji: { value: "0.1", grade: A, names: { en: "Tornado Kick 180° + Single Raised-Knee Stance", zh: "旋风脚 180°+提膝独立" } }
@@ -857,7 +886,7 @@ code-tables:
         value: "0.2"
         grade: C
         names: { en: "Tornado Kick 540° + Single Raised-Knee Stance", zh: "旋风脚 540°+提膝独立" }
-        short: { en: "Single Raised-Knee Stance", zh: "提膝独立" }
+        short: { en: "Raised-Knee Stance", zh: "提膝独立" }
         by-style:
           taiji: { names: { en: "Tornado Kick 360° + Single Raised-Knee Stance", zh: "旋风脚 360°+提膝独立" } }
       - code: "323B+324B"
@@ -898,7 +927,7 @@ code-tables:
         value: "0.25"
         grade: D
         names: { en: "Tornado Kick 450° (F)/540° + Single Raised-Knee Stance", zh: "旋风脚 450°（女）/540°+提膝独立" }
-        short: { en: "Single Raised-Knee Stance", zh: "提膝独立" }
+        short: { en: "Raised-Knee Stance", zh: "提膝独立" }
       - code: "323C+4"
         value: "0.25"
         grade: D
@@ -920,7 +949,7 @@ code-tables:
         value: "0.15"
         grade: B
         names: { en: "Jumping Lotus Kick 360° + Single Raised-Knee Stance", zh: "腾空摆莲 360°+提膝独立" }
-        short: { en: "Single Raised-Knee Stance", zh: "提膝独立" }
+        short: { en: "Raised-Knee Stance", zh: "提膝独立" }
         by-style:
           nanquan: { value: "0.2", grade: C, names: { en: "Jumping Lotus Kick 360° + Single Raised-Knee Stance", zh: "腾空外摆腿 360°+提膝独立" } }
       - code: "324A+346A"
@@ -970,7 +999,7 @@ code-tables:
         value: "0.2"
         grade: C
         names: { en: "Jumping Lotus Kick 540° + Single Raised-Knee Stance", zh: "腾空摆莲 540°+提膝独立" }
-        short: { en: "Single Raised-Knee Stance", zh: "提膝独立" }
+        short: { en: "Raised-Knee Stance", zh: "提膝独立" }
         by-style:
           taiji: { names: { en: "Jumping Lotus Kick 360° + Single Raised-Knee Stance", zh: "腾空摆莲 360°+提膝独立" } }
       - code: "324B+346B"
@@ -982,7 +1011,7 @@ code-tables:
         value: "0.15"
         grade: B
         names: { en: "Jumping Lotus Kick 360° + Hurdler's Split Position", zh: "腾空摆莲 360°+跌叉" }
-        short: { en: "Hurdler's Split Position", zh: "跌叉" }
+        short: { en: "Hurdler's Split", zh: "跌叉" }
       - code: "324B+6"
         value: "0.15"
         grade: B
@@ -1004,12 +1033,12 @@ code-tables:
         value: "0.25"
         grade: D
         names: { en: "Jumping Lotus Kick 450° (F)/540° + Single Raised-Knee Stance", zh: "腾空摆莲 450°（女）/540°+提膝独立" }
-        short: { en: "Single Raised-Knee Stance", zh: "提膝独立" }
+        short: { en: "Raised-Knee Stance", zh: "提膝独立" }
       - code: "324C+5"
         value: "0.2"
         grade: C
         names: { en: "Jumping Lotus Kick 450° (F)/540° + Hurdler's Split Position", zh: "腾空摆莲 450°（女）/540°+跌叉" }
-        short: { en: "Hurdler's Split Position", zh: "跌叉" }
+        short: { en: "Hurdler's Split", zh: "跌叉" }
       - code: "324C+6"
         value: "0.2"
         grade: C

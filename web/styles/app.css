@@ -230,15 +230,12 @@ select.lang { font: inherit; padding: 6px 10px; border-radius: var(--radius); bo
 .ref-chart.flat .ref-list { overflow: visible; padding: 0; }
 .ref-chart.flat .ref-section h4 { position: static; }
 .ref-chart.flat .ref-all { margin-left: 0; }
-.ref-empty { margin: 8px 0; }
 .ref-pinned { position: sticky; top: 0; z-index: 1; background: var(--panel); padding-bottom: 2px; }
 .ref-card { border: 2px solid var(--line); border-radius: var(--radius); padding: 8px 10px; margin: 8px 0; display: flex; flex-direction: column; gap: 4px; background: var(--bg); }
 .ref-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .ref-card .ref-code { font-size: 1.6rem; }
 .ref-card .ref-technique { font-weight: 600; }
 .ref-card p { margin: 0; font-size: .9rem; }
-.ref-cards.several { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.ref-cards.several .ref-card { margin: 0; }
 .ref-marks { list-style: none; margin: 4px 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .ref-marks li { display: grid; grid-template-columns: 2.4em 4.2em minmax(0, 1fr); gap: 6px; padding: 4px 6px; border-radius: 6px; align-items: baseline; font-size: .9rem; }
 /* what was clicked is outlined where it was clicked */

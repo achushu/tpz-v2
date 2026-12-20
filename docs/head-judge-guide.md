@@ -80,12 +80,12 @@ itself after ten seconds; a message from the organizer, a warning and an error s
    taken off until you publish.
    - **Reference**, the sidebar at the right of the screen, explains whatever you last clicked. Click a
      mark on the time graph to read its code's name and the other judges' marks within three seconds of
-     it, with the codes they used side by side where they differ: the comparison to make before you
+     it, each with the code its judge used: the comparison to make before you
      correct a code. Click a code in the list of matched deductions for the marks that matched for it,
      one of your own deductions for its code, a column heading of the difficulty matrix or a
      combination after *Nandu:* for the movement's name and grade. It changes only when you
-     click, never because a judge marks, and **Clear** or Escape empties it. With **Add deduction** or
-     an adjustment's reason in use it lists your own codes and the event's
+     click, never because a judge marks, and **Back** or Escape empties it. With **Add deduction** or
+     an adjustment's reason in use it lists your own codes, under *Choreography*, and the event's
      A codes, follows what you type and shows a complete code on a card; you
      still type the code, a click on a row fills nothing. **Hide reference** puts it away, and on a
      narrow screen it is hidden until you open it and then takes the whole screen. The A judges have

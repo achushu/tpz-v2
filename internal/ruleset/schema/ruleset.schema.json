@@ -188,7 +188,7 @@
           "$ref": "#/$defs/names"
         },
         "short": {
-          "description": "What a connection adds to the technique before it, per language: the landing or stance it ends in, or the step limit between two techniques. Shown on the checklist in place of the full name.",
+          "description": "A short name per language, shown in place of a longer one. For a deduction code: the hint, in place of the technique or the name. For a difficulty technique: its name on the checklist. For a connection: what it adds to the technique before it, the landing or stance it ends in or the step limit between two techniques. A language left out reads the longer name. Optional.",
           "$ref": "#/$defs/names"
         },
         "limit": {
@@ -202,7 +202,7 @@
           "items": { "type": "string", "minLength": 1 }
         },
         "by-style": {
-          "description": "Overrides per style group, where the rules word, value, grade or limit a code differently per style family, or name other techniques for it. A field left out falls back to the general entry.",
+          "description": "Overrides per style group, where the rules word, value, grade or limit a code differently per style family, or name other techniques for it, or where its short name differs. A field left out falls back to the general entry.",
           "type": "object",
           "propertyNames": { "$ref": "#/$defs/identifier" },
           "additionalProperties": {
@@ -212,6 +212,7 @@
             "properties": {
               "names": { "$ref": "#/$defs/names" },
               "technique": { "$ref": "#/$defs/names" },
+              "short": { "$ref": "#/$defs/names" },
               "value": { "$ref": "#/$defs/decimal" },
               "grade": { "type": "string", "minLength": 1 },
               "limit": { "$ref": "#/$defs/decimal" }

@@ -20,6 +20,7 @@ import type { ComponentChildren } from 'preact';
 import { nameOf, t } from '../../shared/i18n';
 import type { Element, Outcome, Panel, Routine, ViewSeat } from '../../shared/types';
 import { ReopenButton, SeatWho } from './seat';
+import { shortOver } from '../../shared/ruleset';
 import { useStore } from '../../shared/store';
 import { focus, setFocus } from './reference';
 
@@ -84,7 +85,7 @@ export function ChecklistMatrix(props: { panel: Panel; seats: ViewSeat[]; routin
               <th />
               {elements.map((e, i) => {
                 const connection = e.class === 'connection';
-                const name = (connection && nameOf(e.short)) || nameOf(e.names, connection ? t('checklist.connection') : t('checklist.technique'));
+                const name = connection ? nameOf(e.short) || nameOf(e.names, t('checklist.connection')) : nameOf(shortOver(e.names, e.short), t('checklist.technique'));
                 return (
                   <th key={e.index} scope="col" title={`${e.code} · ${name}`} data-testid={'matrix-element-' + e.index} data-class={e.class}
                     class={`clickable ${connection ? 'connection' : ''} ${startOf(elements, i)} ${inFocus.length === 1 && inFocus[0] === e.index ? 'focused' : ''}`}

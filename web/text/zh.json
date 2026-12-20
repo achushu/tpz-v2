@@ -748,12 +748,11 @@
   "ref.show-event": "只显示本项目的代码",
   "ref.reference": "参考",
   "ref.reference.hide": "隐藏参考",
-  "ref.empty": "点击一个标记、代码或难度动作，在这里查看。",
-  "ref.clear": "清除",
+  "ref.clear": "返回",
   "ref.mark.uncoded": "无代码",
   "ref.mark.no-code": "此标记尚无代码",
   "ref.marks.near": "{s}秒内的标记",
-  "ref.marks.none": "附近没有其他裁判的标记",
+  "ref.marks.none": "无",
   "ref.marks.matched": "吻合的标记",
   "ref.element.adds": "连接：{what}"
 }

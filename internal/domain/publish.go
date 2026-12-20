@@ -132,6 +132,8 @@ func (c *AdjustmentAdd) prepare(p *prep) error {
 		value, _, names := entry.For(ic.def.StyleGroupOf(ic.event.Style))
 		c.Value = value.String()
 		if c.Reason == "" {
+			// The reason is kept with the result, so it names the code as the
+			// rules word it, never by its short name (3.11, 11.3).
 			c.Reason = fmt.Sprintf("%s %s", c.Code, codeName(names))
 		}
 	}

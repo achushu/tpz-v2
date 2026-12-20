@@ -198,15 +198,15 @@ test('the A judge\'s chart: the codes of the event\'s style, following what is t
     const { judge: jiti } = await seat('Ring 4');
     for (const code of ['90', '91', '92', '93', '94', '95', '96', '97', '70A', '72', '75']) await expect(row(jiti.page, code)).toHaveCount(1);
     for (const code of ['01', '23', '64', '69']) await expect(row(jiti.page, code)).toHaveCount(0);
-    await expect(row(jiti.page, '90')).toContainText('Footwork/Stance, Leg Technique not meeting the requirements');
-    await expect(row(jiti.page, '90')).not.toContainText('Attack goes wide');
+    await expect(row(jiti.page, '90')).toHaveText('90Stance or leg technique incorrect');
+    await expect(row(jiti.page, '90')).not.toContainText('Attack off target');
     await expect(jiti.page.locator('.ref-section h4').filter({ hasText: 'Duilian and Jiti' })).toHaveCount(1);
     await shot(jiti.page, 'jiti');
 
     // ---- a group routine: every code, 90 in both wordings ----
     const { judge: group } = await seat('Ring 5');
     for (const code of ['01', '64', '73', '97']) await expect(row(group.page, code)).toHaveCount(1);
-    await expect(row(group.page, '90')).toContainText('Attack goes wide or off target area; Footwork/Stance');
+    await expect(row(group.page, '90')).toHaveText('90Attack off target; Stance or leg technique incorrect');
   } finally {
     for (const d of devices) await d.context.close().catch(() => undefined);
     await server.stop();
@@ -240,7 +240,9 @@ test('the head judge\'s reference: what was last clicked, and the codes beside a
     // Shown at first on a wide screen. With nothing clicked yet: the head judge's own codes, and under
     // them the event's A codes. Nothing says what a code counts on.
     await expect(h.getByTestId('sidebar')).toHaveAttribute('data-shown', 'true');
-    await expect(ref.getByTestId('ref-empty')).toHaveText('Click a mark, a code or an element to see it here.');
+    // No line of words stands over them.
+    await expect(ref.getByTestId('ref-empty')).toHaveCount(0);
+    await expect(ref).not.toContainText('Click a mark');
     await expect(ref).not.toContainText('Comes off the result');
     await expect(ref).not.toContainText('Counts on the');
     for (const code of ['80', '86', '01', '68', '72']) await expect(row(h, code)).toHaveCount(1);
@@ -256,14 +258,14 @@ test('the head judge\'s reference: what was last clicked, and the codes beside a
     expect(await kind()).toBe('none');
     await shot(h, 'head-empty');
 
-    // A click on A3's mark: its code's card beside the card of the code the others used, and every
-    // position's mark near it.
+    // A click on A3's mark: one card, its own code's, and under it the other positions' marks near
+    // it, where the code the others used is read.
     // (The mark is its circle and its label: the element that holds them has no size of its own.)
     await h.getByTestId('mark-lane-A3').getByTestId('mark-point').locator('i').click();
     await expect.poll(kind).toBe('mark');
-    await expect(ref.getByTestId('code-card')).toHaveCount(2);
-    await expect(ref.getByTestId('code-card').first()).toHaveAttribute('data-code', '25');
-    await expect(ref.getByTestId('code-card').nth(1)).toHaveAttribute('data-code', '23');
+    await expect(ref.getByTestId('code-card')).toHaveCount(1);
+    await expect(ref.getByTestId('code-card')).toHaveAttribute('data-code', '25');
+    await expect(ref.getByTestId('ref-clear')).toHaveText('Back');
     await expect(ref).not.toContainText('Counts on the');
     // The marks listed are the other judges': A3's own is the one clicked, and has its card.
     await expect(ref.getByTestId('ref-mark')).toHaveCount(2);

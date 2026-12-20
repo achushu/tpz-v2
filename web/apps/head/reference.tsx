@@ -106,7 +106,7 @@ export function Reference(props: { ring: RingView }) {
 
   const routine = (f && current.find((r) => r.entry === f.entry)) || current[0];
   const def = routine ? definition(routine.event.ruleset) : null;
-  if (!routine || !def) return <p class="muted ref-empty">{t('ref.empty')}</p>;
+  if (!routine || !def) return null;
   const shown = f && f.entry === routine.entry ? f : null;
   const tl = shown && (shown.kind === 'mark' || shown.kind === 'deduction' || shown.kind === 'head')
     ? (routine.mark_timelines || []).find((x) => x.panel === shown.panel) : undefined;
@@ -121,12 +121,11 @@ export function Reference(props: { ring: RingView }) {
     // The marks near it are the other judges': a mark cannot agree with one of its own position.
     const near = nearMarks(tl, shown.mark, agreementWindow(def, tl.panel));
     const mark = (tl.marks || []).find((m) => m.id === shown.mark);
-    // The clicked mark's code first, then the other codes the other positions used near it, side by side.
-    const codes = [mark && mark.code].concat(near.map((m) => m.code)).filter((c, i, all): c is string => !!c && all.indexOf(c) === i);
+    // One card, the clicked mark's code: the codes the other positions used are in the list under it.
     body = mark ? (
       <div data-testid="ref-focus" data-kind="mark">
         {mark.code ? null : <p class="warn" data-testid="ref-uncoded">{t('ref.mark.no-code')}</p>}
-        <div class={`ref-cards ${codes.length > 1 ? 'several' : ''}`}>{codes.map((c) => card(c))}</div>
+        {card(mark.code)}
         <h4>{t('ref.marks.near', { s: String(agreementWindow(def, tl.panel) / 1e9) })}</h4>
         {near.length
           ? <MarkList def={def} table={table} routine={routine} tl={tl} marks={near} from={shown.mark} />
@@ -170,7 +169,6 @@ export function Reference(props: { ring: RingView }) {
           // No focus yet, or one cleared, or one whose mark or deduction is gone: the head judge's
           // own tables and the event's chart, as an empty Add deduction shows them.
           <div data-testid="ref-focus" data-kind="none">
-            <p class="muted ref-empty" data-testid="ref-empty">{t('ref.empty')}</p>
             <Typing def={def} routine={routine} text="" />
           </div>
         )}

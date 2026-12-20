@@ -14,6 +14,7 @@ conn = json.load(io.open(V1 + 'iwuf2024_nandu_connections.json', encoding='utf-8
 bystyle = json.load(io.open(SP + 'deductions_by_style.json', encoding='utf-8'))
 techniques = json.load(io.open(SP + 'techniques_by_style.json', encoding='utf-8'))
 reference = json.load(io.open(SP + 'reference.json', encoding='utf-8'))
+short_names = json.load(io.open(SP + 'short_names.json', encoding='utf-8'))
 time_section = io.open(SP + 'time_section.yaml', encoding='utf-8').read().rstrip('\n')
 
 # 312A is three kicks in the changquan table (front slap kick, slant kick,
@@ -51,19 +52,61 @@ for c in sorted(set(bystyle['duilian']) | set(bystyle['jiti'])):
 
 TECHNIQUE_CODES = set(c for style in nandu.values() for c in style)
 
+def texts(d):
+    """Text per language as the YAML writes it, English first."""
+    return '{ %s }' % ', '.join('%s: %s' % (lang, q(d[lang])) for lang in ('en', 'zh') if lang in d)
+
+# The short names (short_names.json, 3.11). Each must be used: a name for a code
+# or an ending the tables have not is a mistake in the file.
+SHORT_USED = set()
+
+def deduction_short(c, families=()):
+    """A deduction code's general short name, {language: text}, or None. A code
+    with a short name for each of its families and no general one (90-92) gets
+    them joined, as its general wording is, for the family that reads it."""
+    s = short_names['deductions'].get(c)
+    if not s:
+        return None
+    SHORT_USED.add(('deductions', c))
+    general = {k: v for k, v in s.items() if k != 'by-style'}
+    by = s.get('by-style', {})
+    assert set(by) <= set(families), (c, sorted(by))
+    if not general and by:
+        assert set(by) == set(families), c
+        for lang in ('en', 'zh'):
+            if all(lang in by[g] for g in families):
+                general[lang] = ('; ' if lang == 'en' else '；').join(by[g][lang] for g in families)
+    return general or None
+
+def deduction_short_for(c, group):
+    """A deduction code's short name for one style family, or None."""
+    return short_names['deductions'].get(c, {}).get('by-style', {}).get(group)
+
+def technique_short(c, e):
+    """A difficulty technique's short name, {language: text}, or None."""
+    s = short_names['difficulty'].get(c)
+    if s:
+        SHORT_USED.add(('difficulty', c))
+    return s
+
 def connection_short(c, e):
-    """What a connection adds to the technique before it, [en, zh]: the landing
-    or stance it ends in, or the step limit between two techniques (None where
-    the rules give none). The checklist shows it in place of the full name."""
+    """What a connection adds to the technique before it, {language: text}: the
+    landing or stance it ends in, or the step limit between two techniques (None
+    where the rules give none). The checklist shows it in place of the full
+    name. An ending short_names.json shortens is written as it has it."""
     second = c.split('+', 1)[1]
     if e['en'].startswith('Throw + '):
-        return ['Throw + Catch', '抛+接']
+        return {'en': 'Throw + Catch', 'zh': '抛+接'}
     if second in TECHNIQUE_CODES:
         en = re.search(r'\(within \d+ steps?\)', e['en'])
         zh = re.search(r'（\d+步内）', e['zh'])
         assert bool(en) == bool(zh), c
-        return [en.group(0), zh.group(0)] if en else None
-    return [e['en'].split(' + ', 1)[1], e['zh'].split('+', 1)[1]]
+        return {'en': en.group(0), 'zh': zh.group(0)} if en else None
+    ending = e['en'].split(' + ', 1)[1]
+    if ending in short_names['connections']:
+        SHORT_USED.add(('connections', ending))
+        ending = short_names['connections'][ending]
+    return {'en': ending, 'zh': e['zh'].split('+', 1)[1]}
 
 GROUP = {'changquan': 'changquan', 'nanquan': 'nanquan', 'taijiquan': 'taiji'}
 ORDER = ['changquan', 'nanquan', 'taijiquan']
@@ -131,6 +174,8 @@ def a_deductions():
     emit('    # 10-1-6 (other errors) of the 2024 rules. The general wording covers every')
     emit('    # family; by-style gives the family\'s own wording where it differs.')
     emit('    # technique is the tables\' Technique Name column: the hint shown for a code.')
+    emit('    # short is a shorter name, shown as the hint in its place (3.11); a language')
+    emit('    # it leaves out reads the technique, or the name where there is none.')
     emit('    # limit is the most a code takes off in one routine (Table 10-1-3, 2.1.2).')
     emit('    # 90-97 are the codes of Duilian and Jiti (Tables 10-1-4 and 10-1-5), worded')
     emit('    # for each; the general wording joins the two.')
@@ -157,9 +202,11 @@ def a_deductions():
         emit('        names: { en: %s, zh: %s }' % (q(e['en']), q(e['zh'])))
         if general_technique(c):
             emit('        technique: %s' % technique(general_technique(c)))
+        styles = [(g, bystyle[g][c]) for g in STYLE_FAMILIES if c in bystyle[g]]
+        if deduction_short(c, [g for g, _ in styles]):
+            emit('        short: %s' % texts(deduction_short(c, [g for g, _ in styles])))
         if c in reference['styles']:
             emit('        styles: [%s]' % ', '.join(reference['styles'][c]))
-        styles = [(g, bystyle[g][c]) for g in STYLE_FAMILIES if c in bystyle[g]]
         if styles:
             v1_en = [s.strip() for s in e['en'].split(';')]
             v1_zh = [s.strip() for s in e['zh'].split('；')]
@@ -168,20 +215,26 @@ def a_deductions():
                 en = '; '.join(clean(x, v1_en, 'en') for x in b['en'])
                 zh = '；'.join(clean(x, v1_zh, 'zh') for x in b['zh'])
                 tech = ', technique: %s' % technique(techniques[g][c]) if c in techniques.get(g, {}) else ''
+                short = ', short: %s' % texts(deduction_short_for(c, g)) if deduction_short_for(c, g) else ''
                 limit = ', limit: %s' % q(TAIJI_LIMIT[c]) if g == 'taiji' and c in TAIJI_LIMIT else ''
-                emit('          %s: { names: { en: %s, zh: %s }%s%s }' % (g, q(en), q(zh), tech, limit))
+                emit('          %s: { names: { en: %s, zh: %s }%s%s%s }' % (g, q(en), q(zh), tech, short, limit))
         assert c not in TAIJI_LIMIT or 'taiji' in dict(styles), c
 
 def choreography():
     emit('  choreography:')
     emit('    # Table 10-4-1 of the 2024 rules: the head judge\'s own codes (11.3). No panel')
     emit('    # claims this table, so a code applied from it comes off the result, as the')
-    emit('    # time deduction does (Articles 26 and 27).')
+    emit('    # time deduction does (Articles 26 and 27). Its one section is the heading a')
+    emit('    # reference chart lists it under (3.10), and short the name shown for a code (3.11).')
     emit('    kind: deduction')
+    codes = sorted((c for c in ded if 80 <= code_key(c)[0] <= 86), key=code_key)
+    emit('    sections:')
+    emit('      - { names: %s, codes: [%s] }' % (texts(reference['choreography']), ', '.join(q(c) for c in codes)))
     emit('    codes:')
-    for c in sorted((c for c in ded if 80 <= code_key(c)[0] <= 86), key=code_key):
+    for c in codes:
         e = ded[c]
-        emit('      - { code: %s, value: %s, names: { en: %s, zh: %s } }' % (q(c), q(val(e['value'])), q(e['en']), q(e['zh'])))
+        short = ', short: %s' % texts(deduction_short(c)) if deduction_short(c) else ''
+        emit('      - { code: %s, value: %s, names: { en: %s, zh: %s }%s }' % (q(c), q(val(e['value'])), q(e['en']), q(e['zh']), short))
 
 def union_table(src, table_id, kind, grades, comment, short=None):
     codes = {}
@@ -206,7 +259,7 @@ def union_table(src, table_id, kind, grades, comment, short=None):
             shorts = [short(c, e) for e in by.values()]
             assert all(x == shorts[0] for x in shorts), c   # the same in every family
             if shorts[0]:
-                emit('        short: { en: %s, zh: %s }' % (q(shorts[0][0]), q(shorts[0][1])))
+                emit('        short: %s' % texts(shorts[0]))
         overrides = []
         for group in ('changquan', 'nanquan', 'taiji'):
             if group == general_group or group not in by:
@@ -234,7 +287,9 @@ def tables():
     union_table(nandu, 'difficulty', 'difficulty', ['A', 'B', 'C'],
                 ['Tables 10-3-4 to 10-3-6 of the 2024 rules, all three style families in one',
                  'table: a declared code is valid when it exists anywhere (2.10). Names',
-                 'differ per family for some codes (323A is 360° in changquan, 180° in taiji).'])
+                 'differ per family for some codes (323A is 360° in changquan, 180° in taiji).',
+                 'short is a shorter name for the checklist, where the name runs long (3.11).'],
+                short=technique_short)
     union_table(conn, 'connections', 'connection', ['A', 'B', 'C', 'D'],
                 ['Tables 10-3-7 to 10-3-9 of the 2024 rules. A connection is written',
                  'technique+landing or technique+technique. Several carry a different value',
@@ -242,6 +297,8 @@ def tables():
                  'short is what the connection adds to the technique before it (the landing,',
                  'or the step limit between two techniques): the checklist shows it (9.1).'],
                 short=connection_short)
+    unused = sorted(set((t, k) for t in ('deductions', 'difficulty', 'connections') for k in short_names[t]) - SHORT_USED)
+    assert not unused, unused
     return '\n'.join(lines)
 
 TABLES = tables()

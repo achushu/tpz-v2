@@ -24,7 +24,12 @@ Inputs:
 - `reference.json`: what the reference charts read (specs/reference-charts-design.md): the event styles
   of the weapon codes 60–69 and 73–75, the headings of the A table, and the families that are shown
   every code. Written by hand from the Technique Name and Category columns of the tables. None of it
-  changes a result.
+  changes a result. It also names the one heading of the head judge's table, *Choreography*.
+- `short_names.json`: the short names of the codes (requirement 3.11), decided by the organizer on
+  20 December 2026: by code for the deduction and difficulty tables, with a style family's own where
+  it has one, and by ending for the connections, whose `short` the generator takes from their names.
+  They are English only, so every other language reads the longer name. The generator stops if the
+  file names a code or an ending the tables have not. None of it changes a result.
 
 The generator writes version 2 of both definitions (task 86, the rules audit of 19 December 2026).
 Version 1 is no longer shipped, and nothing here writes it. What the audit corrected in v1's data is

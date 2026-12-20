@@ -79,7 +79,7 @@ is published (7.8).
    When the timer is stopped, the first mark without a code comes into view with its outline
    pulsing, and has the cursor if you have been using a keyboard. A touch anywhere on a row puts the
    cursor in its box (8.9). Type the code (`70a` is `70A`):
-   the technique or the deduction's name appears on the row, and the cursor moves on to the next mark
+   the code's short name, its technique or the deduction's name, appears on the row, and the cursor moves on to the next mark
    without a code. A code that a longer code begins with waits for Enter. *Not a code in this ruleset*
    means the table has no such code. **Remove** takes a mark off.
 3. Above the rows, a **time graph** shows your own marks along the routine: an empty circle is a mark

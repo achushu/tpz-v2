@@ -24,8 +24,9 @@ type ViewElement struct {
 	Value       string            `json:"value"`
 	Grade       string            `json:"grade,omitempty"`
 	Names       map[string]string `json:"names,omitempty"`
-	// Short is a connection's short name: its landing, or the step limit
-	// between the techniques it joins (9.1).
+	// Short is the element's short name where the tables give one (9.1): a
+	// connection's landing, or the step limit between the techniques it
+	// joins; a technique's shorter name, in the languages the table wrote.
 	Short map[string]string `json:"short,omitempty"`
 	// FailsWith lists, by Index, the techniques whose failure fails this
 	// element in a judge's checklist (9.2, D3): for a connection, the

@@ -23,7 +23,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { nameOf, t } from '../../shared/i18n';
 import { sync } from '../../shared/device';
-import { codeFor, codeHint, definition, findDeduction, rulesetsLoaded, styleGroupOf } from '../../shared/ruleset';
+import { codeFor, codeHint, codeName, definition, findDeduction, rulesetsLoaded, styleGroupOf } from '../../shared/ruleset';
 import { useStore } from '../../shared/store';
 import { formatDuration } from '../../shared/time';
 import { TimerPanel } from '../../shared/timer';
@@ -85,7 +85,7 @@ export function RoutineCard(props: { ring: RingView; routine: Routine; onPublish
   const describeDeduction = (d: { id: string; code: string; value: string }): string => {
     const def = definition(routine.event.ruleset);
     const e = def ? findDeduction(def, d.code) : null;
-    const names = e && def ? codeFor(e, styleGroupOf(def, routine.event.style)).names : {};
+    const names = e && def ? codeName(e, styleGroupOf(def, routine.event.style)) : {};
     const adj = ((routine.inputs && routine.inputs.Adjustments) || []).find((a: Adjustment) => a.id === d.id);
     const written = adj && adj.reason.indexOf(d.code + ' ') === 0 ? adj.reason.slice(d.code.length + 1) : '';
     return t('head.marks.head-judge.tip', { code: d.code, value: d.value, name: nameOf(names) || written });

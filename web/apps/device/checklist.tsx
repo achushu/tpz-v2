@@ -27,6 +27,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { nameOf, t } from '../../shared/i18n';
 import { sync } from '../../shared/device';
+import { shortOver } from '../../shared/ruleset';
 import { Button } from '../../shared/ui';
 import type { Element, Outcome, Panel, Routine } from '../../shared/types';
 import { rejection } from '../../sync/sync';
@@ -134,7 +135,8 @@ export function ChecklistView(props: { routine: Routine; panel: Panel; position:
                 const connection = e.class === 'connection';
                 const joins = connection && i + 1 < combo.length && combo[i + 1].class !== 'connection';
                 const short = nameOf(e.short);
-                const name = (connection && short) || nameOf(e.names, connection ? t('checklist.connection') : t('checklist.technique'));
+                // A connection by what it adds; a technique by its short name where the table has one (9.1).
+                const name = connection ? short || nameOf(e.names, t('checklist.connection')) : nameOf(shortOver(e.names, e.short), t('checklist.technique'));
                 return (
                   <div class={`element ${e.class} ${cause ? 'forced' : ''}`} key={e.index} data-testid={'element-' + e.index} data-outcome={o} data-forced={cause ? 'true' : 'false'}>
                     <div class="code" data-testid="element-title">{joins ? t('checklist.connection') : e.code}</div>

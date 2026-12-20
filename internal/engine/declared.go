@@ -39,8 +39,9 @@ type Element struct {
 	Value                decimal.Decimal
 	Grade                string
 	Names                map[string]string
-	// Short is the connection's short name where the tables give one: its
-	// landing, or the step limit between the techniques it joins.
+	// Short is the element's short name for the style group where the tables
+	// give one: for a connection its landing, or the step limit between the
+	// techniques it joins; for a technique a shorter name than Names.
 	Short map[string]string
 }
 
@@ -227,7 +228,7 @@ func (d *Declaration) add(section, combination int, code ruleset.Code, class str
 	}
 	d.Elements = append(d.Elements, Element{
 		Index: len(d.Elements), Section: section, Combination: combination,
-		Code: code, Class: class, Value: value, Grade: grade, Names: names, Short: entry.Short,
+		Code: code, Class: class, Value: value, Grade: grade, Names: names, Short: entry.ShortFor(styleGroup),
 	})
 }
 

@@ -1,5 +1,5 @@
 {
- "_": "What the reference charts read (specs/reference-charts-design.md, sections 2, 3 and 7): the event styles of the codes that apply to some styles of their families only, the headings of the A table, and the style groups that are shown every code. None of it changes a result.",
+ "_": "What the reference charts read (specs/reference-charts-design.md, sections 2, 3 and 7): the event styles of the codes that apply to some styles of their families only, the headings of the A table, the one heading of the head judge's table (choreography), and the style groups that are shown every code. None of it changes a result.",
  "styles": {
   "60": [
    "jianshu",
@@ -135,6 +135,10 @@
    "to": 97
   }
  ],
+ "choreography": {
+  "en": "Choreography",
+  "zh": "编舞"
+ },
  "all-codes": [
   "group"
  ]

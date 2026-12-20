@@ -748,12 +748,11 @@
   "ref.show-event": "Show this event's codes",
   "ref.reference": "Reference",
   "ref.reference.hide": "Hide reference",
-  "ref.empty": "Click a mark, a code or an element to see it here.",
-  "ref.clear": "Clear",
+  "ref.clear": "Back",
   "ref.mark.uncoded": "no code",
   "ref.mark.no-code": "This mark has no code yet",
   "ref.marks.near": "Marks within {s} s",
-  "ref.marks.none": "No other judge marked near it",
+  "ref.marks.none": "None",
   "ref.marks.matched": "The marks that matched",
   "ref.element.adds": "Adds: {what}"
 }

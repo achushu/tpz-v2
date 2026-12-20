@@ -183,10 +183,13 @@ export interface CodeEntry {
   code: string; value: string; class?: string; grade?: string; names?: Record<string, string>;
   /** The technique or techniques a deduction code belongs to, where the rules name them. */
   technique?: Record<string, string> | null;
-  'by-style'?: Record<string, { names?: Record<string, string>; technique?: Record<string, string> | null; value?: string | null; grade?: string }> | null;
+  'by-style'?: Record<string, { names?: Record<string, string>; technique?: Record<string, string> | null; short?: Record<string, string> | null; value?: string | null; grade?: string }> | null;
   /** The event styles the code applies to, where it applies to some styles of its families only (3.10). */
   styles?: string[] | null;
-  /** What a connection adds to the technique before it (9.1). */
+  /**
+   * The short name shown in place of a longer one, in the languages the table wrote (3.11): a
+   * deduction code's hint, a technique's name, what a connection adds to the technique before it (9.1).
+   */
   short?: Record<string, string> | null;
 }
 /** A heading of a code table and the codes under it, for the reference charts (3.10). */

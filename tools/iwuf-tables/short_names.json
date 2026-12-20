@@ -1,0 +1,132 @@
+{
+ "_": "The short names of the codes (requirement 3.11): what a screen shows in place of a longer name. Decided by the organizer on 20 December 2026; English only so far, so every other language reads the longer name. deductions: by code, for the A table and the head judge's table, with by-style where a family has its own; a code with by-style names alone (90-92) gets its general short name from the generator, the families' joined. difficulty: by code. connections: by the ending the generator takes from a connection's name, which it replaces. None of it changes a result.",
+ "deductions": {
+  "10": {
+   "en": "Standing Leg-Hold Balance"
+  },
+  "14": {
+   "en": "Rear / Front Cross-Legged Balance"
+  },
+  "26": {
+   "en": "Raised-Knee Stance"
+  },
+  "59": {
+   "en": "Taiji Steps"
+  },
+  "63": {
+   "en": "Spear Block and Thrust; Fan Thrust and Chop",
+   "by-style": {
+    "changquan": {
+     "en": "Spear Block and Thrust"
+    },
+    "taiji": {
+     "en": "Fan Thrust and Chop"
+    }
+   }
+  },
+  "65": {
+   "en": "Spear / Cudgel Vertical Figure “8” / Uppercutting"
+  },
+  "73": {
+   "en": "Weapon touches the floor / body, deforms; Loss of grip"
+  },
+  "74": {
+   "en": "Weapon Broken"
+  },
+  "75": {
+   "en": "Weapon Dropped"
+  },
+  "76": {
+   "en": "Tassel or costume drops, tangles, or tears"
+  },
+  "77": {
+   "en": "Balance not completed or maintained"
+  },
+  "79": {
+   "en": "Movement Forgotten"
+  },
+  "80": {
+   "en": "Compulsory technique missing, altered, or added"
+  },
+  "81": {
+   "en": "Compulsory step missing or added"
+  },
+  "82": {
+   "en": "Nanquan compulsory vocalization missing, added, or incorrect"
+  },
+  "83": {
+   "en": "Unmethodical pause over 2 seconds or before Degree of Difficulty technique"
+  },
+  "84": {
+   "en": "Compulsory direction averted (over 90°; taiji 45°)"
+  },
+  "85": {
+   "en": "Fewer than 2 techniques between Degree of Difficulty techniques"
+  },
+  "86": {
+   "en": "No music, or music with vocals"
+  },
+  "90": {
+   "by-style": {
+    "duilian": {
+     "en": "Attack off target"
+    },
+    "jiti": {
+     "en": "Stance or leg technique incorrect"
+    }
+   }
+  },
+  "91": {
+   "by-style": {
+    "duilian": {
+     "en": "Motionless over 3 seconds"
+    },
+    "jiti": {
+     "en": "Jump or tumbling incorrect"
+    }
+   }
+  },
+  "92": {
+   "by-style": {
+    "duilian": {
+     "en": "No attack or defense over 3 seconds"
+    },
+    "jiti": {
+     "en": "Weapon technique incorrect"
+    }
+   }
+  },
+  "93": {
+   "en": "Misses in attack or defense"
+  },
+  "94": {
+   "en": "Waiting for partner's attack"
+  },
+  "95": {
+   "en": "Mishit on partner"
+  },
+  "96": {
+   "en": "Technique not in unison"
+  }
+ },
+ "difficulty": {
+  "111A": {
+   "en": "Front Leg-Hold Balance"
+  },
+  "112A": {
+   "en": "Side Kick Leg-Hold Balance"
+  },
+  "143A": {
+   "en": "Low Balance, Leg Forward"
+  },
+  "143B": {
+   "en": "Low Balance, Leg Behind"
+  }
+ },
+ "connections": {
+  "180° Body Turn into Single Raised-Knee Stance": "180° Turn to Raised-Knee Stance",
+  "Lotus Kick into 180° Body Turn into Single Raised-Knee Stance": "Lotus Kick, 180° Turn to Raised-Knee Stance",
+  "Single Raised-Knee Stance": "Raised-Knee Stance",
+  "Hurdler's Split Position": "Hurdler's Split"
+ }
+}

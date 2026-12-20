@@ -8,6 +8,7 @@
 package ruleset
 
 import (
+	"maps"
 	"slices"
 	"strings"
 
@@ -224,11 +225,16 @@ type CodeEntry struct {
 	// sooner than by the deduction's wording, so it is the hint shown when
 	// a code is entered (8.2). It changes no result.
 	Technique map[string]string `json:"technique"`
-	// Short names, per language, what a connection adds to the technique
-	// before it: the landing or stance it ends in ("Cross-Legged Sitting"), or
-	// the step limit between two techniques ("(within 4 steps)"). The
-	// checklist shows it in place of Names, which repeat the techniques'
-	// names (9.1). It changes no result.
+	// Short is the short name a screen shows in place of a longer one, per
+	// language (3.11). For a deduction code it is the hint (8.2), in place of
+	// Technique or Names where those run long ("Standing Leg-Hold Balance").
+	// For a difficulty technique it stands in place of Names on the checklist
+	// (9.1). For a connection it names what the connection adds to the
+	// technique before it: the landing or stance it ends in ("Cross-Legged
+	// Sitting"), or the step limit between two techniques ("(within 4
+	// steps)"); the checklist shows it in place of Names, which repeat the
+	// techniques' names. A language it leaves out reads the longer name. It
+	// changes no result.
 	Short map[string]string `json:"short"`
 	// Limit is the most a deduction code takes off its panel in one routine,
 	// however often it stands; nil for a code with no limit. Deduction
@@ -248,6 +254,7 @@ type CodeEntry struct {
 type StyleVariant struct {
 	Names     map[string]string `json:"names"`
 	Technique map[string]string `json:"technique"`
+	Short     map[string]string `json:"short"`
 	Value     *decimal.Decimal  `json:"value"`
 	Grade     string            `json:"grade"`
 	Limit     *decimal.Decimal  `json:"limit"`
@@ -313,6 +320,24 @@ func (e *CodeEntry) TechniqueFor(styleGroup string) map[string]string {
 		return v.Technique
 	}
 	return e.Technique
+}
+
+// ShortFor returns the code's short name for a style group, language by
+// language: the group's own before the general one. It is empty where the
+// table gives none, and holds only the languages the table wrote: a screen
+// reads the longer name in any other (3.11).
+func (e *CodeEntry) ShortFor(styleGroup string) map[string]string {
+	v, ok := e.ByStyle[styleGroup]
+	if !ok || len(v.Short) == 0 {
+		return e.Short
+	}
+	out := maps.Clone(v.Short)
+	for lang, text := range e.Short {
+		if _, ok := out[lang]; !ok {
+			out[lang] = text
+		}
+	}
+	return out
 }
 
 // DeclaredContent says what an entry must declare for checklist panels.
