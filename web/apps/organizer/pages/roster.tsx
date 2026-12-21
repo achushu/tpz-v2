@@ -1,11 +1,13 @@
-// Competitors (39.1; 13.1): add, edit, merge; entries are managed on the
-// events board, where running order lives.
+// Competitors (39.1; 13.1): add, edit, merge, and enter in an event. Each
+// event a competitor is entered in leads to its card on the events board,
+// where the running order lives (20.14).
 import { useState } from 'preact/hooks';
 import { t } from '../../../shared/i18n';
 import { useStore } from '../../../shared/store';
 import { Button, Confirm, Modal } from '../../../shared/ui';
 import type { CompetitorRecord as Competitor } from '../../../shared/orgtypes';
-import { command, labelCategories, newID, slug, state } from '../org';
+import { command, enter, labelCategories, newID, slug, state } from '../org';
+import { CompetitorChoice } from '../choice';
 
 export function RosterPage() {
   const s = useStore(state);
@@ -17,7 +19,12 @@ export function RosterPage() {
   const [merge, setMerge] = useState<{ from: Competitor; into: string } | null>(null);
   const [showRetired, setShowRetired] = useState(false);
   const shown = competitors.filter((c) => (showRetired || c.status === 'active') && (!filter || (c.name + ' ' + c.bib + ' ' + c.team).toLowerCase().includes(filter.toLowerCase())));
-  const entriesOf = (id: string) => (m.events || []).flatMap((e) => (e.entries || []).filter((x) => x.competitor === id && x.status === 'active').map((x) => e.name));
+  const events = (m.events || []).filter((e) => e.status === 'active');
+  // The events of each competitor, from one pass over the entries.
+  const entered = new Map<string, typeof events>();
+  for (const e of events) for (const x of e.entries || []) if (x.status === 'active') entered.set(x.competitor, (entered.get(x.competitor) || []).concat(e));
+  // Any entry of the competitor's, withdrawn too: a competitor has one in an event.
+  const inEvent = (e: typeof events[number], id: string) => (e.entries || []).some((x) => x.competitor === id);
   return (
     <div class="page roster" data-testid="roster">
       <section class="card">
@@ -35,10 +42,17 @@ export function RosterPage() {
                 <td>{c.name} {c.status !== 'active' ? <small class="muted">({c.status})</small> : null}</td>
                 <td>{c.bib}</td><td>{c.team}</td>
                 {labelCategories.map((cat) => <td key={cat.key}>{c[cat.field]}</td>)}
-                <td class="muted">{entriesOf(c.id).join(', ')}</td>
+                <td class="muted entered">
+                  {(entered.get(c.id) || []).map((e, i) => [i ? ', ' : '', <a key={e.id} href={'#events/' + e.key} data-testid={'entered-' + e.key}>{e.name}</a>])}
+                  {c.status === 'active' ? (
+                    <select value="" onChange={(ev) => { const e = events.find((o) => o.id === (ev.target as HTMLSelectElement).value); if (e) void enter(e, c); }} data-testid={'enter-' + c.key} aria-label={t('org.roster.enter')}>
+                      <option value="">{t('org.roster.enter')}</option>
+                      {events.filter((e) => !inEvent(e, c.id)).map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+                    </select>
+                  ) : null}
+                </td>
                 <td>
                   <Button onClick={() => setEditing(c)} testid={'edit-' + c.key}>{t('org.edit')}</Button>
-                  {c.status === 'active' ? <Button onClick={() => setMerge({ from: c, into: '' })} testid={'merge-' + c.key}>{t('org.roster.merge')}</Button> : null}
                 </td>
               </tr>
             ))}
@@ -46,24 +60,27 @@ export function RosterPage() {
         </table>
       </section>
       {adding || editing ? (
-        <CompetitorForm competitor={editing} labels={m.labels} onClose={() => { setAdding(false); setEditing(null); }} />
+        <CompetitorForm competitor={editing} labels={m.labels} onClose={() => { setAdding(false); setEditing(null); }}
+          onMerge={editing && editing.status === 'active' ? () => { const from = editing; setEditing(null); setMerge({ from, into: '' }); } : undefined} />
       ) : null}
       {merge ? (
         <Confirm title={t('org.roster.merge.title', { name: merge.from.name })} text={t('org.roster.merge.text')} yes={t('org.roster.merge')} danger testid="merge-dialog"
           onNo={() => setMerge(null)}
           onYes={() => { if (!merge.into) return; const mm = merge; setMerge(null); void command('competitor.merge', mm.into, { into: mm.into, from: mm.from.id }); }}>
           <label class="field"><span>{t('org.roster.merge.into')}</span>
-            <select value={merge.into} onChange={(e) => setMerge({ ...merge, into: (e.target as HTMLSelectElement).value })} data-testid="merge-into">
-              <option value="">—</option>
-              {competitors.filter((c) => c.id !== merge.from.id && c.status === 'active').map((c) => <option key={c.id} value={c.id}>{c.name}{c.bib ? ' #' + c.bib : ''}{c.team ? ' · ' + c.team : ''}</option>)}
-            </select></label>
+            <CompetitorChoice competitors={competitors.filter((c) => c.id !== merge.from.id && c.status === 'active')} value={merge.into} onChange={(into) => setMerge({ ...merge, into })} placeholder="—" testid="merge-into" /></label>
         </Confirm>
       ) : null}
     </div>
   );
 }
 
-function CompetitorForm(props: { competitor: Competitor | null; labels: Record<string, string[]>; onClose: () => void }) {
+/**
+ * A competitor added or edited. Merging one into another starts here too
+ * (13.1), in the form of the competitor that is to go: it closes the form,
+ * what was typed in it unsaved, and opens the merge's own dialog.
+ */
+function CompetitorForm(props: { competitor: Competitor | null; labels: Record<string, string[]>; onClose: () => void; onMerge?: () => void }) {
   const c = props.competitor;
   const [v, setV] = useState<Record<string, string>>({
     key: c ? c.key : '', name: c ? c.name : '', bib: c ? c.bib : '', team: c ? c.team : '', gender: c ? c.gender : '',
@@ -106,6 +123,8 @@ function CompetitorForm(props: { competitor: Competitor | null; labels: Record<s
         <label><input type="checkbox" checked={publicBibOnly} onChange={(e) => setPublicBibOnly((e.target as HTMLInputElement).checked)} /> {t('org.roster.public_bib_only')}</label>
       </div>
       <div class="actions">
+        {c && props.onMerge ? <Button onClick={props.onMerge} testid={'merge-' + c.key}>{t('org.roster.merge.open')}</Button> : null}
+        {c && props.onMerge ? <span class="spacer" /> : null}
         <Button onClick={props.onClose}>{t('head.cancel')}</Button>
         <Button kind="primary" disabled={!v.name.trim()} onClick={() => void save()} testid="form-save">{t('org.setup.save')}</Button>
       </div>

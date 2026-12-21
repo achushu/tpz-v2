@@ -86,35 +86,31 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     await org.page.getByTestId('nav-display').click();
     await expect(org.page.getByTestId('display-settings')).toBeVisible();
     await expect(org.page.getByTestId('setting-display-seconds')).toHaveValue('20');
-    await expect(org.page.getByTestId('setting-display-scores')).toHaveValue('on');
-    await expect(org.page.getByTestId('setting-display-randomize')).toHaveValue('on');
-    await expect(org.page.getByTestId('setting-display-rank')).toHaveValue('on');
-    await expect(org.page.getByTestId('setting-display-timer')).toHaveValue('off');
-    await expect(org.page.getByTestId('setting-display-live-deductions')).toHaveValue('off');
-    await expect(org.page.getByTestId('setting-display-live-difficulty')).toHaveValue('off');
+    await expect(org.page.getByTestId('setting-display-scores')).toBeChecked();
+    await expect(org.page.getByTestId('setting-display-randomize')).toBeChecked();
+    await expect(org.page.getByTestId('setting-display-rank')).toBeChecked();
+    await expect(org.page.getByTestId('setting-display-timer')).not.toBeChecked();
+    await expect(org.page.getByTestId('setting-display-live-deductions')).not.toBeChecked();
+    await expect(org.page.getByTestId('setting-display-live-difficulty')).not.toBeChecked();
     await org.page.getByTestId('setting-display-seconds').fill('5');
     await org.page.getByTestId('setting-display-seconds-save').click();
     await expect(org.page.getByTestId('setting-display-seconds-save')).toBeDisabled();
-    await org.page.getByTestId('setting-display-rank').selectOption('off');
-    await org.page.getByTestId('setting-display-rank-save').click();
-    await expect(org.page.getByTestId('setting-display-rank-save')).toBeDisabled();
-    await expect(org.page.getByTestId('setting-display-rank')).toHaveValue('off');
-    await org.page.getByTestId('nav-setup').click();
+    await org.page.getByTestId('setting-display-rank').uncheck();
+    await expect(org.page.getByTestId('setting-display-rank')).not.toBeChecked();
+    await org.page.getByTestId('nav-system').click();
     // What is sent compressed (22.1): each on until the organizer turns it
     // off, and the applications' files follow the setting at once.
-    await expect(org.page.getByTestId('setting-compress-files')).toHaveValue('on');
-    await expect(org.page.getByTestId('setting-compress-websocket')).toHaveValue('on');
-    await expect(org.page.getByTestId('setting-compress-relay')).toHaveValue('on');
+    await expect(org.page.getByTestId('setting-compress-files')).toBeChecked();
+    await expect(org.page.getByTestId('setting-compress-websocket')).toBeChecked();
+    await expect(org.page.getByTestId('setting-compress-relay')).toBeChecked();
     const encoding = async () => (await org.page.request.get(server.url + '/app.css')).headers()['content-encoding'] || '';
     expect(await encoding()).toBe('gzip');
-    await org.page.getByTestId('setting-compress-files').selectOption('off');
-    await org.page.getByTestId('setting-compress-files-save').click();
-    await expect(org.page.getByTestId('setting-compress-files-save')).toBeDisabled();
+    await org.page.getByTestId('setting-compress-files').uncheck();
     await expect.poll(encoding).toBe('');
-    await org.page.getByTestId('setting-compress-files').selectOption('on');
-    await org.page.getByTestId('setting-compress-files-save').click();
+    await org.page.getByTestId('setting-compress-files').check();
     await expect.poll(encoding).toBe('gzip');
     // The theme (2.1, 20.6): the page keeps to the competition's, and a saved change shows at once.
+    await org.page.getByTestId('nav-setup').click();
     await expect(org.page.locator('html')).toHaveAttribute('data-theme', 'red');
     await org.page.getByTestId('comp-theme').selectOption('blue');
     await org.page.getByTestId('comp-save').click();
@@ -227,7 +223,7 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     await expect(readinessRow('Display')).toContainText('connected and good');
     await org.page.getByTestId('ops-tab-alerts').click();
     await expect(org.page.getByTestId('alerts')).toBeVisible();
-    await org.page.getByTestId('ops-tab-thresholds').click();
+    await org.page.getByTestId('nav-system').click();
     await org.page.getByTestId('threshold-latency_degraded').fill('0.8');
     await org.page.getByTestId('thresholds-save').click();
     await expect(org.page.getByTestId('thresholds')).toContainText('Saved');
@@ -273,7 +269,8 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     await org.page.getByTestId('form-name').fill('Wei Zhang (duplicate)');
     await org.page.getByTestId('form-save').click();
     await expect(org.page.getByTestId('competitors')).toContainText('Wei Zhang (duplicate)');
-    await org.page.getByTestId('competitor-wei-zhang-duplicate').getByTestId('merge-wei-zhang-duplicate').click();
+    await org.page.getByTestId('competitor-wei-zhang-duplicate').getByTestId('edit-wei-zhang-duplicate').click();
+    await org.page.getByTestId('competitor-form').getByTestId('merge-wei-zhang-duplicate').click();
     await org.page.getByTestId('merge-into').selectOption({ label: 'Wei Zhang #101 · Northgate' });
     await org.page.getByTestId('merge-dialog').getByTestId('confirm-yes').click();
     await expect(org.page.getByTestId('competitors')).not.toContainText('Wei Zhang (duplicate)');
@@ -299,12 +296,14 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     await expect(org.page.getByTestId('audit-entries')).toContainText('ring.next');
     await expect(org.page.getByTestId('audit-entries')).toContainText('seat.claim');
     await org.page.goto(server.url + '/admin#timing');
-    await expect(org.page.getByTestId('timing-ring-' + ring.id)).toContainText('default cycle time');
     await expect(org.page.getByTestId('timing-stats')).toContainText('0 excluded');
-    await org.page.getByTestId('break-ring').selectOption({ label: 'Ring 1' });
-    await org.page.getByTestId('break-from').fill('2026-11-07T12:30');
-    await org.page.getByTestId('break-add').click();
-    await expect(org.page.getByTestId('timing-ring-' + ring.id)).toContainText('Lunch');
+    await org.page.goto(server.url + '/admin#ops');
+    const timed = org.page.getByTestId('timing-ring-' + ring.id);
+    await expect(timed).toContainText('default cycle time');
+    await timed.getByTestId('break-new').click();
+    await timed.getByTestId('break-from').fill('2026-11-07T12:30');
+    await timed.getByTestId('break-add').click();
+    await expect(timed).toContainText('Lunch');
 
     // ---- results page: all-around configuration, public results, the feed, a relay (24.1, 15.7, 25) ----
     await org.page.goto(server.url + '/admin#results');
@@ -354,6 +353,7 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     await org.page.goto(server.url + '/admin#setup');
     await expect(org.page.getByTestId('address-url')).toHaveText(server.url);
     const backups = mkdtempSync(join(tmpdir(), 'tpz-e2e-backups-'));
+    await org.page.getByTestId('nav-system').click();
     await org.page.getByTestId('setting-backup-location').fill(backups);
     await org.page.getByTestId('setting-backup-location-save').click();
     await expect(org.page.getByTestId('backup-now')).toBeEnabled();
@@ -393,6 +393,7 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
       await org2.page.getByTestId('confirm-no').click();
       await expect(org2.page.getByTestId('reset-confirm')).toHaveCount(0);
       await org2.page.getByTestId('reset-competition').click();
+      await org2.page.getByTestId('reset-password').fill('correct horse battery');
       await org2.page.getByTestId('confirm-yes').click();
       await expect(org2.page.getByTestId('reset-done')).toBeVisible();
       await expect(org2.page.getByTestId('comp-status')).toHaveText('setup');

@@ -34,6 +34,16 @@ export function t(key: string, params?: Record<string, string | number>): string
   return s;
 }
 
+/**
+ * The text for a key, or `fallback` where no catalog has it: for a value the
+ * server names (a status, a rating, a kind), which may be one this page has
+ * no text for and is then shown as it came.
+ */
+export function textOr(key: string, fallback: string): string {
+  const c = catalogs[language.get()];
+  return (c && c[key]) || (catalogs.en && catalogs.en[key]) || fallback;
+}
+
 /** A name from a per-language map, in the device's language or any (20.5). */
 export function nameOf(names: Record<string, string> | undefined, fallback = ''): string {
   if (!names) return fallback;

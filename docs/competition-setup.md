@@ -86,6 +86,11 @@ device. Nothing it does touches a real competition's location.
    restore a backup* on the same page instead ([backup-and-swap.md](backup-and-swap.md)).
 3. Create the competition: name, theme, rings; or import a competition file — the host's spreadsheet
    through the CSV mapping, or a converter's output ([competition-file.md](competition-file.md)).
+   The **Import** page is its steps in order: the file, its columns when it is a CSV, the check and
+   the preview, the apply. Until the competition is started, the **Competition** page lists what is
+   left under *Getting ready* — competitors, events with entries, seats and layouts, the join code,
+   the backup location, devices in seats, the readiness check — each step with its state and a link
+   to the page where it is done. None of it is required: *Start* works at any time.
    Give each event its ruleset and its style: the style picks the wording of the deduction codes, the
    codes a judge's reference chart lists and the routine's time limits. A Duilian (choreographed
    sparring) event has the style `duilian`, a Jiti (group) event `jiti`, and any other group routine
@@ -93,19 +98,20 @@ device. Nothing it does touches a real competition's location.
    difficulty: give them **IWUF 2024 without difficulty** (`iwuf-2024-ab`). The ruleset with
    difficulty knows the styles too, but would score such a routine out of 8.0, with no difficulty
    declared.
-4. On the **Setup** page set the backup location and interval, the join code if the hall is not
-   controlled, and the all-around options if standings are wanted. On the **Display** page set what
+4. On the **System** page set the backup location and interval. Set the join code, if the hall is
+   not controlled, on the **Seats & layouts** page, and the all-around options, if standings are
+   wanted, on the **Results** page. On the **Display** page set what
    the scoreboards show: how long a result is held, the displays' language, and whether they list
    the judges' scores and in a random order, the rank, the running time, and live deduction and
    difficulty results while a routine is judged (14.10).
-5. On the **Rings** page set each ring's judge seats and timekeeper seat, and check the panel layout
+5. On the **Seats & layouts** page set each ring's judge seats and timekeeper seat, and check the panel layout
    proposed for each ruleset the ring runs. Print or show the seat codes: each device joins by scanning
    its own (4.7).
 6. Run the **readiness check** (Operations → Readiness) and fix everything it fails.
 
 ## The organizer's password
 
-To change it, open **Setup → Admin account** in the organizer application, give the current password
+To change it, open **System → Admin account** in the organizer application, give the current password
 and the new one twice. Every other device signed in with the account is signed out and returns to the
 sign-in page; the device that made the change stays signed in (21.8).
 
@@ -141,7 +147,7 @@ competition's data. There are two ways to apply it, and they do the same thing.
 **From the organizer application, while the server runs.** On the server machine itself, in the
 browser the program opened:
 
-1. Open **Setup** and find **Software update**.
+1. Open **System** and find **Software update**.
 2. Choose the zip and press **Check package**. The server verifies every file in it and shows the
    version, when it was built, and how many files it replaces, adds and removes. A damaged package, one
    for another kind of machine, or one whose program could not open this competition is refused here,

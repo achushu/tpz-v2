@@ -7,7 +7,7 @@ sync module (`web/sync/sync.ts`) and the test clients implement; the transport i
 The server agrees to per-message compression (`permessage-deflate` with no context kept between
 messages) with a client that offers it, as every browser does: a view is JSON and the large ones cross
 the network at about a tenth of their size. Messages under 512 bytes go as they are. The organizer can
-turn it off on **Setup → Compression** (the setting `compress_websocket`); a connection keeps what it
+turn it off on **System → Compression** (the setting `compress_websocket`); a connection keeps what it
 agreed when it was made, so the setting takes effect as each device next connects.
 
 ## Connection and identity
@@ -39,6 +39,7 @@ Every command is answered exactly once (16.5). An accepted answer's `details.tar
 logged: for a create, the identifier the server assigned, which clients never choose themselves. The same `id` always gets the same answer and has no
 further effect (16.6), so the client resends its queue with the same ids after a reconnect (16.7).
 Rejection codes: `malformed`, `unknown-kind`, `not-entitled`, `internal` from the handler;
+`password-needed` from the gateway for `competition.reset`, which is taken by `POST /api/reset` alone (21.9);
 `invalid`, `not-found`, `duplicate`, `in-use`, `wrong-state`, `needs-confirmation`, `ruleset`, `stale`
 from the domain. `details` carries what the client needs to act: a publish confirmation's competitor,
 result and problems; a layout's problems; the holder of a seat.
@@ -220,6 +221,7 @@ affects no other connection (16.11). A connection that cannot keep up with its o
 | `GET /api/address`, `GET /api/address.png` | The address clients open, the server version, and the address as a scannable code (1.3) |
 | `POST /api/login`, `POST /api/logout` | Organizer sessions (21.4). A sign-in answers 401 for a wrong name or password and 409 before the credential is set. After five sign-ins in a row from one host that did not succeed it answers 429 with `Retry-After`, without looking at the password, until half a minute has passed since the last of them |
 | `POST /api/password` (session; body `{"current", "password"}`) | Sets a new password for the signed-in organizer's account (21.8). 403 when the current password is wrong, 400 when the new one is shorter than 8 characters, and 429 with `Retry-After` after five wrong ones in a row from one host, counted with its sign-ins. The answer's `ended` is how many other sessions of the account ended; their connections are closed, and the session that asked stays. There is no endpoint that sets a password without the current one: that is `tpz passwd` on the server machine |
+| `POST /api/reset` (session; body `{"id", "password"}`) | Resets the competition (13.10) for the signed-in organizer who gives the account's password (21.9): the server checks it and issues `competition.reset` as that organizer with the identifier given, so the same request sent again resets once (16.6). 403 when the password is wrong, with nothing reset; 429 with `Retry-After` after five wrong passwords in a row from one host, counted with its sign-ins; 409 with the reason when the reset itself is refused. The command is not accepted over the WebSocket |
 | `GET /api/time` | The server's current stamp |
 | `GET /api/ruleset/{id}/{version}` | A ruleset definition without its examples: code tables with names per language, panels, declared content, presentation (8.2, 20.5) |
 | `/`, `/join`, `/judge`, `/timekeeper` | The device application: the home page (a ring to judge at, a ring's display or the venue board, the results page, the admin panel) for a device with no seat, then judge or timekeeper by the seat held |

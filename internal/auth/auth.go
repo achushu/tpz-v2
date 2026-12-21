@@ -145,6 +145,23 @@ func Change(ctx context.Context, s *store.Store, user, current, password, keep s
 	return ended, err
 }
 
+// Check says whether a password is the account's, for something a session
+// alone is not enough for (21.9): nil when it is, ErrBadCredential when it is
+// not. It opens no session and changes nothing. Like Login it takes the store
+// and hashes with no transaction open.
+func Check(ctx context.Context, s *store.Store, user, password string) error {
+	var hash string
+	err := s.Read(ctx, func(tx *sql.Tx) error {
+		var err error
+		_, hash, err = credential(tx, user)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	return hashed(ctx, func() error { return checkCredential(hash, password) })
+}
+
 // Reset sets a new password for an account without the current one, and ends
 // every session of the account (21.8). It is for the person at the server
 // machine, who can reach the store anyway: the program offers it as a

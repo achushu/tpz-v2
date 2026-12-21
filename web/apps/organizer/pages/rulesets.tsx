@@ -1,13 +1,15 @@
 // Ruleset management (task 38; 3.3–3.6): the loaded definitions, adding one
-// with every problem reported by location; versions are assigned to events
-// on the events board, where the guarded change lives.
+// with every problem reported by location. It stands under the events board,
+// where a version is assigned to an event and the guarded change lives; the
+// address `#rulesets` opens that page at this part (the events page brings
+// it into view).
 import { useState } from 'preact/hooks';
 import { t } from '../../../shared/i18n';
 import { useStore } from '../../../shared/store';
 import { Button } from '../../../shared/ui';
 import { api, online, state } from '../org';
 
-export function RulesetsPage() {
+export function Rulesets() {
   const s = useStore(state);
   const m = s.manage!;
   const [source, setSource] = useState('');
@@ -21,7 +23,7 @@ export function RulesetsPage() {
   };
   const usage = (id: string, version: number) => (m.events || []).filter((e) => e.ruleset.id === id && e.ruleset.version === version && e.status === 'active').map((e) => e.name);
   return (
-    <div class="page rulesets" data-testid="rulesets">
+    <div class="page rulesets" data-testid="rulesets" id="rulesets">
       <section class="card">
         <h2>{t('org.rulesets.title')}</h2>
         <table class="board">

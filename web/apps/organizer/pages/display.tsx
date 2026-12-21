@@ -8,7 +8,7 @@
 // is set ring by ring on Operations (14.5).
 import { t } from '../../../shared/i18n';
 import { useStore } from '../../../shared/store';
-import { command, state } from '../org';
+import { saveSettings, state } from '../org';
 import { Setting } from '../setting';
 
 export function DisplayPage() {
@@ -16,7 +16,7 @@ export function DisplayPage() {
   const comp = s.manage!.competition;
   if (!comp) return <div class="page display-settings" data-testid="display-settings"><p class="muted" data-testid="display-none">{t('org.display.none')}</p></div>;
   const settings = comp.settings || {};
-  const set = (key: string, value: unknown) => void command('competition.update', 'competition', { settings: { [key]: value } });
+  const set = (key: string, value: unknown) => saveSettings({ [key]: value });
   // A setting that is a yes or no, with what it is until the organizer sets it.
   const toggle = (key: string, fallback: boolean, testid: string) => (
     <Setting label={t('org.setting.' + key)} value={(typeof settings[key] === 'boolean' ? settings[key] : fallback) ? 'on' : 'off'} kind="toggle" onSave={(v) => set(key, v === 'on')} testid={testid} />

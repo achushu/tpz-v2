@@ -94,9 +94,9 @@ function deductionCell(d: StandingDeductions | undefined): ComponentChildren {
 
 /**
  * One event's standings (15.1–15.3). loadDetail, when given, lets a row open the routine's inputs
- * (15.6, 11.9); deductions, when given, is what counted against each entry's result (15.8).
+ * (15.6, 11.9), with whatever detailTools adds under them; deductions, when given, is what counted against each entry's result (15.8).
  */
-export function EventTable(props: { es: EventStandings; organizer?: boolean; loadDetail?: (entry: string) => Promise<RoutineDetail | null>; tools?: ComponentChildren; deductions?: Record<string, StandingDeductions> }) {
+export function EventTable(props: { es: EventStandings; organizer?: boolean; loadDetail?: (entry: string) => Promise<RoutineDetail | null>; detailTools?: (entry: string) => ComponentChildren; tools?: ComponentChildren; deductions?: Record<string, StandingDeductions> }) {
   const { es } = props;
   const [open, setOpen] = useState<Record<string, RoutineDetail | null>>({});
   const keys = componentKeys(es);
@@ -134,7 +134,7 @@ export function EventTable(props: { es: EventStandings; organizer?: boolean; loa
                   {codes ? deductionCell(by[s.entry]) : null}
                   {props.organizer ? <td class="muted small wide-only">{(s.tie_values || []).join(' · ')}{s.decided_by ? <em> ← {s.decided_by}</em> : null}</td> : null}
                 </tr>
-                {open[s.entry] !== undefined ? <tr class="detail-row"><td colSpan={5 + keys.length + (codes ? 1 : 0) + (props.organizer ? 1 : 0)}><Detail d={open[s.entry]} s={s} /></td></tr> : null}
+                {open[s.entry] !== undefined ? <tr class="detail-row"><td colSpan={5 + keys.length + (codes ? 1 : 0) + (props.organizer ? 1 : 0)}><Detail d={open[s.entry]} s={s} />{props.detailTools ? props.detailTools(s.entry) : null}</td></tr> : null}
               </>
             ))}
           </tbody>
@@ -220,7 +220,7 @@ function AARow(props: { s: AllAroundStanding; notQualified?: boolean }) {
 }
 
 /** The results page's body: rings with their events, then the all-around. */
-export function ResultsBody(props: { data: ResultsView; organizer?: boolean; loadDetail?: (entry: string) => Promise<RoutineDetail | null>; eventTools?: (es: EventStandings) => ComponentChildren; groupTools?: (g: AllAroundGroup) => ComponentChildren; deductions?: Record<string, StandingDeductions> }) {
+export function ResultsBody(props: { data: ResultsView; organizer?: boolean; loadDetail?: (entry: string) => Promise<RoutineDetail | null>; detailTools?: (entry: string) => ComponentChildren; eventTools?: (es: EventStandings) => ComponentChildren; groupTools?: (g: AllAroundGroup) => ComponentChildren; deductions?: Record<string, StandingDeductions> }) {
   const { data } = props;
   const events = new Map<string, EventStandings>();
   for (const es of data.events || []) if (es) events.set(es.event.id, es);
@@ -235,7 +235,7 @@ export function ResultsBody(props: { data: ResultsView; organizer?: boolean; loa
       {(data.rings || []).map((r) => (
         <div class="ring-results" key={r.id} id={'ring-' + r.id}>
           <h2 class="ring-title">{r.name}{(r.current || []).length ? <span class="muted small"> · {t('results.on_floor')}: {(r.current || []).map((c) => c.competitor.name).join(' / ')}</span> : null}</h2>
-          {(r.events || []).map((id) => { const es = events.get(id); return es ? <EventTable key={id} es={es} organizer={props.organizer} loadDetail={props.loadDetail} tools={props.eventTools ? props.eventTools(es) : null} deductions={props.deductions} /> : null; })}
+          {(r.events || []).map((id) => { const es = events.get(id); return es ? <EventTable key={id} es={es} organizer={props.organizer} loadDetail={props.loadDetail} detailTools={props.detailTools} tools={props.eventTools ? props.eventTools(es) : null} deductions={props.deductions} /> : null; })}
         </div>
       ))}
       {data.all_around ? <AllAroundTable aa={data.all_around} organizer={props.organizer} tools={props.groupTools} /> : null}

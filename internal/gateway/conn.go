@@ -506,6 +506,13 @@ func (c *conn) actorNow(ctx context.Context) (store.Actor, error) {
 }
 
 func (c *conn) handleCommand(ctx context.Context, in Inbound) {
+	if in.Kind == domain.KindCompetitionReset {
+		// A reset is taken with the account's password (21.9), which no
+		// command carries: a payload is kept in the log.
+		c.send(Outbound{Type: MsgAnswer, Answer: &command.Answer{ID: in.ID, Code: command.CodePasswordNeeded, Field: "password",
+			Message: "the competition is reset from the organizer application's Competition page, with the account's password"}})
+		return
+	}
 	env := command.Envelope{ID: in.ID, Device: c.peer().device, Kind: in.Kind, Target: in.Target, Payload: in.Payload}
 	var ans command.Answer
 	var err error

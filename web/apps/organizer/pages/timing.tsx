@@ -1,75 +1,37 @@
-// The timing page (task 42a; Requirement 26): per ring, when the floor
-// finishes, when each remaining entry and upcoming event starts and when the
-// ring finishes, each with its basis and sample count; breaks; statistics
-// with breakdowns; exclusions; CSV export. Organizer-only (26.11).
-import { useEffect, useState } from 'preact/hooks';
+// The timing page (task 42a; Requirement 26): the two settings the estimates
+// rest on, the default cycle time and the outlier threshold; the statistics
+// of cycle time with their breakdowns; the measurements and exclusions; CSV
+// export. The estimates themselves — when each ring's floor and the ring
+// finish, each entry's and event's start, the breaks — are on the ring's
+// card of the operations view. Organizer-only (26.11).
+import { useState } from 'preact/hooks';
 import { t } from '../../../shared/i18n';
-import { usePoll, useStore } from '../../../shared/store';
+import { useStore } from '../../../shared/store';
 import { Button } from '../../../shared/ui';
-import type { TimingPage as Page, TimingStats } from '../../../shared/orgtypes';
-import { api, command, download, state } from '../org';
-
-function secs(ns: number): string {
-  const s = ns / 1e9;
-  if (s >= 120) return `${Math.floor(s / 60)}m ${Math.round(s % 60)}s`;
-  return s.toFixed(0) + ' s';
-}
-function clock(iso: string): string { return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
+import type { TimingStats } from '../../../shared/orgtypes';
+import { download, saveSettings, state } from '../org';
+import { Setting } from '../setting';
+import { clock, secs, useTiming } from '../timingdata';
 
 export function TimingPage() {
   const s = useStore(state);
-  const [page, setPage] = useState<Page | null>(null);
+  const page = useTiming();
   const [group, setGroup] = useState('overall');
-  const [brk, setBrk] = useState({ ring: '', label: 'Lunch', from: '', minutes: 45 });
-  const load = async () => { const r = await api<Page>('GET', '/api/timing'); if (r.ok) setPage(r.data); };
-  // Estimates update live: on every change the ops view reports (26.6) and every half minute.
-  useEffect(() => { void load(); }, [s.ops && s.ops.rings ? JSON.stringify(s.ops.rings.map((r) => [r.published, r.current])) : '', s.manage ? (s.manage.rings || []).map((r) => (r.breaks || []).length).join() : '']);
-  usePoll(load, 30000, false);
-  const rings = (s.manage && s.manage.rings || []).filter((r) => r.status === 'active');
+  const settings = (s.manage && s.manage.competition && s.manage.competition.settings) || {};
   if (!page) return <p class="muted">…</p>;
   const groups = Array.from(new Set((page.statistics || []).map((x) => x.group)));
   const stats = (page.statistics || []).filter((x) => x.group === group);
-  const addBreak = () => {
-    if (!brk.ring || !brk.from) return;
-    void command('ring.break', brk.ring, { ring: brk.ring, label: brk.label, from: new Date(brk.from).toISOString(), for: brk.minutes * 60e9 });
-  };
   return (
     <div class="page timing" data-testid="timing">
-      {(page.estimates || []).map((e) => (
-        <section class="card" key={e.ring} data-testid={'timing-ring-' + e.ring}>
-          <div class="row-fields">
-            <h2>{e.ring_name}</h2>
-            {e.floor_finish ? <span>{t('org.timing.floor_finish')}: <strong>{clock(e.floor_finish)}</strong></span> : null}
-            {e.finish ? <span>{t('org.timing.ring_finish')}: <strong data-testid="ring-finish">{clock(e.finish)}</strong></span> : <span class="muted">{t('org.timing.nothing_left')}</span>}
-          </div>
-          <div class="timing-cols">
-            <div>
-              <h3>{t('org.timing.entries')}</h3>
-              <table class="board small"><tbody>
-                {(e.entries || []).map((x) => <tr key={x.entry} class={x.changeover ? 'changeover' : ''}><td>{clock(x.start)}</td><td>{x.competitor}{x.paired ? ' (' + t('org.ops.pair') + ')' : ''}</td><td class="muted">{x.event_name}</td><td class="muted small">{x.basis} · {t('org.timing.samples', { n: x.samples })}</td></tr>)}
-              </tbody></table>
-            </div>
-            <div>
-              <h3>{t('org.timing.events')}</h3>
-              <table class="board small"><tbody>
-                {(e.events || []).map((x) => <tr key={x.event}><td>{clock(x.start)}</td><td>{x.event_name}</td><td class="muted small">{x.basis} · {t('org.timing.samples', { n: x.samples })}</td></tr>)}
-              </tbody></table>
-              <h3>{t('org.timing.breaks')}</h3>
-              <ul>{(e.breaks || []).map((b) => <li key={b.id}>{b.label} {clock(b.from)} · {secs(b.for)} <Button onClick={() => void command('ring.break.remove', e.ring, { ring: e.ring, id: b.id })} testid="break-remove">{t('org.rings.release')}</Button></li>)}</ul>
-            </div>
-          </div>
+      <p class="muted" data-testid="timing-elsewhere">{t('org.timing.elsewhere')} <a href="#ops">{t('org.nav.ops')}</a></p>
+      {s.manage && s.manage.competition ? (
+        <section class="card" data-testid="timing-settings">
+          <h3>{t('org.timing.settings')}</h3>
+          <p class="muted">{t('org.timing.settings.text')}</p>
+          <Setting label={t('org.setting.default_cycle_seconds')} value={String(settings.default_cycle_seconds ?? 150)} kind="number" min={1} onSave={(v) => void saveSettings({ default_cycle_seconds: Number(v) })} testid="setting-cycle" />
+          <Setting label={t('org.setting.timing_outlier_seconds')} value={String(settings.timing_outlier_seconds ?? 900)} kind="number" min={1} onSave={(v) => void saveSettings({ timing_outlier_seconds: Number(v) })} testid="setting-outlier" />
         </section>
-      ))}
-      <section class="card">
-        <h3>{t('org.timing.add_break')}</h3>
-        <div class="row-fields">
-          <select value={brk.ring} onChange={(e) => setBrk({ ...brk, ring: (e.target as HTMLSelectElement).value })} data-testid="break-ring"><option value="">{t('join.ring')}</option>{rings.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
-          <input type="text" value={brk.label} onInput={(e) => setBrk({ ...brk, label: (e.target as HTMLInputElement).value })} data-testid="break-label" />
-          <input type="datetime-local" value={brk.from} onInput={(e) => setBrk({ ...brk, from: (e.target as HTMLInputElement).value })} data-testid="break-from" />
-          <input type="number" value={brk.minutes} min={1} onInput={(e) => setBrk({ ...brk, minutes: Number((e.target as HTMLInputElement).value) })} data-testid="break-minutes" /> min
-          <Button kind="primary" disabled={!brk.ring || !brk.from} onClick={addBreak} testid="break-add">{t('org.timing.add_break')}</Button>
-        </div>
-      </section>
+      ) : null}
       <section class="card" data-testid="timing-stats">
         <div class="row-fields">
           <h2>{t('org.timing.statistics')}</h2>

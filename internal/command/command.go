@@ -61,6 +61,9 @@ const (
 	CodeUnknownKind = "unknown-kind"         // no executor handles the kind
 	CodeNotEntitled = domain.CodeNotEntitled // the sender may not issue this command
 	CodeInternal    = "internal"             // the server failed; nothing was done
+	// CodePasswordNeeded: the command is taken only with the account's
+	// password, by the request that carries it (21.9), never as a command.
+	CodePasswordNeeded = "password-needed"
 )
 
 // Limits on envelope fields (21.1).

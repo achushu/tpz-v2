@@ -3,7 +3,9 @@
 // changes, errors with their source rows, and conflicts resolved as "same
 // record" or "different record"; nothing changes until confirmed. The first
 // import into a competition with no records is previewed as counts by record
-// type, not as a row for each record it creates.
+// type, not as a row for each record it creates. The page is the steps in
+// their order (2.3): the file, its columns when it is a CSV, the check and
+// the preview, the apply, and where to go next.
 import { useState } from 'preact/hooks';
 import { t } from '../../../shared/i18n';
 import { saveBlob } from '../../../shared/net';
@@ -27,6 +29,8 @@ export function ImportPage() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState('');
   const [error, setError] = useState('');
+  // The source is in sight until a file is chosen: pasting one is the other way to give it.
+  const [showSource, setShowSource] = useState(true);
   // CSV
   const [csvRows, setCsvRows] = useState<string[][] | null>(null);
   const [mapping, setMapping] = useState<Field[]>([]);
@@ -38,7 +42,7 @@ export function ImportPage() {
     const r = new FileReader();
     r.onload = () => {
       const text = String(r.result || '');
-      setFileName(f.name); setPreview(null); setCheckProblems(null); setDone(''); setError('');
+      setFileName(f.name); setPreview(null); setCheckProblems(null); setDone(''); setError(''); setShowSource(false);
       if (/\.csv$/i.test(f.name)) {
         const rows = parseCSV(text);
         setCsvRows(rows); setMapping(proposeMapping(rows[0] || [])); setSource('');
@@ -56,7 +60,6 @@ export function ImportPage() {
     setSource(out.yaml); setCsvProblems(out.problems); setPreview(null); setCheckProblems(null);
   };
 
-  const options = () => ({ resolutions, continue_with_errors: cont, source: fileName });
   // A check that could not be made is an error, never a file without problems.
   const check = async () => {
     setBusy(true); setError(''); setCheckProblems(null);
@@ -66,7 +69,7 @@ export function ImportPage() {
     setCheckProblems(r.data.problems || []);
   };
   const plan = async () => {
-    setBusy(true); setError('');
+    setBusy(true); setError(''); setDone('');
     const r = await api<{ preview: ImportPreview; can_apply: boolean; error?: string }>('POST', '/api/import/preview', { source, options: optionsForServer() });
     setBusy(false);
     if (!r.ok) { setError((r.data as { error?: string }).error || 'refused'); setPreview(null); return; }
@@ -85,38 +88,27 @@ export function ImportPage() {
   const downloadYAML = () => {
     saveBlob(new Blob([source], { type: 'application/yaml' }), fileName.replace(/\.csv$/i, '') + '.yaml');
   };
-  void options;
+  // The steps are numbered as they stand: a competition file has no columns to map.
+  let n = 0;
 
   return (
     <div class="page import" data-testid="import">
-      <section class="card">
-        <h2>{t('org.import.title')}</h2>
+      <section class="card" data-testid="import-step-file">
+        <h2>{t('org.import.step.file', { n: ++n })}</h2>
         <p class="muted">{t('org.import.text')}</p>
         <div class="row-fields">
           <input type="file" accept=".yaml,.yml,.csv,.txt" onChange={(e) => { const f = (e.target as HTMLInputElement).files![0]; if (f) load(f); }} data-testid="import-file" />
           <span class="muted">{fileName}</span>
         </div>
-        <label class="field"><span>{t('org.import.source')}</span>
-          <textarea value={source} onInput={(e) => { setSource((e.target as HTMLTextAreaElement).value); setPreview(null); setCheckProblems(null); }} rows={10} data-testid="import-source" spellcheck={false} /></label>
-        <div class="row-fields">
-          <Button disabled={!source.trim() || busy} onClick={() => void check()} testid="import-check">{t('org.import.check')}</Button>
-          <Button kind="primary" disabled={!source.trim() || busy || !online()} onClick={() => void plan()} testid="import-preview">{t('org.import.preview')}</Button>
-          {source && csvRows ? <Button onClick={downloadYAML} testid="import-download">{t('org.import.download')}</Button> : null}
-        </div>
-        {checkProblems ? (
-          <div data-testid="check-result">
-            {checkProblems.length === 0 ? <p class="ok">{t('org.import.check.ok')}</p> : (
-              <ul class="problems">{checkProblems.map((p, i) => <li key={i}>{p.Line ? `line ${p.Line}: ` : ''}{p.Record ? `${p.Record} ${p.Key}: ` : ''}{p.Path ? p.Path + ': ' : ''}{p.Message}</li>)}</ul>
-            )}
-          </div>
-        ) : null}
-        {error ? <p class="error" data-testid="import-error">{error}</p> : null}
-        {done ? <p class="ok" data-testid="import-done">{done}</p> : null}
+        <details class="import-source" open={showSource} onToggle={(e) => setShowSource((e.target as HTMLDetailsElement).open)} data-testid="import-source-fold">
+          <summary>{t('org.import.source.edit')}</summary>
+          <textarea value={source} onInput={(e) => { setSource((e.target as HTMLTextAreaElement).value); setPreview(null); setCheckProblems(null); }} rows={10} data-testid="import-source" spellcheck={false} aria-label={t('org.import.source')} />
+        </details>
       </section>
 
       {csvRows ? (
         <section class="card" data-testid="csv-mapping">
-          <h2>{t('org.import.csv.title')}</h2>
+          <h2>{t('org.import.step.map', { n: ++n })}</h2>
           <p class="muted">{t('org.import.csv.text')}</p>
           <p class="muted" data-testid="csv-key-rule">{t('org.import.csv.key')}</p>
           <table class="mapping">
@@ -140,14 +132,33 @@ export function ImportPage() {
                 {rulesets.map((r) => <option key={r.id + r.version} value={`${r.id}/${r.version}`}>{r.name} ({r.id} v{r.version})</option>)}
               </select></label>
             <Button kind="primary" onClick={convert} testid="csv-convert">{t('org.import.csv.convert')}</Button>
+            {source ? <Button onClick={downloadYAML} testid="import-download">{t('org.import.download')}</Button> : null}
           </div>
+          {source ? <p class="ok" data-testid="csv-converted">{t('org.import.csv.converted')}</p> : null}
           {csvProblems.length ? <ul class="problems" data-testid="csv-problems">{csvProblems.map((p, i) => <li key={i}>{t('org.import.row', { row: p.row })}: {p.message}</li>)}</ul> : null}
         </section>
       ) : null}
 
+      <section class={'card' + (source.trim() ? '' : ' waiting')} data-testid="import-step-check">
+        <h2>{t('org.import.step.check', { n: ++n })}</h2>
+        <div class="row-fields">
+          <Button disabled={!source.trim() || busy} onClick={() => void check()} testid="import-check">{t('org.import.check')}</Button>
+          <Button kind="primary" disabled={!source.trim() || busy || !online()} onClick={() => void plan()} testid="import-preview">{t('org.import.preview')}</Button>
+          {!source.trim() ? <span class="muted">{t(csvRows ? 'org.import.waits.convert' : 'org.import.waits.file')}</span> : null}
+        </div>
+        {checkProblems ? (
+          <div data-testid="check-result">
+            {checkProblems.length === 0 ? <p class="ok">{t('org.import.check.ok')}</p> : (
+              <ul class="problems">{checkProblems.map((p, i) => <li key={i}>{p.Line ? `line ${p.Line}: ` : ''}{p.Record ? `${p.Record} ${p.Key}: ` : ''}{p.Path ? p.Path + ': ' : ''}{p.Message}</li>)}</ul>
+            )}
+          </div>
+        ) : null}
+        {error ? <p class="error" data-testid="import-error">{error}</p> : null}
+      </section>
+
       {preview ? (
         <section class="card" data-testid="preview">
-          <h2>{t('org.import.preview.title')}</h2>
+          <h2>{t('org.import.step.apply', { n: ++n })}</h2>
           {preview.first ? <FirstSummary preview={preview} /> : (
             <p data-testid="preview-counts">
               {['create', 'change', 'skip', 'conflict', 'error'].map((a) => <span key={a} class={'count ' + a}>{t('org.import.action.' + a)}: {preview.counts[a] || 0} </span>)}
@@ -185,6 +196,14 @@ export function ImportPage() {
             <Button onClick={() => void plan()} disabled={busy} testid="import-replan">{t('org.import.replan')}</Button>
             <Button kind="primary" disabled={busy || !canApply || !online()} onClick={() => void apply()} testid="import-apply">{t('org.import.apply')}</Button>
           </div>
+        </section>
+      ) : null}
+
+      {done ? (
+        <section class="card" data-testid="import-finished">
+          <p class="ok" data-testid="import-done">{done}</p>
+          {/* What the file brought is looked over on the boards, and the seats are next. */}
+          <p data-testid="import-next">{t('org.import.next')} <a href="#events">{t('org.nav.events')}</a> · <a href="#roster">{t('org.nav.roster')}</a> · <a href="#rings">{t('org.nav.rings')}</a></p>
         </section>
       ) : null}
     </div>

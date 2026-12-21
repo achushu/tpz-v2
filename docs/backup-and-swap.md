@@ -20,7 +20,7 @@ health history. It is not a competition file; it never passes through import.
 
 ## Scheduled and on-demand backups
 
-On the organizer's **Setup** page, under *Backups*:
+On the organizer's **System** page, under *Backups*:
 
 | Setting | Meaning | Default |
 |---|---|---|
@@ -36,7 +36,7 @@ without ending, which is what a drive that has stopped answering looks like.
 
 A scheduled backup that fails raises an alert, one however long it goes on failing, and the first
 backup written clears it. The server tries again by itself: after half a minute, then after twice as
-long each time, and at least once an interval. The Setup page shows when the next try is. Judging is
+long each time, and at least once an interval. The System page shows when the next try is. Judging is
 not held up while a backup is written or while its drive does not answer.
 
 From the command line, with or without the server running:
@@ -77,7 +77,7 @@ Both refuse a location that already holds data, with the reason.
 Moving a running competition to a replacement machine, losing nothing acknowledged before the
 backup (17.6). Rehearse this once before the first event.
 
-1. **Take a backup now** on the old machine if it still runs: *Back up now* on the Setup page, or
+1. **Take a backup now** on the old machine if it still runs: *Back up now* on the System page, or
    `tpz export <location> swap.zip`. If it does not run, take the newest file from the backup
    location. If the disk is readable, copying the whole competition folder to the new machine is
    also a complete move (1.2) — start the server over the copy and skip to step 4.

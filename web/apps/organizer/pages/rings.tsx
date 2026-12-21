@@ -1,17 +1,22 @@
 // Seats, layouts and judge assignment (task 40; 4.2, 4.3, 4.5, 4.14): seat
 // counts per ring, judge names, layouts per ruleset edited and reset to the
-// proposal, devices moved between seats and rings now or at the next event,
-// the join code, and the per-seat scannable codes on screen and printable.
+// proposal, a device put in a seat now or at the next event, the join code,
+// and the per-seat scannable codes on screen and printable. The devices
+// standing by are on each ring's card of the operations view.
 import { useEffect, useState } from 'preact/hooks';
-import { t } from '../../../shared/i18n';
+import { t, textOr } from '../../../shared/i18n';
 import { useDraft, useStore } from '../../../shared/store';
 import { Button, Modal, seatLabel } from '../../../shared/ui';
 import type { Layout, ManageRing } from '../../../shared/orgtypes';
 import type { Seat } from '../../../shared/types';
-import { command, picture, state } from '../org';
+import { command, deviceLabel, picture, saveSettings, state } from '../org';
+import { ReleaseSeat, SeatAssign } from '../assign';
+import { useScrollTo } from '../address';
 
-export function RingsPage() {
+/** `part` is the key of the ring the address names (`#rings/ring-1`), whose seats are brought into view. */
+export function RingsPage(props: { part?: string }) {
   const s = useStore(state);
+  useScrollTo(props.part ? 'seats-' + props.part : '');
   const m = s.manage!;
   const ops = s.ops!;
   const rings = (m.rings || []).filter((r) => r.status === 'active');
@@ -20,7 +25,9 @@ export function RingsPage() {
   const [shown, setShown] = useState<{ ring: ManageRing; seat: Seat } | null>(null);
   const joinCode = String((m.competition && m.competition.settings.join_code) || '');
   const health = (device: string) => (ops.health || []).find((h) => h.device === device);
-  const deviceLabel = (id: string) => { const d = devices.find((x) => x.id === id); return d ? d.label : id; };
+  // What the choice of a device says of each: standing by, or in a seat already.
+  const held = new Set(rings.flatMap((r) => (r.seats || []).map((x) => x.device).filter(Boolean)));
+  const deviceOptions = (x: Seat) => devices.filter((d) => d.id !== x.device).map((d) => ({ value: d.id, label: d.label + (d.standby ? ' · ' + t('org.rings.standby') : held.has(d.id) ? ' · ' + t('org.rings.seated') : '') }));
   if (printing) return <PrintCodes competition={m.competition ? m.competition.name : ''} ring={printing} joinCode={joinCode} onClose={() => setPrinting(null)} />;
   return (
     <div class="page rings" data-testid="rings">
@@ -30,7 +37,7 @@ export function RingsPage() {
         <JoinCode value={joinCode} />
       </section>
       {rings.map((r) => (
-        <section class="card" key={r.id} data-testid={'seats-' + r.key}>
+        <section class="card" key={r.id} data-testid={'seats-' + r.key} id={'seats-' + r.key}>
           <div class="row-fields">
             <h2>{r.name}</h2>
             <SeatCount ring={r} />
@@ -44,10 +51,10 @@ export function RingsPage() {
                   <td>{seatLabel(x)} <Button class="small" onClick={() => setShown({ ring: r, seat: x })} testid="seat-code">{t('org.rings.code')}</Button></td>
                   <td>{x.kind === 'judge' ? <JudgeName seat={x} /> : null}</td>
                   <td>{x.device ? <span data-testid="seat-device">{deviceLabel(x.device)} <small class="muted">{x.device.slice(0, 6)}</small></span> : <span class="muted">{t('org.rings.free')}</span>}</td>
-                  <td>{x.device && health(x.device) ? <span class={'rating ' + health(x.device)!.rating}>{health(x.device)!.connected ? health(x.device)!.rating : t('head.disconnected')}</span> : null}</td>
+                  <td>{x.device && health(x.device) ? <span class={'rating ' + health(x.device)!.rating}>{health(x.device)!.connected ? textOr('org.rating.' + health(x.device)!.rating, health(x.device)!.rating) : t('head.disconnected')}</span> : null}</td>
                   <td>
-                    <AssignDevice seat={x} devices={devices} rings={rings} />
-                    {x.device ? <Button onClick={() => void command('seat.release', x.id, { seat: x.id })} testid="seat-release">{t('org.rings.release')}</Button> : null}
+                    <SeatAssign seat={x.id} placeholder={t('org.rings.assign')} options={deviceOptions(x)} testids={{ choice: 'assign-device', when: 'assign-when', go: 'assign-go' }} />
+                    {x.device ? <ReleaseSeat seat={x.id} testid="seat-release" /> : null}
                   </td>
                 </tr>
               ))}
@@ -58,12 +65,6 @@ export function RingsPage() {
           {(r.layouts || []).length === 0 ? <p class="muted">{t('org.rings.layouts.none')}</p> : null}
         </section>
       ))}
-      {devices.filter((d) => d.standby).length ? (
-        <section class="card">
-          <h3>{t('org.rings.standby')}</h3>
-          <ul>{devices.filter((d) => d.standby).map((d) => <li key={d.id}>{d.label} <small class="muted">{rings.find((r) => r.id === d.ring)?.name}</small></li>)}</ul>
-        </section>
-      ) : null}
       {shown ? <SeatCode ring={shown.ring} seat={shown.seat} joinCode={joinCode} onClose={() => setShown(null)} /> : null}
     </div>
   );
@@ -134,7 +135,7 @@ function JoinCode(props: { value: string }) {
   return (
     <div class="row-fields">
       <input type="text" value={v} onInput={(e) => setV((e.target as HTMLInputElement).value)} data-testid="join-code" placeholder={t('org.rings.join_code.none')} />
-      <Button disabled={v === props.value} onClick={() => void command('competition.update', 'competition', { settings: { join_code: v } })} testid="join-code-save">{t('org.setup.save')}</Button>
+      <Button disabled={v === props.value} onClick={() => void saveSettings({ join_code: v })} testid="join-code-save">{t('org.setup.save')}</Button>
     </div>
   );
 }
@@ -159,24 +160,6 @@ function JudgeName(props: { seat: Seat }) {
     <span class="row-fields">
       <input type="text" value={v} onInput={(e) => setV((e.target as HTMLInputElement).value)} data-testid="judge-name" placeholder={t('org.rings.judge_name')} />
       {v !== (props.seat.judge_name || '') ? <Button onClick={() => void command('seat.name', props.seat.id, { seat: props.seat.id, name: v })} testid="judge-name-save">{t('org.setup.save')}</Button> : null}
-    </span>
-  );
-}
-
-function AssignDevice(props: { seat: Seat; devices: { id: string; label: string; ring?: string; standby?: boolean }[]; rings: ManageRing[] }) {
-  const [device, setDevice] = useState('');
-  const [when, setWhen] = useState<'now' | 'next-event'>('now');
-  const held = new Set(props.rings.flatMap((r) => (r.seats || []).map((x) => x.device).filter(Boolean)));
-  return (
-    <span class="row-fields">
-      <select value={device} onChange={(e) => setDevice((e.target as HTMLSelectElement).value)} data-testid="assign-device">
-        <option value="">{t('org.rings.assign')}</option>
-        {props.devices.filter((d) => d.id !== props.seat.device).map((d) => <option key={d.id} value={d.id}>{d.label}{d.standby ? ' · ' + t('org.rings.standby') : held.has(d.id) ? ' · ' + t('org.rings.seated') : ''}</option>)}
-      </select>
-      <select value={when} onChange={(e) => setWhen((e.target as HTMLSelectElement).value as 'now' | 'next-event')} data-testid="assign-when">
-        <option value="now">{t('org.rings.now')}</option><option value="next-event">{t('org.rings.next_event')}</option>
-      </select>
-      <Button disabled={!device} onClick={() => { void command('seat.assign', props.seat.id, { seat: props.seat.id, device, when }); setDevice(''); }} testid="assign-go">{t('org.rings.move')}</Button>
     </span>
   );
 }

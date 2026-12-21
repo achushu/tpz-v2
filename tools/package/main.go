@@ -541,7 +541,7 @@ This package brings an existing installation to this version and keeps the
 version it had. Two ways:
 
   - From the organizer application, on the server machine's own browser:
-    Setup, Software update, choose the zip. The server checks the package,
+    System, Software update, choose the zip. The server checks the package,
     says what will change, installs it and restarts by itself; devices
     reconnect on their own.
   - With the server stopped: unpack the zip to a folder of its own and run

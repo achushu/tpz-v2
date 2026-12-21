@@ -20,13 +20,13 @@ disables its controls while offline and says so: an organizer change is never qu
 2. **Operations → Rings.** Each ring card shows the seats with their devices and ratings. Use
    **Ready?** to ask a ring's devices to confirm; each judge taps once, and the seat shows *answered
    Ready* (19.13).
-3. **Setup → Backups.** Confirm the location and interval, and press **Back up now** once so that the
+3. **System → Backups.** Confirm the location and interval, and press **Back up now** once so that the
    first file exists (17.5).
-4. **Setup → Settings → Auto-advance after publishing.** It is *on* unless you turn it off: each ring
+4. **Competition → Judging settings → Auto-advance after publishing.** It is *on* unless you turn it off: each ring
    moves to its next entry 8 seconds after a publish (the delay is the setting below it), into the next
    event too, without the head judge pressing **Next** (5.7, 5.8). Turn it *off* if head judges are to
    call every entry themselves.
-5. **Setup → Settings → Seconds to undo a submitted score.** A judge's tablet holds a submitted score
+5. **Competition → Judging settings → Seconds to undo a submitted score.** A judge's tablet holds a submitted score
    for this long, with an **Undo** button, before sending it (7.10): 2 seconds unless you change it,
    any whole number from 0 to 10, and 0 for no undo, so that **Submit** sends at once. It applies to
    every ring from the next score on. A score is not with the head judge until the time has run out,
@@ -62,7 +62,8 @@ disables its controls while offline and says so: an organizer change is never qu
 ### Day-of changes (13)
 
 The **Roster**, **Events** and **Rings** boards edit everything that can be imported: add, rename,
-reorder, withdraw and reinstate, move an event to another ring, split an event. A change that touches
+reorder, withdraw and reinstate, move an event to another ring, split an event. A competitor entered
+twice is merged into the other from its **Edit** form. A change that touches
 a ring's current routine asks for confirmation and is told to that ring's head judge (13.4). Every
 change has an **Undo** in the header for its compensating change (13.9). Changes appear on the
 devices without any action by the judges (20.10).
@@ -86,14 +87,14 @@ they are: retire or withdraw them on the **Events** board.
 ### Changing a ring's judges or ruleset (D23)
 
 A ring moving from an IWUF event (ten judges) to a USWU event (five) first has its spare seats
-released (Operations → Devices → release) and then its seat count reduced on the **Rings** page. The
+released (Operations → Devices → release) and then its seat count reduced on the **Seats & layouts** page. The
 layout for the next event is proposed for the seats that remain; the judges' positions change on their
 screens when the ring moves to the event. The other direction — five seats to an IWUF event — is not
 possible: the ruleset needs ten.
 
 ### Pause and resume (19.10)
 
-**Pause** at lunch and overnight: health is still recorded but no alerts are raised for devices that
+**Pause**, in the header of every page, at lunch and overnight: health is still recorded but no alerts are raised for devices that
 sleep or drop. **Resume** runs the readiness check again.
 
 ### Backups and a crashed server (17)
@@ -105,7 +106,7 @@ devices reconnect by themselves (17.2, 17.3). If the machine is lost, follow
 
 ### A fix arrives during the competition (1.9)
 
-A new version comes as a package, a small zip of the same kind the installation was made from. On the server machine, **Setup → Software
+A new version comes as a package, a small zip of the same kind the installation was made from. On the server machine, **System → Software
 update**: choose the zip, **Check package**, read what it will change, then **Update and restart**. The
 server installs it and restarts by itself in under a minute; the devices reconnect and load the new
 version on their own, and every ring is where it was. Pick a moment between routines: the page names
@@ -127,8 +128,13 @@ back.
   counted events are on the tab.
 - **Exports**: CSV per event or for the competition, with judges' inputs and adjustments in the
   detailed export (15.5, 15.6); the all-around CSV; the printable page at `<address>/results`.
-- **Audit**: the trail for a routine, event, ring or seat, exportable; *how was this calculated* on any
-  published result (18).
+- **Audit**: the trail for a routine, event, ring or seat, shown as soon as it is chosen and
+  exportable; *how was this calculated* on any published result (18). A standings row, opened, has
+  a link to its routine's trail.
+- **Settings** are saved the same way on every page: a tick box or a list saves when you choose;
+  what you type is saved with *Save*, which is greyed until something differs.
+- **What waits for you** is counted on the tabs: open alerts on *Operations*, ties to resolve on
+  *Results*, seats to configure on *Seats & layouts*.
 
 ## The relay (25)
 
@@ -140,7 +146,7 @@ moment a relay is lost.
 
 ## Compression
 
-**Setup → Compression** has three settings, all *on* unless you turn one off: the applications' files,
+**System → Compression** has three settings, all *on* unless you turn one off: the applications' files,
 the devices' connections, and the feed with what the relays send to phones. Compressed, the same data
 crosses the network at a fraction of its size, which matters most on a busy or weak Wi-Fi; nothing
 shown on any screen depends on it. Leave them on. Turn one off only to rule compression out when a
@@ -149,16 +155,18 @@ next time it connects (reload its page, or wait for it to reconnect).
 
 ## End of day
 
-1. Finish the last ring; export the results CSV and the competition log file (Setup → Exports).
-2. Set the competition **Finished** (or **Paused** for a multi-day event).
+1. Finish the last ring; export the results CSV (Results) and the competition log file (System →
+   Exports and backups).
+2. Press **Finish** in the header, which asks once (or **Pause** for a multi-day event).
 3. Leave the server running until the last device has synced; then stop it with Ctrl-C.
 
 ## Starting over after a rehearsal
 
-**Setup → Reset competition** puts the competition back to where it stood before any event was judged:
-every score, mark, timing, adjustment and result is discarded, no ring keeps its place in the running
-order, and the competition returns to setup. Rings, seats, layouts, the devices in their seats, the
-roster, events and entries stay, so the hall does not have to be set up again. It asks once before it
-acts. The audit trail keeps what was discarded, but the application has no way back: download the
-competition log file first (Setup → Exports) if the results may be wanted. Press **Resume** when
-judging is to start.
+**Competition → Reset competition** puts the competition back to where it stood before any event was
+judged: every score, mark, timing, adjustment and result is discarded, no ring keeps its place in the
+running order, and the competition returns to setup. Rings, seats, layouts, the devices in their seats,
+the roster, events and entries stay, so the hall does not have to be set up again. It asks for your
+password before it acts, and does nothing until the server has found it right. The audit trail keeps
+what was discarded, but the application has no way back: download the competition log file first (System
+→ Exports and backups) if the results may be wanted. Press **Start** in the header when judging is to
+start.

@@ -9,8 +9,9 @@ import { Button, Modal } from '../../../shared/ui';
 import { ExportBar, ResultsBody } from '../../../shared/results';
 import type { AllAroundGroup, EventStandings, ResultsView, RoutineDetail, StandingDeductions } from '../../../shared/results';
 import type { RelayStatus } from '../../../shared/orgtypes';
-import { api, command, labelCategories, showError, state, token } from '../org';
+import { api, command, labelCategories, pendingTies, saveSettings, showError, state, token } from '../org';
 import { numberFrom } from '../setting';
+import { RelayList } from '../relays';
 
 const nameFormats = ['full', 'first-initial', 'bib'];
 
@@ -19,12 +20,20 @@ async function loadDetail(entry: string): Promise<RoutineDetail | null> {
   return r.ok ? r.data : null;
 }
 
-export function ResultsPage() {
+const tabs = ['standings', 'all-around', 'public'] as const;
+type Tab = typeof tabs[number];
+
+/**
+ * `tab` is what the address names after the page (`#results/public`), so that
+ * another page can lead to a tab and Back returns to the one before.
+ */
+export function ResultsPage(props: { tab?: string }) {
   const s = useStore(state);
   const data = s.results;
   const m = s.manage!;
   const settings = (m.competition && m.competition.settings) || {};
-  const [tab, setTab] = useState<'standings' | 'all-around' | 'public'>('standings');
+  const tab: Tab = (tabs as readonly string[]).includes(props.tab || '') ? props.tab as Tab : 'standings';
+  const setTab = (x: Tab) => { location.hash = x === 'standings' ? 'results' : 'results/' + x; };
   // What counted against each result (15.8) is asked of the server, which
   // works it out per routine: once the standings show, and again whenever the
   // results view changes, which every publication, reopening and correction
@@ -41,17 +50,21 @@ export function ResultsPage() {
   }, [data, tab]);
   if (!data) return <p class="muted">{t('join.opening')}</p>;
   const events = (data.events || []).filter((e): e is EventStandings => !!e);
-  const setSetting = (patch: Record<string, unknown>) => void command('competition.update', 'competition', { settings: patch });
+  const setSetting = (patch: Record<string, unknown>) => void saveSettings(patch);
+  // The ties left to resolve are counted on the tab that has them (20.15).
+  const ties = pendingTies(data);
+  const waiting: Record<Tab, number> = { standings: ties.events, 'all-around': ties.allAround, public: 0 };
   return (
     <div class="page results-page" data-testid="results-page">
       <div class="row-fields tabs">
-        {(['standings', 'all-around', 'public'] as const).map((x) => <Button key={x} kind={tab === x ? 'primary' : 'plain'} onClick={() => setTab(x)} testid={'results-tab-' + x}>{t('results.tab.' + x)}</Button>)}
+        {tabs.map((x) => <Button key={x} kind={tab === x ? 'primary' : 'plain'} onClick={() => setTab(x)} testid={'results-tab-' + x}>{t('results.tab.' + x)}{waiting[x] ? ` (${waiting[x]})` : ''}</Button>)}
         <span class="spacer" />
         <ExportBar token={token()} events={events} allAround={!!data.all_around} detail />
         <a href="/results" target="_blank" rel="noopener" class="btn plain" data-testid="open-results-app">{t('results.open_app')}</a>
       </div>
       {tab === 'standings' ? (
-        <ResultsBody data={{ ...data, all_around: null }} organizer loadDetail={loadDetail} deductions={deductions} eventTools={(es) => <TieTools scope={'event:' + es.event.id} pending={!!es.pending_tie} tied={tiedEntries(es)} resolutions={es.resolutions || []} />} />
+        <ResultsBody data={{ ...data, all_around: null }} organizer loadDetail={loadDetail} deductions={deductions}
+          detailTools={(entry) => <p class="small"><a href={'#audit/routine/' + entry} data-testid="to-audit">{t('org.results.to_audit')}</a></p>} eventTools={(es) => <TieTools scope={'event:' + es.event.id} pending={!!es.pending_tie} tied={tiedEntries(es)} resolutions={es.resolutions || []} />} />
       ) : null}
       {tab === 'all-around' ? <AllAroundTab data={data} settings={settings} events={events} setSetting={setSetting} /> : null}
       {tab === 'public' ? <PublicTab data={data} settings={settings} setSetting={setSetting} relays={(s.ops && s.ops.relays) || []} /> : null}
@@ -111,7 +124,7 @@ function TieTools(props: { scope: string; pending: boolean; tied: { id: string; 
         <Modal onClose={() => setOpen(false)} testid="resolve-dialog">
           <h3>{t('results.resolve.title')}</h3>
           <ol class="resolve-order">
-            {ordered.map((id, i) => <li key={id} data-testid={'resolve-' + id}>{group.find((x) => x.id === id)!.label} <Button onClick={() => move(i, -1)} testid="resolve-up">↑</Button><Button onClick={() => move(i, 1)} testid="resolve-down">↓</Button></li>)}
+            {ordered.map((id, i) => <li key={id} data-testid={'resolve-' + id}>{group.find((x) => x.id === id)!.label} <Button disabled={i === 0} onClick={() => move(i, -1)} testid="resolve-up">↑</Button><Button disabled={i === ordered.length - 1} onClick={() => move(i, 1)} testid="resolve-down">↓</Button></li>)}
           </ol>
           <label class="field"><span>{t('results.resolve.reason')}</span><input type="text" value={reason} onInput={(e) => setReason((e.target as HTMLInputElement).value)} data-testid="resolve-reason" /></label>
           <div class="row-fields">
@@ -202,19 +215,7 @@ function PublicTab(props: { data: ResultsView; settings: Record<string, unknown>
           <Button kind="primary" disabled={!name.trim()} onClick={() => void issue()} testid="key-issue">{t('results.relays.issue')}</Button>
         </div>
         {issued ? <p class="issued" data-testid="key-issued">{t('results.relays.issued', { name: issued.name })} <code data-testid="key-value">{issued.key}</code></p> : null}
-        <table class="board small">
-          <thead><tr><th>{t('results.relays.name')}</th><th>{t('results.relays.last_fetch')}</th><th>{t('results.relays.behind')}</th><th></th></tr></thead>
-          <tbody>
-            {props.relays.map((k) => (
-              <tr key={k.id} data-testid={'relay-' + k.id} class={k.revoked ? 'retired' : ''}>
-                <td>{k.name}{k.revoked ? ' · ' + t('results.relays.revoked') : ''}{k.stopped ? <span class="mark review"> {t('results.relays.stopped')}</span> : null}</td>
-                <td>{k.last_fetch ? new Date(k.last_fetch).toLocaleTimeString() : t('results.relays.never')}</td>
-                <td>{k.last_fetch ? k.behind : ''}</td>
-                <td>{!k.revoked ? <Button onClick={() => void revoke(k.id)} testid="key-revoke">{t('results.relays.revoke')}</Button> : null}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <RelayList relays={props.relays} onRevoke={(id) => void revoke(id)} testid={(id) => 'relay-' + id} />
       </section>
     </div>
   );

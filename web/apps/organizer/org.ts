@@ -103,6 +103,11 @@ export async function command(kind: string, target: string, payload: unknown, un
   return a;
 }
 
+/** Sets settings of the competition, whichever page they are edited on. */
+export function saveSettings(patch: Record<string, unknown>): Promise<Answer> {
+  return command('competition.update', 'competition', { settings: patch });
+}
+
 /**
  * Applies the latest compensating command (13.9). One that needs a
  * confirmation, as undoing a move of a published entry does (13.4, 13.6),
@@ -178,6 +183,51 @@ export function competitorOf(id: string): CompetitorRecord | undefined {
     for (const c of (m && m.competitors) || []) byID.set(c.id, c);
   }
   return byID.get(id);
+}
+
+/** A device's label as the organizer's pages name it, or its identifier when it has none. */
+export function deviceLabel(id: string): string {
+  const m = state.get().manage;
+  const d = ((m && m.devices) || []).find((x) => x.id === id);
+  return d ? d.label : id;
+}
+
+/** How long ago a time was, in the unit that fits: seconds, minutes or hours. */
+export function ago(iso: string): string {
+  const d = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (!isFinite(d) || d < 0) return '';
+  if (d < 90) return Math.round(d) + ' s';
+  if (d < 5400) return Math.round(d / 60) + ' min';
+  return (d / 3600).toFixed(1) + ' h';
+}
+
+/** The alerts that are open (19.5), as the header's badge and the operations view count them. */
+export function openAlerts(ops: OpsView | null): number {
+  return ((ops && ops.alerts) || []).filter((a) => !a.cleared).length;
+}
+
+/** The ties left to the organizer (15.2, 24.4): of the events, of the all-around groups, and together. */
+export function pendingTies(results: ResultsView | null): { events: number; allAround: number; total: number } {
+  const events = ((results && results.events) || []).filter((e) => e && e.pending_tie).length;
+  const allAround = ((results && results.all_around && results.all_around.groups) || []).filter((g) => g.pending_tie).length;
+  return { events, allAround, total: events + allAround };
+}
+
+/**
+ * The key of a new entry: its event's and its competitor's, as in a
+ * competition file. One already used, by an entry since moved elsewhere, is
+ * left to the server to replace.
+ */
+export function entryKey(event: { key: string }, competitor: CompetitorRecord): string {
+  const key = event.key + '/' + competitor.key;
+  const m = state.get().manage;
+  return ((m && m.events) || []).some((o) => (o.entries || []).some((x) => x.key === key)) ? '' : key;
+}
+
+/** Enters a competitor in an event, last in its order (13.1). */
+export function enter(event: { id: string; key: string }, competitor: CompetitorRecord): Promise<Answer> {
+  const id = newID('n');
+  return command('entry.create', id, { id, key: entryKey(event, competitor), event: event.id, competitor: competitor.id });
 }
 
 /** The name of an entry's competitor, as the boards show it. */

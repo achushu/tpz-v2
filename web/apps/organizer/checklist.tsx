@@ -1,0 +1,71 @@
+// Getting ready (20.16): what stands between a new competition and its
+// start, in the order it is done, each step with its state as the server's
+// views give it and a way to the page where it is done. It decides nothing:
+// the competition can be started with any step open.
+import type { ComponentChildren } from 'preact';
+import { t } from '../../shared/i18n';
+import type { ManageView } from '../../shared/orgtypes';
+import { useReadiness, worstOf } from './readiness';
+
+type Done = 'yes' | 'no' | 'optional';
+
+function Step(props: { id: string; done: Done; label: string; detail: string; children: ComponentChildren }) {
+  return (
+    <li class={'ready-step ' + props.done} data-testid={'ready-' + props.id} data-done={props.done}>
+      <span class="ready-mark" aria-hidden="true">{props.done === 'yes' ? '✓' : props.done === 'optional' ? '–' : '○'}</span>
+      <span class="ready-label">{props.label}</span>
+      <span class="muted ready-detail">{props.detail}</span>
+      <span class="ready-links">{props.children}</span>
+    </li>
+  );
+}
+
+export function GettingReady(props: { manage: ManageView }) {
+  const m = props.manage;
+  const settings = (m.competition && m.competition.settings) || {};
+  const competitors = (m.competitors || []).filter((c) => c.status === 'active').length;
+  const rings = (m.rings || []).filter((r) => r.status === 'active');
+  const events = (m.events || []).filter((e) => e.status === 'active');
+  const empty = events.filter((e) => !(e.entries || []).some((x) => x.status === 'active')).length;
+  // The rings that judge something, and of those the ones whose seats cannot run an event's ruleset (4.3).
+  const judging = rings.filter((r) => events.some((e) => e.ring === r.id));
+  const unseated = judging.filter((r) => !(r.seats || []).length || (r.layouts || []).some((l) => !l.valid));
+  const seats = judging.flatMap((r) => r.seats || []);
+  const held = seats.filter((x) => x.device).length;
+  // The server's own check of the venue (19.11) is the last step before the start.
+  const [rep] = useReadiness(10_000);
+  const verdict = rep ? worstOf(rep.items || []) : '';
+  const is = (ok: boolean): Done => (ok ? 'yes' : 'no');
+  return (
+    <section class="card getting-ready" data-testid="getting-ready">
+      <h2>{t('org.ready.title')}</h2>
+      <p class="muted">{t('org.ready.text')}</p>
+      <ol class="ready-steps">
+        <Step id="roster" done={is(competitors > 0)} label={t('org.ready.roster')} detail={t('org.ready.roster.detail', { n: competitors })}>
+          <a href="#import">{t('org.nav.import')}</a> · <a href="#roster">{t('org.nav.roster')}</a>
+        </Step>
+        <Step id="events" done={is(events.length > 0 && empty === 0)} label={t('org.ready.events')}
+          detail={t('org.ready.events.detail', { events: events.length, rings: rings.length }) + (empty ? ' · ' + t('org.ready.events.empty', { n: empty }) : '')}>
+          <a href="#events">{t('org.nav.events')}</a>
+        </Step>
+        <Step id="seats" done={is(judging.length > 0 && unseated.length === 0)} label={t('org.ready.seats')}
+          detail={unseated.length ? t('org.ready.seats.needed', { rings: unseated.map((r) => r.name).join(', ') }) : judging.length ? t('org.ready.seats.detail', { n: seats.length }) : ''}>
+          {unseated.length ? unseated.map((r, i) => [i ? ' · ' : '', <a key={r.id} href={'#rings/' + r.key}>{r.name}</a>]) : <a href="#rings">{t('org.nav.rings')}</a>}
+        </Step>
+        <Step id="join-code" done={settings.join_code ? 'yes' : 'optional'} label={t('org.ready.join_code')} detail={t(settings.join_code ? 'org.ready.set' : 'org.ready.join_code.none')}>
+          <a href="#rings">{t('org.nav.rings')}</a>
+        </Step>
+        <Step id="backup" done={is(!!settings.backup_location)} label={t('org.ready.backup')} detail={settings.backup_location ? String(settings.backup_location) : t('org.ready.backup.none')}>
+          <a href="#system">{t('org.nav.system')}</a>
+        </Step>
+        <Step id="devices" done={is(seats.length > 0 && held === seats.length)} label={t('org.ready.devices')} detail={t('org.ready.devices.detail', { held, seats: seats.length })}>
+          <a href="#rings">{t('org.nav.rings')}</a> · <a href="#ops/devices">{t('org.ops.tab.devices')}</a>
+        </Step>
+        <Step id="readiness" done={is(verdict === 'pass')} label={t('org.ready.readiness')} detail={verdict ? t('org.ops.verdict.' + verdict) : ''}>
+          <a href="#ops/readiness">{t('org.ops.tab.readiness')}</a>
+        </Step>
+      </ol>
+      <p class="muted small">{t('org.ready.start')}</p>
+    </section>
+  );
+}

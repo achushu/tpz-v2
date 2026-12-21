@@ -116,7 +116,7 @@ func usage() {
                                       run from an unpacked update package, with the server stopped:
                                       bring the installation in that folder to this program's
                                       version, keeping the version it had (a running server is
-                                      updated from the organizer application's Setup page instead)
+                                      updated from the organizer application's System page instead)
   tpz update -rollback [<installation>]
                                       put back the version kept from before the last update, in
                                       this program's own installation unless another is named`)

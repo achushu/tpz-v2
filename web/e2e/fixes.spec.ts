@@ -427,10 +427,11 @@ test('a pair timed and audited apart, a rename undone, the last all-around event
     await expect(replays).toContainText('7.20');
     await replays.click();
     await expect(org.getByTestId('replay').locator('strong')).toHaveText('7.20');
-    // Another choice clears what the last one showed.
+    // Another choice shows its own trail in place of the last one's, with no result opened.
     await org.getByTestId('audit-id').selectOption(first);
-    await expect(org.getByTestId('audit-entries')).toHaveCount(0);
-    await expect(org.getByTestId('replays')).toHaveCount(0);
+    await expect(replays).toHaveCount(1);
+    await expect(replays).toContainText('8.50');
+    await expect(org.getByTestId('replay')).toHaveCount(0);
     // An event's trail offers both, each by name.
     await org.getByTestId('audit-kind').selectOption('event');
     await org.getByTestId('audit-id').selectOption({ label: 'Beginner Changquan Youth' });

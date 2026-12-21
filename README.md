@@ -103,7 +103,7 @@ and updates a machine that has one.
    machine's firewall asks, allow the program to accept connections on the venue's network (port 8080
    unless you choose another): the devices cannot reach the server otherwise.
 3. Set the organizer account on the first-start page. There is no default password. It is changed on
-   the Setup page; one that is forgotten is set again on the server machine with `tpz.exe passwd`.
+   the System page; one that is forgotten is set again on the server machine with `tpz.exe passwd`.
 4. Follow [docs/competition-setup.md](docs/competition-setup.md) for the rest: creating or importing the
    competition, seating the devices and running the readiness check.
 
@@ -129,7 +129,7 @@ installation had, and leaves the competition's data alone.
 Do this on the server machine's own browser. Other devices are refused, so that a session overheard on
 the venue's network cannot replace the program.
 
-1. In the organizer application, open **Setup** and find **Software update**.
+1. In the organizer application, open **System** and find **Software update**.
 2. Choose the package's zip and press **Check package**. The server verifies every file and shows the
    version, when it was built and how many files it replaces, adds and removes. A damaged package, one
    for another kind of machine, or one whose program could not open this competition is refused here,
@@ -247,7 +247,7 @@ go run ./tools/package -zip          # the same, with web/dist as it stands
 
 There is one package, and it carries no toolchain: it is the installation for a new machine and the
 update for an existing one. The packager empties its output folder before it writes. As an update the
-package applies itself: from the organizer application's Setup page on a running server, or with
+package applies itself: from the organizer application's System page on a running server, or with
 `update.bat` (`tpz update <installation>`) on a stopped one. [internal/update](internal/update/update.go) exchanges the files and
 keeps the previous version; [cmd/tpz/update.go](cmd/tpz/update.go) adds what concerns the competition
 and the hand-over from the running server to the new version.

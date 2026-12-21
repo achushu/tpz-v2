@@ -76,7 +76,7 @@ echo On a machine with no installation: unpack the zip and run tpz.exe serve.
 echo.
 echo On a machine that has one, either:
 echo   - in the organizer application on the server machine's own browser, open
-echo     Setup, Software update, and choose the zip: the server installs it and
+echo     System, Software update, and choose the zip: the server installs it and
 echo     restarts by itself; or
 echo   - stop the server, unpack the zip and run update.bat in it, which asks
 echo     for the installation's folder.

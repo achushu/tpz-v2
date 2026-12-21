@@ -92,7 +92,7 @@ func updateCommand(args []string) int {
 		return fail(err)
 	}
 	if err := writable(filepath.Join(install, p.Program())); err != nil {
-		return fail(fmt.Errorf("%s cannot be replaced (%v): if the server is running, stop it first, or apply the update from the organizer application's Setup page instead", filepath.Join(install, p.Program()), err))
+		return fail(fmt.Errorf("%s cannot be replaced (%v): if the server is running, stop it first, or apply the update from the organizer application's System page instead", filepath.Join(install, p.Program()), err))
 	}
 	loc := *location
 	if loc == "" {

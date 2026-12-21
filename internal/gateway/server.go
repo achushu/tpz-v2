@@ -159,6 +159,7 @@ func (g *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/login", g.serveLogin)
 	mux.HandleFunc("POST /api/logout", g.serveLogout)
 	mux.HandleFunc("POST /api/password", g.auth(g.servePassword))
+	mux.HandleFunc("POST /api/reset", g.auth(g.serveReset))
 	mux.HandleFunc("GET /api/time", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, serverTime(g.store.Now()))
 	})

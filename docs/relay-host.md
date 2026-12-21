@@ -155,6 +155,6 @@ release candidate serves 500 simulated viewers (2,500 requests) from one relay i
 The feed's revision moves only when what the public sees does, so between published results the phones
 download nothing. When it does move, every phone asks for the new copy within one interval: the relay
 compresses it once and sends that to all of them (about a tenth of its size at capacity), and the
-page's files the same way. The organizer can turn this off on **Setup → Compression** in the organizer
+page's files the same way. The organizer can turn this off on **System → Compression** in the organizer
 application ("Compress the feed and what relays send") if a public network or a phone turns out not to
 take it; the relay follows with its next fetch, and compresses again whenever it is started.

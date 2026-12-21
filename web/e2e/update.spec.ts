@@ -1,6 +1,6 @@
 // Updating the program from the organizer application (task 54; 1.8–1.10,
 // 21.7): the server runs from an installation, the organizer chooses an
-// update package on the Setup page, a damaged one is refused with the
+// update package on the System page, a damaged one is refused with the
 // reason, a good one is previewed, and on confirmation the server installs
 // it, restarts by itself and the page comes back with the outcome.
 //
@@ -83,7 +83,7 @@ function writeTree(dir: string, files: Files): void {
   }
 }
 
-test('organizer: update the program from the Setup page', async ({ browser }) => {
+test('organizer: update the program from the System page', async ({ browser }) => {
   test.setTimeout(240_000);
   const dir = mkdtempSync(join(tmpdir(), 'tpz-e2e-update-'));
   const install = join(dir, 'install');
@@ -117,7 +117,7 @@ test('organizer: update the program from the Setup page', async ({ browser }) =>
     }
     const page = await context.newPage();
     page.on('pageerror', (e) => console.log(`page error: ${e.message}`));
-    await page.goto(url + '/admin');
+    await page.goto(url + '/admin#system');
     await expect(page.getByTestId('first-start')).toBeVisible();
     await page.getByTestId('signin-name').fill('organizer');
     await page.getByTestId('signin-password').fill('correct horse battery');

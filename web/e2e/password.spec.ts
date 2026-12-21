@@ -1,4 +1,4 @@
-// The organizer's password (21.8): changed from the Setup page with the
+// The organizer's password (21.8): changed from the System page with the
 // current one, which signs the account's other devices out; and set at the
 // server machine with `tpz passwd`, without the current one, while the server
 // runs, which signs out every device.
@@ -12,7 +12,7 @@ async function admin(browser: Browser, server: Server): Promise<Page> {
   const context = await browser.newContext({ viewport: laptop });
   const page = await context.newPage();
   page.on('pageerror', (e) => console.log(`page error: ${e.message}`));
-  await page.goto(server.url + '/admin');
+  await page.goto(server.url + '/admin#system');
   return page;
 }
 

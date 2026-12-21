@@ -86,6 +86,7 @@ select.lang { font: inherit; padding: 6px 10px; border-radius: var(--radius); bo
 .dialog-x { position: absolute; top: 8px; right: 8px; width: 48px; height: 48px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); font: inherit; font-size: 2rem; line-height: 1; cursor: pointer; }
 .dialog-x:hover, .dialog-x:focus { background: var(--bg); color: var(--fg); outline: none; }
 .dialog .actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 16px; }
+.dialog .actions .spacer { flex: 1; }
 .dialog.publish .big-result { font-size: 3rem; font-weight: 700; text-align: center; margin: 12px 0; }
 .dialog.publish .big-name { font-size: 1.6rem; text-align: center; }
 .dialog.publish ul.problems { color: var(--bad); }
@@ -546,10 +547,26 @@ body.display { font-size: 2.2vw; overflow: hidden; }
 /* organizer (laptop) */
 body.organizer { font-size: 15px; }
 .org { display: flex; flex-direction: column; min-height: 100vh; }
-.org-head { display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: var(--panel); border-bottom: 3px solid var(--accent); position: sticky; top: 0; z-index: 5; flex-wrap: wrap; }
-.org-head .brand { font-weight: 700; }
-.org-head nav { display: flex; gap: 4px; flex-wrap: wrap; }
-.org-head nav a { padding: 6px 10px; border-radius: 8px; color: var(--fg); text-decoration: none; }
+/* The header: a bar with the product (the way back to the home page), the
+   competition and its status, and the session; under it the pages, grouped
+   by what the organizer is doing, each group under its name. */
+.org-head { display: flex; flex-direction: column; gap: 6px; padding: 8px 16px; background: var(--panel); border-bottom: 3px solid var(--accent); position: sticky; top: 0; z-index: 5; }
+.org-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.org-bar .spacer { flex: 1; }
+.org-head .brand { font-weight: 700; color: var(--fg); text-decoration: none; white-space: nowrap; }
+.org-head .brand:hover, .org-head .brand:focus { color: var(--accent); }
+.org-head .competition { font-weight: 600; overflow-wrap: anywhere; }
+.org-status { display: inline-flex; align-items: center; gap: 6px; }
+.org-status .status-name { padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); font-size: .9em; }
+.org-status[data-status="running"] .status-name { border-color: var(--ok); color: var(--ok); }
+.org-status[data-status="paused"] .status-name { border-color: var(--warn); background: #fff0cc; color: var(--warn); font-weight: 700; }
+.org-status .btn { min-height: 32px; padding: 2px 12px; }
+.org-head nav { display: flex; gap: 4px 18px; flex-wrap: wrap; align-items: flex-end; }
+.nav-group { display: flex; flex-direction: column; gap: 2px; }
+.nav-group + .nav-group { padding-left: 18px; border-left: 1px solid var(--line); }
+.nav-group-name { padding: 0 10px; color: var(--muted); font-size: .72em; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; line-height: 1.3; }
+.nav-links { display: flex; gap: 4px; flex-wrap: wrap; }
+.org-head nav a { padding: 5px 10px; border-radius: 8px; color: var(--fg); text-decoration: none; white-space: nowrap; }
 .org-head nav a.on { background: var(--accent); color: var(--accent-fg); }
 .nav-badge { display: inline-block; min-width: 1.2em; margin-left: 6px; padding: 0 5px; border-radius: 999px; background: var(--bad); color: #fff; font-size: .8em; font-weight: 700; line-height: 1.5; text-align: center; }
 .org-main { padding: 16px; display: flex; flex-direction: column; gap: 16px; flex: 1; }
@@ -604,6 +621,32 @@ body.organizer { font-size: 15px; }
 .layout.invalid { background: #fff6f5; }
 .assignments { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 6px 0; }
 .timing-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+/* A ring's timing on its card of the operations view (26.1, 26.7): the finish
+   times and breaks in a row, the schedule folded away under them. */
+.ring-timing { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; padding: 8px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.ring-schedule summary { cursor: pointer; color: var(--muted); }
+.ring-schedule[open] summary { margin-bottom: 8px; }
+/* The header stays at the top of the window: a part of a page scrolled to stops under it. */
+/* What the address brings into view stays clear of the header (20.14). */
+.org-main [id] { scroll-margin-top: 130px; }
+.device-actions-row > td { padding: 4px 0 16px 16px; }
+/* The table is wider than its card on a laptop: the actions are a block under the row, not a card whose edge would be cut. */
+.device-actions-row .device-actions { margin: 0; padding: 4px 12px; border: 0; border-left: 3px solid var(--accent); border-radius: 0; box-shadow: none; }
+.board tr.open > td { border-bottom-color: transparent; }
+.board select.place { min-height: 0; padding: 2px 4px; }
+.choice { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.choice input[type="search"] { width: 14em; }
+.entered select { margin-left: 8px; min-height: 0; padding: 2px 4px; max-width: 11em; }
+.import-source summary { cursor: pointer; color: var(--muted); margin: 8px 0; }
+.import-source textarea { width: 100%; }
+.card.waiting h2 { color: var(--muted); }
+.ready-steps { list-style: none; margin: 8px 0; padding: 0; }
+.ready-step { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 7px 0; border-top: 1px solid var(--line); }
+.ready-mark { width: 1.4em; text-align: center; font-weight: 700; color: var(--muted); }
+.ready-step.yes .ready-mark { color: var(--ok); }
+.ready-step.no .ready-mark { color: var(--bad); }
+.ready-label { min-width: 13em; font-weight: 600; }
+.ready-detail { flex: 1; min-width: 12em; }
 @media (max-width: 900px) { .timing-cols { grid-template-columns: 1fr; } }
 .audit-table pre { font-size: .75rem; white-space: pre-wrap; max-width: 600px; }
 .print-codes .codes { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }

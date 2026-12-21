@@ -94,7 +94,7 @@ share, clock jumps and the gaps each device survived, then the thresholds it pro
   does not depend on the venue.
 
 Review the proposal against what the day felt like — an alert that came too late, one that cried
-wolf — and enter the values on the operations view's *Thresholds* tab. They apply at once and are
+wolf — and enter the values on the **System** page, under *Health thresholds*. They apply at once and are
 kept in the competition location across restarts. Then change the defaults in
 `internal/health/health.go` (`DefaultThresholds`) to the agreed values, with the rehearsal's date,
 so that the next competition starts from them.

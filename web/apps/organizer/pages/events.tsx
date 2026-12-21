@@ -5,20 +5,29 @@
 // entries added, moved, reordered, withdrawn and reinstated, their
 // declarations corrected (9.5); split and merge as create plus move
 // (design §7). Every change is live and the current routine is guarded
-// (13.3, 13.4); the last change can be undone (13.9).
+// (13.3, 13.4); the last change can be undone (13.9). The rulesets the
+// events are given stand under the board (3.3–3.6). The address can name an
+// event by its key (`#events/adv-cq`), which opens its card (20.14).
 import type { ComponentChildren } from 'preact';
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { t } from '../../../shared/i18n';
 import { useDraft, useStore } from '../../../shared/store';
 import { Button, Confirm, Modal } from '../../../shared/ui';
 import type { CompetitorRecord, ManageEntry, ManageEvent, ManageRing } from '../../../shared/orgtypes';
 import { rejection } from '../../../sync/sync';
 import type { Answer } from '../../../sync/sync';
-import { command, competitorName, competitorOf, labelCategories, newID, showError, slug, state } from '../org';
+import { command, competitorName, competitorOf, enter, labelCategories, newID, showError, slug, state } from '../org';
+import { useScrollTo } from '../address';
+import { CompetitorChoice } from '../choice';
+import { Rulesets } from './rulesets';
 
 type Pending = { text: string; yes: string; run: (confirm: string) => Promise<unknown>; cancel: () => void; options?: { label: string; confirm: string }[] };
 
-export function EventsPage() {
+/**
+ * `part` is what the address names after the page: an event's key, whose card
+ * is opened and brought into view, or `rulesets` for the part under the board.
+ */
+export function EventsPage(props: { part?: string }) {
   const s = useStore(state);
   const m = s.manage!;
   const rings = (m.rings || []);
@@ -26,9 +35,13 @@ export function EventsPage() {
   const [pending, setPending] = useState<Pending | null>(null);
   const [newRing, setNewRing] = useState('');
   const [newEvent, setNewEvent] = useState<{ ring: string; name: string; ruleset: string; style: string } | null>(null);
+  const named = props.part && props.part !== 'rulesets' ? events.find((e) => e.key === props.part) : undefined;
   // The event whose edit card is open; the card sits under its row.
-  const [selected, setSelected] = useState('');
-  const [showRetired, setShowRetired] = useState(false);
+  const [selected, setSelected] = useState(named ? named.id : '');
+  const [showRetired, setShowRetired] = useState(!!named && named.status !== 'active');
+  // Another event named while the page is open is opened as the first was.
+  useEffect(() => { if (named) { setSelected(named.id); if (named.status !== 'active') setShowRetired(true); } }, [named && named.id]);
+  useScrollTo(props.part === 'rulesets' ? 'rulesets' : named ? 'event-' + named.key : '');
 
   // A command that may need one confirmation (5.4-style, 13.4, 13.6, 3.6).
   // It answers once the organizer has: with the confirmed command's answer, or
@@ -64,6 +77,7 @@ export function EventsPage() {
           <input type="text" placeholder={t('org.events.ring.new')} value={newRing} onInput={(e) => setNewRing((e.target as HTMLInputElement).value)} data-testid="ring-new-name" />
           <Button kind="primary" disabled={!newRing.trim()} onClick={() => { const id = newID('r'); void command('ring.create', id, { id, key: slug(newRing), name: newRing.trim() }); setNewRing(''); }} testid="ring-create">{t('org.events.ring.create')}</Button>
           <label><input type="checkbox" checked={showRetired} onChange={(e) => setShowRetired((e.target as HTMLInputElement).checked)} /> {t('org.roster.retired')}</label>
+          <a href="#rulesets" data-testid="to-rulesets">{t('org.rulesets.title')}</a>
         </div>
         {rings.filter((r) => showRetired || r.status === 'active').map((r, i, all) => (
           <RingBlock key={r.id} ring={r} events={ringEvents(r.id)} allRings={rings} rulesets={m.rulesets || []} first={i === 0} last={i === all.length - 1}
@@ -73,6 +87,7 @@ export function EventsPage() {
             detail={(e) => <EventDetail key={e.id} event={e} rings={rings} rulesets={m.rulesets || []} labels={m.labels} competitors={m.competitors || []} events={events} guarded={guarded} onClose={() => setSelected('')} />} />
         ))}
       </section>
+      <Rulesets />
       {newEvent ? (
         <Modal form onClose={() => setNewEvent(null)} testid="event-form">
           <h2>{t('org.events.event.new')}</h2>
@@ -117,21 +132,22 @@ function RingBlock(props: { ring: ManageRing; events: ManageEvent[]; allRings: M
         <input type="text" value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} data-testid="ring-name" />
         {name !== r.name ? <Button onClick={rename} testid="ring-rename">{t('org.setup.save')}</Button> : null}
         <small class="muted">{r.key} · {r.status}</small>
-        {!props.first && props.prev ? <Button onClick={() => move({ before: props.prev!.id })} testid="ring-up">↑</Button> : null}
-        {!props.last && props.next ? <Button onClick={() => move({ after: props.next!.id })} testid="ring-down">↓</Button> : null}
+        {/* A row that can be moved has both arrows, so that they keep their places down the list; the one with nowhere to go is disabled (20.21). */}
+        <Button disabled={props.first || !props.prev} onClick={() => move({ before: props.prev!.id })} testid="ring-up">↑</Button>
+        <Button disabled={props.last || !props.next} onClick={() => move({ after: props.next!.id })} testid="ring-down">↓</Button>
         {r.status === 'active' ? <Button onClick={retire} testid="ring-retire">{t('org.events.retire')}</Button> : <Button onClick={() => void command('ring.update', r.id, { id: r.id, status: 'active' })}>{t('org.events.reinstate')}</Button>}
         {r.status === 'active' ? <Button kind="primary" onClick={props.onNewEvent} testid="event-new">{t('org.events.event.new')}</Button> : null}
       </div>
       <table class="board">
         <tbody>
           {props.events.map((e, i) => [
-            <tr key={e.id} data-testid={'event-' + e.key} class={`${e.status !== 'active' ? 'retired' : ''} ${props.selected === e.id ? 'open' : ''}`}>
+            <tr key={e.id} data-testid={'event-' + e.key} id={'event-' + e.key} class={`${e.status !== 'active' ? 'retired' : ''} ${props.selected === e.id ? 'open' : ''}`}>
               <td><a href="#events" onClick={(ev) => { ev.preventDefault(); props.onSelect(e); }} data-testid="event-open">{e.name}</a> {e.status !== 'active' ? <small class="muted">({e.status})</small> : null}</td>
               <td class="muted">{e.ruleset.id} v{e.ruleset.version}{e.style ? ' · ' + e.style : ''}</td>
-              <td class="muted">{(e.entries || []).filter((x) => x.status === 'active').length} {t('org.events.entries')}{e.layout && !e.layout.valid ? <span class="bad"> · {t('org.events.layout.invalid')}</span> : null}</td>
+              <td class="muted">{(e.entries || []).filter((x) => x.status === 'active').length} {t('org.events.entries')}{e.layout && !e.layout.valid ? <span class="bad"> · <a href={'#rings/' + r.key} class="bad" data-testid="to-seats">{t('org.events.layout.invalid')}</a></span> : null}</td>
               <td>
-                {i > 0 ? <Button onClick={() => void props.guarded('event.update', e.id, { id: e.id, place: { before: props.events[i - 1].id } })} testid="event-up">↑</Button> : null}
-                {i < props.events.length - 1 ? <Button onClick={() => void props.guarded('event.update', e.id, { id: e.id, place: { after: props.events[i + 1].id } })} testid="event-down">↓</Button> : null}
+                <Button disabled={i === 0} onClick={() => void props.guarded('event.update', e.id, { id: e.id, place: { before: props.events[i - 1].id } })} testid="event-up">↑</Button>
+                <Button disabled={i === props.events.length - 1} onClick={() => void props.guarded('event.update', e.id, { id: e.id, place: { after: props.events[i + 1].id } })} testid="event-down">↓</Button>
               </td>
             </tr>,
             props.selected === e.id ? <tr key={e.id + '/detail'} class="event-detail-row"><td colSpan={4}>{props.detail(e)}</td></tr> : null,
@@ -153,6 +169,7 @@ function EventDetail(props: { event: ManageEvent; rings: ManageRing[]; rulesets:
   const entries = (e.entries || []);
   const active = entries.filter((x) => x.status === 'active');
   const rs = props.rulesets.find((r) => r.id === e.ruleset.id && r.version === e.ruleset.version);
+  const ring = props.rings.find((r) => r.id === e.ring);
   const update = (payload: Record<string, unknown>, undo?: Record<string, unknown>, label?: string) =>
     props.guarded('event.update', e.id, { id: e.id, ...payload }, undo ? { label: label || t('org.undo.edit', { name: e.name }), kind: 'event.update', target: e.id, payload: { id: e.id, ...undo } } : undefined);
   const entryUpdate = (x: ManageEntry, payload: Record<string, unknown>, undo?: Record<string, unknown>, label?: string) =>
@@ -170,11 +187,12 @@ function EventDetail(props: { event: ManageEvent; rings: ManageRing[]; rulesets:
     }
     return true;
   };
-  // An entry's key is its event's and its competitor's, as in a competition file. One already used,
-  // by an entry since moved elsewhere, is left to the server to replace.
-  const entryKey = (competitor: CompetitorRecord): string => {
-    const key = e.key + '/' + competitor.key;
-    return props.events.some((o) => (o.entries || []).some((x) => x.key === key)) ? '' : key;
+  // An entry moved straight to a place in the order (13.2, 20.17): before the entry that stands there when
+  // it moves up, after it when it moves down. Undone, it goes back behind the entry it followed.
+  const moveTo = (x: ManageEntry, i: number, j: number) => {
+    if (j === i || j < 0 || j >= entries.length) return;
+    const back = i > 0 ? { after: entries[i - 1].id } : { before: entries[1].id };
+    void entryUpdate(x, { place: j < i ? { before: entries[j].id } : { after: entries[j].id } }, { place: back }, t('org.undo.move', { name: competitorName(x) }));
   };
   const doSplit = async () => {
     if (!split || !split.name.trim() || !split.entries.size) return;
@@ -225,19 +243,23 @@ function EventDetail(props: { event: ManageEvent; rings: ManageRing[]; rulesets:
             </select></label>
         ))}
       </div>
-      {e.layout && !e.layout.valid ? <p class="bad" data-testid="layout-problem">{t('org.events.layout.invalid')}: {(e.layout.problems || []).join('; ')}</p> : null}
+      {e.layout && !e.layout.valid ? <p class="bad" data-testid="layout-problem">{t('org.events.layout.invalid')}: {(e.layout.problems || []).join('; ')} {ring ? <a href={'#rings/' + ring.key} data-testid="layout-seats">{t('org.events.layout.seats', { ring: ring.name })}</a> : null}</p> : null}
       <h3>{t('org.events.entries')} ({active.length})</h3>
       <table class="board" data-testid="entries">
         <tbody>
           {entries.map((x, i) => (
             <tr key={x.id} data-testid={'entry-' + x.key} class={`${x.status !== 'active' ? 'retired' : ''} ${x.current ? 'current' : ''}`} data-state={x.state}>
-              <td>{i + 1}</td>
+              <td>{x.status === 'active' && entries.length > 1 ? (
+                <select class="place" value={String(i)} onChange={(ev) => moveTo(x, i, Number((ev.target as HTMLSelectElement).value))} data-testid="entry-place" aria-label={t('org.events.place')} title={t('org.events.place')}>
+                  {entries.map((_, j) => <option key={j} value={String(j)}>{j + 1}</option>)}
+                </select>
+              ) : i + 1}</td>
               <td>{competitorName(x)}{bibOf(x)} {x.current ? <strong class="warn">· {t('org.events.on_floor')}</strong> : null}</td>
               <td class="muted">{x.status !== 'active' ? x.status : x.state}{x.result ? ' ' + x.result : ''}{x.has_inputs && x.state !== 'published' ? ' · ' + t('org.events.has_inputs') : ''}</td>
               <td class="muted">{x.declared ? x.declared.join(' | ') : ''}</td>
               <td>
-                {x.status === 'active' && i > 0 ? <Button onClick={() => void entryUpdate(x, { place: { before: entries[i - 1].id } })} testid="entry-up">↑</Button> : null}
-                {x.status === 'active' && i < entries.length - 1 ? <Button onClick={() => void entryUpdate(x, { place: { after: entries[i + 1].id } })} testid="entry-down">↓</Button> : null}
+                {x.status === 'active' ? <Button disabled={i === 0} onClick={() => void entryUpdate(x, { place: { before: entries[i - 1].id } })} testid="entry-up">↑</Button> : null}
+                {x.status === 'active' ? <Button disabled={i === entries.length - 1} onClick={() => void entryUpdate(x, { place: { after: entries[i + 1].id } })} testid="entry-down">↓</Button> : null}
                 {x.status === 'active' ? <Button onClick={() => void entryUpdate(x, { status: 'withdrawn' }, { status: 'active' }, t('org.undo.withdraw', { name: competitorName(x) }))} testid="entry-withdraw">{t('org.events.withdraw')}</Button>
                   : <Button onClick={() => void entryUpdate(x, { status: 'active' }, { status: 'withdrawn' })} testid="entry-reinstate">{t('org.events.reinstate')}</Button>}
                 {x.status === 'active' ? (
@@ -253,11 +275,8 @@ function EventDetail(props: { event: ManageEvent; rings: ManageRing[]; rulesets:
         </tbody>
       </table>
       <div class="row-fields">
-        <select value={addCompetitor} onChange={(ev) => setAddCompetitor((ev.target as HTMLSelectElement).value)} data-testid="entry-add-competitor">
-          <option value="">{t('org.events.add_entry')}</option>
-          {props.competitors.filter((c) => c.status === 'active' && !entries.some((x) => x.competitor === c.id)).map((c) => <option key={c.id} value={c.id}>{c.name}{c.bib ? ' #' + c.bib : ''}</option>)}
-        </select>
-        <Button kind="primary" disabled={!addCompetitor} testid="entry-add" onClick={() => { const id = newID('n'); const comp = props.competitors.find((c) => c.id === addCompetitor)!; void command('entry.create', id, { id, key: entryKey(comp), event: e.id, competitor: addCompetitor }); setAddCompetitor(''); }}>{t('org.events.add')}</Button>
+        <CompetitorChoice competitors={props.competitors.filter((c) => c.status === 'active' && !entries.some((x) => x.competitor === c.id))} value={addCompetitor} onChange={setAddCompetitor} placeholder={t('org.events.add_entry')} testid="entry-add-competitor" />
+        <Button kind="primary" disabled={!addCompetitor} testid="entry-add" onClick={() => { const comp = props.competitors.find((c) => c.id === addCompetitor)!; void enter(e, comp); setAddCompetitor(''); }}>{t('org.events.add')}</Button>
         <span class="spacer" />
         <Button onClick={() => setSplit({ name: e.name + ' B', entries: new Set() })} testid="event-split">{t('org.events.split')}</Button>
         <select value={mergeInto} onChange={(ev) => setMergeInto((ev.target as HTMLSelectElement).value)} data-testid="event-merge-into">
