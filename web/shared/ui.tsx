@@ -10,9 +10,11 @@ import { Store, useStore, useTick } from './store';
 import { formatDuration } from './time';
 import type { Range, Routine } from './types';
 
-export function Button(props: { onClick?: () => void; kind?: 'primary' | 'danger' | 'plain' | 'big'; disabled?: boolean; children: ComponentChildren; testid?: string; class?: string }) {
+export function Button(props: { onClick?: () => void; kind?: 'primary' | 'danger' | 'plain' | 'big'; disabled?: boolean; children: ComponentChildren; testid?: string; class?: string;
+  /** -1 leaves the button out of the Tab order, where Tab goes from one box to the next (8.12). */
+  tabIndex?: number }) {
   return (
-    <button type="button" class={`btn ${props.kind || 'plain'} ${props.class || ''}`} disabled={props.disabled} onClick={props.onClick} data-testid={props.testid}>
+    <button type="button" class={`btn ${props.kind || 'plain'} ${props.class || ''}`} disabled={props.disabled} onClick={props.onClick} data-testid={props.testid} tabIndex={props.tabIndex}>
       {props.children}
     </button>
   );

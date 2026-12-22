@@ -1,6 +1,6 @@
 # Judge's guide
 
-Judging from a tablet or laptop in a ring's judge seat (tasks 28 to 31, 91, 93, 94; Requirements 4, 7, 8, 9,
+Judging from a tablet or laptop in a ring's judge seat (tasks 28 to 31, 91, 93, 94, 103, 104; Requirements 4, 7, 8, 9,
 20). What your screen asks of you depends on the panel your seat sits on for the current event: a
 **score**, **deduction marks** or the **difficulty checklist**. The head judge's guide is
 [head-judge-guide.md](head-judge-guide.md), the timekeeper's [timekeeper-guide.md](timekeeper-guide.md).
@@ -72,7 +72,10 @@ is published (7.8).
 
 1. **Mark** each error as you see it, with the large **Mark** button or the space bar, wherever the
    cursor is. Only the instant is recorded; you do not look away to type (8.1). A double tap counts as
-   one mark. Marking does not wait for the timer: mark whether it is running or not.
+   one mark. Marking does not wait for the timer: mark whether it is running or not. The button
+   flashes for each mark it takes, and a tablet that can buzzes, so you know it was taken without
+   looking down; it stays at the top of the screen, under the header, however far you scroll the
+   marks (8.12).
 2. **Code the marks**, during the routine or after it. Each mark is a row with its time and a code
    box. The time is the time into the routine, as the mark stands on the graph above: `0:42.3` from
    the timer's start, or `+0:12.4` from your first mark while the routine is not being timed (8.10).
@@ -81,7 +84,15 @@ is published (7.8).
    cursor in its box (8.9). Type the code (`70a` is `70A`):
    the code's short name, its technique or the deduction's name, appears on the row, and the cursor moves on to the next mark
    without a code. A code that a longer code begins with waits for Enter. *Not a code in this ruleset*
-   means the table has no such code. **Remove** takes a mark off.
+   means the table has no such code. The Tab key goes from one code box to the next.
+   **On a touch screen**, touching a row opens the **code pad** on that mark (8.13): the digits, the
+   letters the codes use, **Delete** and **Next**. Keys that lead to no code are dimmed. A complete
+   code moves the pad to the next mark without one; **Next** skips a mark for now. When every mark has
+   a code the pad stays, dimmed, until you close it with **×**; touch a row to correct its code. The
+   pad does not open for a mouse.
+   **Remove** takes a mark off. It stays where it was as a faint row reading *Removed*, with its
+   time, its code and **Undo**, which puts it back exactly as it was (8.12). The removed rows are
+   on your device only, and go when you submit.
 3. Above the rows, a **time graph** shows your own marks along the routine: an empty circle is a mark
    without a code, a filled one carries its code (8.10). You see nothing of the other judges' marks.
 4. **Codes**, at the side, is the printed code sheet on screen (8.11): the codes of this event's
@@ -91,7 +102,8 @@ is published (7.8).
    beside the marks; on a narrow one it opens over the screen. Its button shows and hides it.
 5. **Submit** when the routine has ended and every mark has a code. The button says what it waits
    for: *Submit after the routine* while the timer is running, *Submit (2 without a code)* while marks
-   lack one (8.8). A routine with no errors is submitted with no marks. Marks without a code count
+   lack one, and then what it submits, *Submit (3 deductions)* (8.8). A routine with no errors is
+   submitted with no marks: *Submit (no deductions)*. Marks without a code count
    for nothing (8.6).
 
 Once you submit, the button reads **Done** and your marks are **locked**: no **Mark**, no code boxes, no

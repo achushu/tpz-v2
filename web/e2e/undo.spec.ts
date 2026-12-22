@@ -278,7 +278,7 @@ test('marks lock at Done: Submit waits for the timer, and the marks are read-onl
     };
 
     // ---- while the routine is timed, Submit is held back, whatever the marks ----
-    await expect(a1.getByTestId('done')).toHaveText('Submit');
+    await expect(a1.getByTestId('done')).toHaveText('Submit (no deductions)');
     await tk!.getByTestId('start').click();
     for (const page of [a1, a3]) {
       await expect(page.getByTestId('done')).toBeDisabled();
@@ -291,12 +291,12 @@ test('marks lock at Done: Submit waits for the timer, and the marks are read-onl
     await offline(a3);
     await tk!.locator('[data-testid^="stop-"]').click();
     await expect(a1.getByTestId('done')).toBeEnabled();
-    await expect(a1.getByTestId('done')).toHaveText('Submit');
+    await expect(a1.getByTestId('done')).toHaveText('Submit (1 deduction)');
     await expect(a3.getByTestId('done')).toBeDisabled();
     await expect(a3.getByTestId('done')).toHaveText('Submit after the routine');
     await online(a3);
     await expect(a3.getByTestId('done')).toBeEnabled();
-    await expect(a3.getByTestId('done')).toHaveText('Submit');
+    await expect(a3.getByTestId('done')).toHaveText('Submit (1 deduction)');
 
     // ---- Done: the marks are read-only, and the space bar marks nothing ----
     await a1.getByTestId('done').click();

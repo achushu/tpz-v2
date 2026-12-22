@@ -119,10 +119,15 @@ select.lang { font: inherit; padding: 6px 10px; border-radius: var(--radius); bo
 .keypad .value.refused { border-color: var(--bad); background: #f8d7d5; transition: none; }
 .keypad.keyboard .value { box-shadow: inset 0 0 0 3px var(--fg); }
 .keypad .keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.keypad .key { min-height: 64px; font-family: inherit; font-size: 1.6rem; border-radius: var(--radius); border: 2px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; transition: background-color .15s, border-color .15s, color .15s, transform .15s; }
-.keypad .key:disabled { cursor: default; }
+.code-pad .key { min-height: 0; padding: 0; }
+.keypad .key, .code-pad .key { font-family: inherit; font-size: 1.6rem; border-radius: var(--radius); border: 2px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; transition: background-color .15s, border-color .15s, color .15s, transform .15s; }
+.keypad .key { min-height: 64px; }
+.keypad .key:disabled, .code-pad .key:disabled { cursor: default; }
+.code-pad .key:disabled { opacity: .3; }
+.code-pad .key.pad-delete, .code-pad .key.pad-next { font-size: 1rem; }
+.code-pad .key.pad-close { flex: none; width: 48px; height: 44px; }
 /* a key under the finger, or just typed on a keyboard, takes the accent colour and sinks a little */
-.keypad .key:active:not(:disabled), .keypad .key.pressed { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); transform: scale(.96); transition: none; }
+.keypad .key:active:not(:disabled), .keypad .key.pressed, .code-pad .key:active:not(:disabled) { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); transform: scale(.96); transition: none; }
 .keypad .value .key.back:active:not(:disabled), .keypad .value .key.back.pressed { background: var(--line); color: var(--fg); transform: none; }
 .keypad .key.clear { font-size: 1.1rem; }
 .keypad .key.zero { grid-column: span 2; }
@@ -164,8 +169,29 @@ select.lang { font: inherit; padding: 6px 10px; border-radius: var(--radius); bo
 .comparison.collapsed { padding: 4px 10px; justify-content: flex-start; border-color: var(--line); }
 
 /* timed marks (8) */
-.marks-view { display: flex; flex-direction: column; gap: 12px; flex: 1; }
-.mark-button { min-height: 160px; font-size: 2.4rem; }
+.marks-view { display: flex; flex-direction: column; gap: 12px; flex: 1; --mark-height: 160px; }
+.mark-button { min-height: var(--mark-height); font-size: 2.4rem; }
+/* Mark stays in view while the marks under it are scrolled (8.12), under the shell's header, whose
+   height is measured (--edge-top; useShellEdges on the screen). The bar has the card's own
+   background, so that nothing shows through a button that is disabled; a row brought into view
+   stops under it, not behind it. On a screen with little height the
+   button gives the rows more of it. */
+.marks-screen, .marks-view, .mark-bar { background: inherit; }
+.mark-bar { position: sticky; top: var(--edge-top, 0px); z-index: 3; display: flex; flex-direction: column; padding: 6px 0; margin: -6px 0; }
+.mark { scroll-margin-top: calc(var(--edge-top, 0px) + var(--mark-height) + 20px); }
+@media (max-height: 560px) { .marks-view { --mark-height: 96px; } .mark-button { font-size: 1.8rem; } }
+/* A mark taken is seen without being looked at (8.12): the button flashes once for each one. Two
+   names for one animation, so that the next mark starts it again. A change of colour and no
+   movement, so it is the same where motion is reduced. */
+.mark-button.took-a { animation: took-a .3s ease-out; }
+.mark-button.took-b { animation: took-b .3s ease-out; }
+@keyframes took-a { 0% { background: var(--accent-fg); color: var(--accent); box-shadow: 0 0 0 6px var(--accent); } }
+@keyframes took-b { 0% { background: var(--accent-fg); color: var(--accent); box-shadow: 0 0 0 6px var(--accent); } }
+/* A press the clock could not time: the warning answers it. */
+.warn.untimed-a { animation: untimed-a .5s ease-out; }
+.warn.untimed-b { animation: untimed-b .5s ease-out; }
+@keyframes untimed-a { 0% { background: var(--warn); color: #fff; } }
+@keyframes untimed-b { 0% { background: var(--warn); color: #fff; } }
 .mark-list { display: flex; flex-direction: column; gap: 8px; }
 .mark { display: grid; grid-template-columns: auto auto 1fr auto; gap: 10px; align-items: center; padding: 8px 10px; border: 2px solid var(--line); border-radius: var(--radius); background: var(--panel); }
 .mark.uncoded { border-color: var(--warn); }
@@ -183,6 +209,27 @@ select.lang { font: inherit; padding: 6px 10px; border-radius: var(--radius); bo
 .mark .hint.outside { color: var(--warn); }
 .mark .desc { grid-column: 1 / -1; color: var(--muted); font-size: .9rem; }
 .mark .desc.unknown { color: var(--bad); }
+/* A removed mark, kept with its Undo until Done (8.12): set apart from the marks that count. */
+.mark.removed { cursor: default; border-style: dashed; background: transparent; color: var(--muted); }
+/* The code pad (8.13): one size everywhere. On a tall screen it stands under the rows, over the
+   shell's notices while they are scrolled; on a short one beside the rows, or under the chart where
+   that is shown. */
+.mark-body { display: flex; align-items: stretch; gap: 12px; flex: 1; min-width: 0; }
+.mark-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.mark.on-pad { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent); }
+.has-pad .mark { scroll-margin-bottom: calc(var(--edge-bottom, 0px) + 12px); }
+.has-pad.pad-under .mark { scroll-margin-bottom: calc(var(--edge-bottom, 0px) + 330px); }
+.code-pad { flex: none; box-sizing: border-box; width: 320px; max-width: 100%; padding: 6px; border: 2px solid var(--line); border-radius: var(--radius); background: var(--bg); display: flex; flex-direction: column; gap: 8px; user-select: none; }
+.code-pad.under, .code-pad.beside { position: sticky; bottom: var(--edge-bottom, 0px); z-index: 2; }
+.code-pad.under { align-self: center; }
+.code-pad.beside { align-self: flex-end; }
+.code-pad.chart { margin: 8px 0 0 6px; width: auto; }
+.pad-head { display: flex; align-items: center; gap: 8px; height: 44px; }
+.pad-which { flex: 1; min-width: 0; font-size: .95rem; }
+.pad-value { font-size: 1.6rem; min-width: 2.6em; min-height: 40px; line-height: 40px; padding: 0 8px; text-align: center; border-radius: 8px; border: 2px solid var(--line); background: var(--panel); }
+.pad-keys { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: var(--tap); gap: 8px; }
+.pad-delete { grid-row: 1 / 3; grid-column: 4; }
+.pad-next { grid-row: 3 / 5; grid-column: 4; }
 .done { min-height: 72px; font-size: 1.3rem; }
 /* the judge's own time graph (8.10): one line, between the Mark button and the list */
 .marks-view .mark-graph.own { margin: 0; }
@@ -207,6 +254,10 @@ select.lang { font: inherit; padding: 6px 10px; border-radius: var(--radius); bo
 .ref-chevron { font-size: 1.2rem; line-height: 1; }
 .ref-body { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; border: 2px solid var(--line); border-radius: var(--radius); background: var(--panel); margin-left: 6px; overflow: hidden; }
 .ref-side.narrow .ref-body { margin: 0 6px 0 0; }
+.ref-column { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+/* With the code pad under it (8.13) the column has its whole height, so that the pad keeps its place
+   however long the chart is, and the chart scrolls in what is left. */
+.ref-side.wide.shown.has-foot { height: calc(100vh - var(--edge-top, 0px) - var(--edge-bottom, 16px) - 8px); }
 .ref-chart { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .ref-list { overflow-y: auto; min-height: 0; flex: 1; padding: 4px 8px 8px; }
 .ref-section h4 { margin: 10px 0 4px; font-size: .8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; position: sticky; top: 0; background: var(--panel); padding: 2px 0; }

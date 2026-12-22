@@ -547,7 +547,7 @@ test('a code typed again before the server has caught up', async ({ browser }) =
     }
     await expect(point).toHaveAttribute('data-code', '');
     expect(await submit.isEnabled()).toBe(true);
-    await expect(submit).toHaveText('Submit');
+    await expect(submit).toHaveText('Submit (1 deduction)');
     await submit.click();
     while (held.length) deliver(held.shift()!);
     holding = false;

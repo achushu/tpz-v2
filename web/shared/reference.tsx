@@ -28,6 +28,17 @@ export function useWide(min: number, landscape?: boolean): boolean {
   return wide;
 }
 
+/** Whether the screen is at most `max` pixels high: too short for the code pad under the marks (8.13). */
+export function useShort(max: number): boolean {
+  const [short, setShort] = useState(() => window.innerHeight <= max);
+  useEffect(() => {
+    const on = () => setShort(window.innerHeight <= max);
+    window.addEventListener('resize', on);
+    return () => window.removeEventListener('resize', on);
+  }, [max]);
+  return short;
+}
+
 function readShown(key: string): boolean | null {
   try { const v = localStorage.getItem(key); return v === '1' ? true : v === '0' ? false : null; } catch { return null; }
 }
@@ -90,6 +101,12 @@ export function useShellEdges(side: { current: HTMLElement | null }): void {
   }, []);
 }
 
+/** Whether an application's sidebar opens shown beside the content on a wide screen: as it was last left. */
+export function startsShown(app: 'device' | 'head'): boolean {
+  const kept = readShown('tpz-reference-' + app);
+  return kept === null ? true : kept;
+}
+
 /**
  * The sidebar a reference chart stands in, at the right of the content. Only
  * its button shows and hides it: nothing typed, touched elsewhere or sent by
@@ -106,9 +123,11 @@ export function useShellEdges(side: { current: HTMLElement | null }): void {
  * hidden, between the shell's header and its notices (`useShellEdges`): the
  * whole chart and its button stay in view under a long page.
  */
-export function Sidebar(props: { app: 'device' | 'head'; wide: boolean; show: string; hide: string; children: ComponentChildren; onShown?: (shown: boolean) => void }) {
+export function Sidebar(props: { app: 'device' | 'head'; wide: boolean; show: string; hide: string; children: ComponentChildren; onShown?: (shown: boolean) => void;
+  /** What stands under the chart in its column, which the chart makes room for: the code pad (8.13). */
+  foot?: ComponentChildren }) {
   const key = 'tpz-reference-' + props.app;
-  const [onWide, setOnWide] = useState(() => { const kept = readShown(key); return kept === null ? true : kept; });
+  const [onWide, setOnWide] = useState(() => startsShown(props.app));
   const [onNarrow, setOnNarrow] = useState(false);
   const shown = props.wide ? onWide : onNarrow;
   const side = useRef<HTMLElement>(null);
@@ -118,14 +137,19 @@ export function Sidebar(props: { app: 'device' | 'head'; wide: boolean; show: st
     if (props.onShown) props.onShown(!shown);
   };
   return (
-    <aside ref={side} class={`ref-side ${shown ? 'shown' : 'hidden'} ${props.wide ? 'wide' : 'narrow'}`} data-testid="sidebar" data-shown={shown ? 'true' : 'false'}>
+    <aside ref={side} class={`ref-side ${shown ? 'shown' : 'hidden'} ${props.wide ? 'wide' : 'narrow'} ${props.foot ? 'has-foot' : ''}`} data-testid="sidebar" data-shown={shown ? 'true' : 'false'}>
       <div class="ref-strip">
         <Button class="ref-toggle" onClick={toggle} testid="sidebar-toggle">
           <span class="ref-chevron" aria-hidden="true">{shown ? '›' : '‹'}</span>
           <span>{shown ? props.hide : props.show}</span>
         </Button>
       </div>
-      {shown ? <div class="ref-body" data-testid="sidebar-body">{props.children}</div> : null}
+      {shown ? (
+        <div class="ref-column">
+          <div class="ref-body" data-testid="sidebar-body">{props.children}</div>
+          {props.foot}
+        </div>
+      ) : null}
     </aside>
   );
 }

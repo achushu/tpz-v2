@@ -33,27 +33,59 @@
 // the graph (8.10, task 94): from the timer's start, or without one from the
 // judge's own first mark. When the timer is stopped while marks lack a code,
 // the first of them is brought into view and marked out, and takes the cursor
-// where the judge has used a key on this routine (8.9): on a tablet without a
-// keyboard the cursor would open the on-screen one over Mark, under a judge
-// who may still be watching.
+// where the judge has used a key on this routine (8.9). Nothing moves while the
+// code pad is on a mark, since the judge is coding already.
 //
 // Beside the marks stands the chart of the codes that apply to the routine's
 // event style (8.11, shared/reference.tsx): a sidebar the judge shows and
 // hides, which follows what is typed in a code box and fills nothing.
+//
+// Four things keep a mark from being lost under a judge who is watching the
+// floor (8.12, task 103). Mark stays in view while the marks under it are
+// scrolled, under the shell's header. A mark taken is confirmed by a flash of
+// the button and, where the device has one, a short buzz; a press the clock
+// could not time is answered with the warning's flash and a longer buzz. A
+// removed mark is removed on the server at once, as before, and stays on this
+// screen as a row with Undo until Done is given or the routine leaves the
+// screen: Undo sends it again as a new mark with the instant and the code it
+// had, since the instant cannot be made a second time. The removed rows are
+// this device's alone and are gone with a reload. And Tab goes from one code
+// box to the next: Remove and Undo are not stops on the way, so that Enter
+// after a Tab never removes a mark.
+//
+// A mark touched opens the code pad on it (8.13, task 104; codepad.tsx), and no
+// code box calls the device's own keyboard. The pad follows the mark being
+// coded, however that came to be, and its keys go the way of a typed code
+// (setCode). It stays up until its × when the last code is in: closing by
+// itself it would bring Submit, enabled by that same code, under the finger.
+// Submit says how many deductions it submits, and that there are none.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { nameOf, t } from '../../shared/i18n';
 import { sync } from '../../shared/device';
+import { CodePad } from './codepad';
 import { appliesTo, codeHasLonger, codeHint, definition, findCode, rulesetsLoaded, styleGroupOf } from '../../shared/ruleset';
 import { useStore, useTick } from '../../shared/store';
 import { between, wallTime } from '../../shared/time';
 import { MarkGraph, markClock } from '../../shared/markgraph';
-import { CodeChart, OutsideSign, Sidebar, useWide } from '../../shared/reference';
+import { CodeChart, OutsideSign, Sidebar, startsShown, useShellEdges, useShort, useWide } from '../../shared/reference';
 import { Button } from '../../shared/ui';
 import type { Mark, MarkTimeline, Panel, Routine } from '../../shared/types';
 import { rejection } from '../../sync/sync';
 import { AskReopen } from './ask';
 
 const debounceMs = 300;
+/** How long Submit takes no press after the pad's ×, where it can come up under the finger (8.13). */
+const afterCloseMs = 500;
+
+/** A buzz where the device has one (a tablet): asked for, never needed (D16). */
+function buzz(pattern: number | number[]): void {
+  try { if (typeof navigator.vibrate === 'function') navigator.vibrate(pattern); } catch { /* no buzz on this device */ }
+}
+
+/** A mark removed on this device (8.12): what Undo sends again. */
+interface Removed { mark: Mark; code: string }
+
+const newMarkID = () => 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 export function TimedMarks(props: { routine: Routine; panel: Panel; position: string }) {
   const { routine, panel } = props;
@@ -83,8 +115,21 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
   const keyboardSeen = useRef(false);
   // The mark brought forward at the timer's stop, for a moment.
   const [forward, setForward] = useState('');
+  // The marks removed here, each with its Undo until Done is given (8.12).
+  const [removed, setRemoved] = useState<Removed[]>([]);
+  // Marks taken and presses the clock could not time, counted so that each one shows (8.12).
+  const [taken, setTaken] = useState(0);
+  const [untimed, setUntimed] = useState(0);
 
-  useEffect(() => { keyboardSeen.current = false; setForward(''); sentCodes.current = {}; setLocal({}); setCodes({}); setDoneStatus(''); setFailed({}); wasDone.current = false; setReopened(false); }, [routine.entry]);
+  // The code pad (8.13): closed (null), on a mark, or on none ('').
+  const [pad, setPad] = useState<string | null>(null);
+  const padClosed = useRef(-Infinity);
+  // The pointer that last went down on a row was a finger or a pen.
+  const touched = useRef(false);
+
+  useEffect(() => { keyboardSeen.current = false; setPad(null); setForward(''); sentCodes.current = {}; setLocal({}); setCodes({}); setDoneStatus(''); setFailed({}); wasDone.current = false; setReopened(false); setRemoved([]); setTaken(0); setUntimed(0); }, [routine.entry]);
+  // What is submitted is what stands: the removed marks have no Undo after Done.
+  useEffect(() => { if (done) setRemoved([]); }, [done]);
   // Acknowledged marks leave the local list.
   useEffect(() => {
     const ids = new Set(serverMarks.map((m) => m.id));
@@ -102,22 +147,38 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
   // An estimate, fresh or held through a network gap, is all a mark needs (8.1).
   const ready = s.markInstant() !== null;
   const root = useRef<HTMLDivElement>(null);
+  // Mark keeps its place under the shell's header, whose height is measured (8.12).
+  useShellEdges(root);
   // The code box the chart follows (8.11): the one with the focus, and the
   // one that last had it for a chart opened over the whole of a narrow screen.
   const [box, setBox] = useState<{ id: string; focused: boolean }>({ id: '', focused: false });
   const wide = useWide(1024, true);
+  // Where the pad stands: a screen this short has no room for it under the rows.
+  const short = useShort(899);
+  const [chartShown, setChartShown] = useState(() => startsShown('device'));
+  // Locked marks have no pad, and a refused Done gives them back without it.
+  useEffect(() => { if (!editable) setPad(null); }, [editable]);
 
   const mark = async () => {
     const now = performance.now();
     if (now - lastTap.current < debounceMs) return; // an accidental double-tap is one mark (8.1)
     lastTap.current = now;
     const at = s.markInstant();
-    if (!at) return;
-    const id = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    // The button is disabled then; the space bar is answered, so that it is not pressed again for nothing.
+    if (!at) { setUntimed((n) => n + 1); buzz([60, 40, 60]); return; }
+    setTaken((n) => n + 1);
+    buzz(30);
+    await add(at, '');
+  };
+
+  // A mark on its way to the server, in the list at once (16.4): one just made, or one put back (8.12).
+  const add = async (at: Mark['at'], code: string) => {
+    const id = newMarkID();
     const rowID = `${routine.entry}/${props.position.replace(/^[A-Za-z]+/, '')}/${id}`;
     const m: Mark = { id: rowID, entry: routine.entry, panel: panel.id, position: props.position, at };
+    if (code) m.code = code;
     setLocal((l) => ({ ...l, [rowID]: { mark: m, status: 'sending' } }));
-    const a = await s.command('mark.add', routine.entry, { entry: routine.entry, mark: id, at });
+    const a = await s.command('mark.add', routine.entry, code ? { entry: routine.entry, mark: id, at, code } : { entry: routine.entry, mark: id, at });
     if (!a.accepted) setLocal((l) => ({ ...l, [rowID]: { mark: m, status: 'failed', reason: rejection(a) } }));
   };
 
@@ -138,22 +199,41 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
     else setFailed((f) => { const o = { ...f }; delete o[m.id]; return o; });
   };
 
+  // Removed on the server at once, and kept here with its instant and its code for Undo (8.12).
   const remove = async (m: Mark) => {
     const markID = m.id.split('/').pop()!;
+    // A mark the server refused was never recorded: there is nothing to remove there or to put back.
+    const refusedMark = local[m.id] && local[m.id].status === 'failed';
     setLocal((l) => { const o = { ...l }; delete o[m.id]; return o; });
+    if (refusedMark) return;
+    const code = sentCodes.current[m.id] ?? m.code ?? '';
+    setRemoved((l) => l.filter((x) => x.mark.id !== m.id).concat([{ mark: m, code }]));
     const a = await s.command('mark.remove', routine.entry, { entry: routine.entry, mark: markID });
-    if (!a.accepted) setFailed((f) => ({ ...f, [m.id]: rejection(a) }));
+    if (a.accepted) return;
+    // Still recorded: the row is back as it was, with the reason.
+    setRemoved((l) => l.filter((x) => x.mark.id !== m.id));
+    setFailed((f) => ({ ...f, [m.id]: rejection(a) }));
+  };
+
+  // Undo: the removed mark again, as a new one with the instant and the code it had (8.12).
+  const restore = (r: Removed) => {
+    setRemoved((l) => l.filter((x) => x.mark.id !== r.mark.id));
+    void add(r.mark.at, r.code);
   };
 
   const giveDone = async () => {
+    if (performance.now() - padClosed.current < afterCloseMs) return;
     setDoneStatus('sending');
     const a = await s.command('marks.done', routine.entry, { entry: routine.entry });
     setDoneStatus(a.accepted ? '' : rejection(a));
   };
 
-  const all: { mark: Mark; local?: { status: 'sending' | 'failed'; reason?: string } }[] = serverMarks.map((m) => ({ mark: m }));
+  // A removed mark is off the list from the press, whatever the server's view still shows (16.4).
+  const gone = new Set(removed.map((r) => r.mark.id));
+  const all: { mark: Mark; local?: { status: 'sending' | 'failed'; reason?: string } }[] = serverMarks.filter((m) => !gone.has(m.id)).map((m) => ({ mark: m }));
   for (const k of Object.keys(local)) if (!serverMarks.some((m) => m.id === k)) all.push({ mark: local[k].mark, local: local[k] });
-  all.sort((a, b) => a.mark.at.mono - b.mark.at.mono || a.mark.at.wall.localeCompare(b.mark.at.wall));
+  const inTime = (a: Mark, b: Mark) => a.at.mono - b.at.mono || a.at.wall.localeCompare(b.at.wall);
+  all.sort((a, b) => inTime(a.mark, b.mark));
   // A mark has its code when the box shows the one the server has, or the one last sent and not
   // refused. The server's view may be older than what was sent: a code deleted and typed again is
   // followed by the view without it, which must not take Submit back under the judge's finger.
@@ -163,23 +243,37 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
     if (shown === undefined || shown === m.code) return !!m.code;
     return shown !== '' && shown === sentCodes.current[m.id];
   };
-  const uncoded = serverMarks.filter((m) => !coded(m)).length + Object.keys(local).length;
+  const uncoded = serverMarks.filter((m) => !gone.has(m.id) && !coded(m)).length + Object.keys(local).length;
 
   const valueOf = (m: Mark) => (codes[m.id] !== undefined ? codes[m.id] : (m.code || ''));
-  // Moves the cursor to the next mark that still needs a code, looking down
-  // the list from the one just coded and then from the top.
-  const focusNext = (from: string) => {
-    const i = all.findIndex((x) => x.mark.id === from);
-    if (i < 0 || !root.current) return;
-    const inputs = root.current.querySelectorAll<HTMLInputElement>('[data-testid="mark-code"]');
-    for (let k = 1; k < all.length; k++) {
-      const j = (i + k) % all.length;
-      const value = valueOf(all[j].mark);
-      if (def && value && findCode(def, panel.codes || '', value)) continue;
-      if (inputs[j]) inputs[j].focus();
-      return;
-    }
+  // Whether a mark still needs a code typed: its box holds no code of the table, or the server
+  // refused the one it holds. A code on its way counts, so that coding goes on offline (8.13).
+  const lacking = (m: Mark): boolean => {
+    const value = valueOf(m);
+    return !(def && value && findCode(def, panel.codes || '', value)) || (!!failed[m.id] && !coded(m));
   };
+  // The next mark that still needs a code, looking down the list from one and then from the top;
+  // from no mark, the first. -1 where there is no other.
+  const nextLacking = (from: string): number => {
+    const i = all.findIndex((x) => x.mark.id === from);
+    for (let k = 1; k <= all.length; k++) {
+      const j = (i + k) % all.length;
+      if (j !== i && lacking(all[j].mark)) return j;
+    }
+    return -1;
+  };
+  // Moves the cursor there, and the pad with it where it is open.
+  const focusNext = (from: string) => {
+    const j = nextLacking(from);
+    setPad((p) => (p === null ? null : j < 0 ? '' : all[j].mark.id));
+    if (j < 0 || !root.current) return;
+    const input = root.current.querySelectorAll<HTMLInputElement>('[data-testid="mark-code"]')[j];
+    if (input) input.focus();
+  };
+  // The pad goes to a mark being coded, if it is open.
+  const follow = (m: Mark) => setPad((p) => (p === null ? null : m.id));
+  const padAt = editable && pad ? all.findIndex((x) => x.mark.id === pad) : -1;
+  const padMark = padAt < 0 ? null : all[padAt].mark;
 
   // The space bar is the mark key wherever the focus is on this screen: in a
   // code box (no code has a space), on a button here, or nowhere. The chart
@@ -208,8 +302,11 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
     return () => { document.removeEventListener('keydown', onKey); document.removeEventListener('keyup', onKey); };
   }, []);
 
-  const focusCode = (e: MouseEvent) => {
-    if ((e.target as Element).closest('button, input')) return;
+  const focusCode = (e: MouseEvent, m: Mark) => {
+    if ((e.target as Element).closest('button')) return;
+    // A finger or a pen opens the pad; a mouse has a keyboard beside it, and opens none (8.13).
+    if (touched.current && editable && def) setPad(m.id); else follow(m);
+    if ((e.target as Element).closest('input')) return;
     const input = (e.currentTarget as Element).querySelector('input');
     if (input) input.focus();
   };
@@ -220,14 +317,16 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
   // view, marked out. A page that opens on a stopped timer, a stop taken again and a reset are no
   // such moment, and a cursor the judge put in a code box stays there.
   const wasTiming = useRef({ entry: routine.entry, timing });
-  const atStop = useRef({ all, coded, editable, wide });
-  atStop.current = { all, coded, editable, wide };
+  const atStop = useRef({ all, coded, editable, wide, padMark });
+  atStop.current = { all, coded, editable, wide, padMark };
   useEffect(() => {
     // Another routine on the floor is no stop of this one's timer.
     const before = wasTiming.current.entry === routine.entry && wasTiming.current.timing;
     wasTiming.current = { entry: routine.entry, timing };
     const now = atStop.current;
     if (!before || timing || !(routine.timer && routine.timer.stop) || !now.editable || !root.current) return;
+    // With the pad on a mark the judge is coding already, and the pad goes on to the others (8.13).
+    if (now.padMark) return;
     const active = document.activeElement;
     if (active && active.getAttribute('data-testid') === 'mark-code') return;
     // A chart open over the whole of a narrow screen is what the judge is looking at.
@@ -252,6 +351,7 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
   // them the marks made here that it has not acknowledged yet, each placed from its instant
   // against the timer's start or, without one, against a mark the server has placed.
   const position = props.position.slice(panel.id.length);
+  const offsets: Record<string, number> = {};
   const served = (routine.mark_timelines || []).find((x) => x.panel === panel.id);
   let timeline: MarkTimeline | null = null;
   if (served) {
@@ -259,33 +359,72 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
     const waiting = all.filter((x) => x.local).map((x) => x.mark);
     const start = served.timed && routine.timer && routine.timer.start ? routine.timer.start : null;
     const anchor = placed.length ? serverMarks.find((m) => m.id === placed[0].id) : undefined;
-    const offsetOf = (m: Mark): number => {
+    const offsetOf = (m: Mark): number | undefined => {
       if (start) return between(start, m.at) * 1e6;
       if (anchor) return placed[0].offset + between(anchor.at, m.at) * 1e6;
-      return between(waiting[0].at, m.at) * 1e6;
+      return waiting.length ? between(waiting[0].at, m.at) * 1e6 : undefined;
     };
-    timeline = { ...served, marks: placed.concat(waiting.map((m) => ({ id: m.id, position, offset: offsetOf(m) }))) };
+    timeline = { ...served, marks: placed.filter((x) => !gone.has(x.id)).concat(waiting.map((m) => ({ id: m.id, position, offset: offsetOf(m) as number }))) };
+    // A removed mark has no circle; its row reads the time it had, against the same start.
+    for (const r of removed) { const at = offsetOf(r.mark); if (at !== undefined) offsets[r.mark.id] = at; }
   }
 
   // Each row's time is its circle's (8.10): the offsets the graph is drawn from, by mark.
-  const offsets: Record<string, number> = {};
   if (timeline) for (const m of timeline.marks || []) offsets[m.id] = m.offset;
+  // Without a time line for the panel a row keeps the time of day, so that it is never empty.
+  const timeOf = (m: Mark): string => {
+    const at = offsets[m.id];
+    return at === undefined ? t('marks.at', { time: wallTime(m.at) }) : t('marks.into', { time: markClock(at, !timeline!.timed) });
+  };
+  // The rows in time order: the marks, and between them the removed ones while they can be put back.
+  const rows: { at: Mark; live?: number; removed?: Removed }[] = all.map((x, i) => ({ at: x.mark, live: i }));
+  if (editable) for (const r of removed) rows.push({ at: r.mark, removed: r });
+  rows.sort((a, b) => inTime(a.at, b.at));
 
   const boxMark = box.id ? all.find((x) => x.mark.id === box.id) : undefined;
-  const typed = boxMark && (box.focused || !wide) ? valueOf(boxMark.mark) : '';
+  const typed = padMark ? valueOf(padMark) : boxMark && (box.focused || !wide) ? valueOf(boxMark.mark) : '';
   const chart = def && panel.codes && def['code-tables'] && def['code-tables'][panel.codes];
+  const place = !short ? 'under' : chart && wide && chartShown ? 'chart' : 'beside';
+  // The row being coded stays in view between Mark and the pad, also when the tablet is turned.
+  useEffect(() => {
+    if (!padMark || !root.current) return;
+    const row = root.current.querySelectorAll<HTMLElement>('[data-testid="mark-row"]')[padAt];
+    if (row && row.scrollIntoView) row.scrollIntoView({ block: 'nearest' });
+  }, [padMark ? padMark.id : '', place, window.innerHeight]);
+  const codePad = def && editable && pad !== null ? (
+    <CodePad def={def} table={panel.codes || ''} place={place} all={all.length > 0 && !all.some((x) => lacking(x.mark))} more={nextLacking(padMark ? padMark.id : '') >= 0}
+      mark={padMark ? { n: padAt + 1, time: timeOf(padMark), value: valueOf(padMark) } : null}
+      onValue={(v) => { if (padMark) void setCode(padMark, v); }} onNext={() => focusNext(padMark ? padMark.id : '')}
+      onClose={() => { padClosed.current = performance.now(); setPad(null); }} />
+  ) : null;
 
   return (
-    <div class={`marks-screen ${chart ? 'has-ref' : ''}`} data-testid="marks" ref={root}>
+    <div class={`marks-screen ${chart ? 'has-ref' : ''} ${codePad ? 'has-pad pad-' + place : ''}`} data-testid="marks" ref={root}>
     <div class="marks-view">
       {editable ? (
-        <Button kind="primary" class="mark-button" disabled={!ready} onClick={() => void mark()} testid="mark">{t('marks.mark')}</Button>
+        <div class="mark-bar" data-testid="mark-bar" data-taken={taken}>
+          <Button kind="primary" class={`mark-button ${taken ? (taken % 2 ? 'took-a' : 'took-b') : ''}`} disabled={!ready} onClick={() => void mark()} testid="mark">{t('marks.mark')}</Button>
+        </div>
       ) : null}
-      {!ready && editable ? <p class="warn" data-testid="marks-not-ready">{t('marks.not-ready')}</p> : null}
-      <div class="muted" data-testid="marks-count">{all.length ? t('marks.count', { n: all.length }) : t('marks.none')}{uncoded ? ' · ' + t('marks.uncoded', { n: uncoded }) : ''}</div>
+      {!ready && editable ? <p class={`warn ${untimed ? (untimed % 2 ? 'untimed-a' : 'untimed-b') : ''}`} data-testid="marks-not-ready">{t('marks.not-ready')}</p> : null}
+      <div class="mark-body">
+      <div class="mark-main">
       {timeline ? <MarkGraph timeline={timeline} own={position} /> : null}
       <div class="mark-list">
-        {all.map((x, i) => {
+        {rows.map((row) => {
+          if (row.removed) {
+            const r = row.removed;
+            return (
+              <div class="mark removed" key={'removed ' + r.mark.id} data-testid="mark-removed" data-code={r.code}>
+                <span class="n" aria-hidden="true">–</span>
+                <span class="at"><span data-testid="mark-removed-time">{timeOf(r.mark)}</span></span>
+                <span class="hint">{t('marks.removed')}{r.code ? ' · ' : ''}{r.code ? <s>{r.code}</s> : null}</span>
+                <span class="code-cell"><Button tabIndex={-1} onClick={() => restore(r)} testid="mark-undo">{t('marks.undo')}</Button></span>
+              </div>
+            );
+          }
+          const i = row.live!;
+          const x = all[i];
           const m = x.mark;
           const code = valueOf(m);
           const entry = def && code ? findCode(def, panel.codes || '', code) : null;
@@ -294,35 +433,36 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
           // name is marked as the chart marks it (8.11), by the definition's rule and nothing else.
           const table = def && def['code-tables'] ? def['code-tables'][panel.codes || ''] : undefined;
           const outside = !!(def && table && entry) && !appliesTo(def, table, entry, routine.event.style);
-          // Without a time line for the panel the row keeps the time of day, so that it is never empty.
           const at = offsets[m.id];
           return (
-            <div class={`mark ${coded(m) ? '' : 'uncoded'} ${forward === m.id ? 'next-code' : ''}`} key={m.id} data-testid="mark-row" data-coded={coded(m) ? 'true' : 'false'}
-              data-offset-ms={at === undefined ? undefined : Math.round(at / 1e6)} onClick={focusCode}>
+            <div class={`mark ${coded(m) ? '' : 'uncoded'} ${forward === m.id ? 'next-code' : ''} ${padMark && padMark.id === m.id ? 'on-pad' : ''}`} key={m.id} data-testid="mark-row" data-coded={coded(m) ? 'true' : 'false'}
+              data-offset-ms={at === undefined ? undefined : Math.round(at / 1e6)} onPointerDown={(e) => { touched.current = e.pointerType === 'touch' || e.pointerType === 'pen'; }} onClick={(e) => focusCode(e, m)}>
               <span class="n">{i + 1}</span>
-              <span class="at"><span data-testid="mark-time">{at === undefined ? t('marks.at', { time: wallTime(m.at) }) : t('marks.into', { time: markClock(at, !timeline!.timed) })}</span>{x.local ? ' · ' + (x.local.status === 'failed' ? t('marks.failed', { reason: x.local.reason || '' }) : t('marks.unsent')) : ''}</span>
+              <span class="at"><span data-testid="mark-time">{timeOf(m)}</span>{x.local ? ' · ' + (x.local.status === 'failed' ? t('marks.failed', { reason: x.local.reason || '' }) : t('marks.unsent')) : ''}</span>
               <span class={`hint ${entry ? '' : 'unknown'} ${outside ? 'outside' : ''}`} data-testid={code ? 'mark-desc' : undefined}>
                 {code ? (entry ? desc : t('marks.code.unknown')) : ''}{outside ? <OutsideSign code={String(entry!.code)} testid="mark-outside" /> : null}
               </span>
               <span class="code-cell">
                 {editable ? (
-                  <input type="text" inputMode="numeric" value={code} placeholder={t('marks.code')} aria-label={t('marks.code')} data-testid="mark-code"
-                    onFocus={() => setBox({ id: m.id, focused: true })} onBlur={() => setBox((b) => (b.id === m.id ? { id: m.id, focused: false } : b))}
-                    onInput={(e) => void setCode(m, (e.target as HTMLInputElement).value.trim())}
+                  <input type="text" inputMode="none" value={code} placeholder={t('marks.code')} aria-label={t('marks.code')} data-testid="mark-code"
+                    onFocus={() => { setBox({ id: m.id, focused: true }); follow(m); }} onBlur={() => setBox((b) => (b.id === m.id ? { id: m.id, focused: false } : b))}
+                    onInput={(e) => { follow(m); void setCode(m, (e.target as HTMLInputElement).value.trim()); }}
                     onKeyDown={(e) => { keyboardSeen.current = true; if (e.key === 'Enter' && def && findCode(def, panel.codes || '', code)) focusNext(m.id); }} />
                 ) : <strong>{code}</strong>}
-                {editable ? <Button onClick={() => void remove(m)} testid="mark-remove">{t('marks.remove')}</Button> : null}
+                {editable ? <Button tabIndex={-1} onClick={() => void remove(m)} testid="mark-remove">{t('marks.remove')}</Button> : null}
               </span>
               {failed[m.id] ? <span class="desc unknown">{t('marks.failed', { reason: failed[m.id] })}</span> : null}
             </div>
           );
         })}
       </div>
+      {place === 'under' ? codePad : null}
       {routine.state !== 'published' ? (
         <div>
           <div class="done-row">
             <Button kind={done ? 'plain' : 'primary'} class="done" disabled={!canDone} onClick={() => void giveDone()} testid="done">
-              {done ? t('marks.done.given') : timing ? t('marks.done.timing') : uncoded ? t('marks.done.pending', { n: uncoded }) : t('marks.done')}
+              {done ? t('marks.done.given') : timing ? t('marks.done.timing') : uncoded ? t('marks.done.pending', { n: uncoded })
+                : all.length === 0 ? t('marks.done.none') : all.length === 1 ? t('marks.done.one') : t('marks.done.count', { n: all.length })}
             </Button>
             {done ? <AskReopen routine={routine} position={props.position} /> : null}
           </div>
@@ -331,9 +471,12 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
           {doneStatus && doneStatus !== 'sending' ? <p class="bad" data-testid="done-failed">{t('marks.failed', { reason: doneStatus })}</p> : null}
         </div>
       ) : null}
+      </div>
+      {place === 'beside' ? codePad : null}
+      </div>
     </div>
     {chart ? (
-      <Sidebar app="device" wide={wide} show={t('ref.codes')} hide={t('ref.codes.hide')}>
+      <Sidebar app="device" wide={wide} onShown={(shown) => { if (wide) setChartShown(shown); }} foot={place === 'chart' ? codePad : null} show={t('ref.codes')} hide={t('ref.codes.hide')}>
         <CodeChart key={routine.entry} def={def!} table={panel.codes!} style={routine.event.style} typed={typed} />
       </Sidebar>
     ) : null}

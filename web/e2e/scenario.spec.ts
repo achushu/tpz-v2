@@ -238,11 +238,11 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
       for (const gone of ['', '7']) {
         await codes.nth(1).fill(gone);
         await expect(j.page.getByTestId('done')).toBeDisabled();
-        await expect(j.page.getByTestId('marks-count')).toContainText('1 without a code');
+        await expect(j.page.getByTestId('done')).toHaveText('Submit (1 without a code)');
       }
       await codes.nth(1).fill('10');
       await expect(j.page.getByTestId('done')).toBeEnabled();
-      await expect(j.page.getByTestId('done')).toHaveText('Submit');
+      await expect(j.page.getByTestId('done')).toHaveText('Submit (2 deductions)');
       await j.page.getByTestId('done').click();
       await expect(j.page.getByTestId('done')).toHaveText('Done');
     }

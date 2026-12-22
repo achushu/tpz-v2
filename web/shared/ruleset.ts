@@ -175,6 +175,22 @@ export function codeHasLonger(def: Definition, table: string, code: string): boo
   return t.codes.some((c) => { const s = String(c.code).toLowerCase(); return s.length > lower.length && s.startsWith(lower); });
 }
 
+/** Whether a code of the table begins with this text or is it, letters in either case (8.13). */
+export function codeBegins(def: Definition, table: string, text: string): boolean {
+  const t = def['code-tables'] && def['code-tables'][table];
+  if (!t) return false;
+  const lower = text.toLowerCase();
+  return t.codes.some((c) => String(c.code).toLowerCase().startsWith(lower));
+}
+
+/** The letters a table's codes are written with, in their own order: what a code pad has beside the digits (8.13). */
+export function codeLetters(def: Definition, table: string): string[] {
+  const t = def['code-tables'] && def['code-tables'][table];
+  const out = new Set<string>();
+  for (const c of (t && t.codes) || []) for (const ch of String(c.code).toUpperCase()) if (/[A-Z]/.test(ch)) out.add(ch);
+  return Array.from(out).sort();
+}
+
 /** The ruleset's deduction tables in the server's order: predefined first, the rest by id. */
 function deductionTables(def: Definition): string[] {
   const tables = def['code-tables'] || {};
