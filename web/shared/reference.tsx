@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { nameOf, t } from './i18n';
 import { appliesTo, codeHint, findCode, referenceCodes, styleGroupOf } from './ruleset';
-import { Button } from './ui';
+import { Button, WarnSign } from './ui';
 import type { CodeEntry, Definition, Element } from './types';
 
 /**
@@ -28,7 +28,7 @@ export function useWide(min: number, landscape?: boolean): boolean {
   return wide;
 }
 
-/** Whether the screen is at most `max` pixels high: too short for the code pad under the marks (8.13). */
+/** Whether the screen is at most `max` pixels high: too short for the code pad under the marks (8.13), or for a score judge's earlier results under the pad (7.12). */
 export function useShort(max: number): boolean {
   const [short, setShort] = useState(() => window.innerHeight <= max);
   useEffect(() => {
@@ -158,21 +158,9 @@ export function Sidebar(props: { app: 'device' | 'head'; wide: boolean; show: st
  * The warning sign at the right of the name of a code that is not among the
  * event's codes (8.11, 11.16), which is shown in the warning colour with it:
  * in a chart, on a code's card, and beside the code in the A judge's mark.
- * The words it stands for are not on the screen: they are its label, for a
- * pointer held over it and for a screen reader. Drawn, not a character, so
- * that it does not depend on a device's fonts (D16).
  */
 export function OutsideSign(props: { code: string; testid: string }) {
-  const label = t('ref.not-among', { code: props.code });
-  return (
-    <span class="ref-warn-icon" role="img" aria-label={label} title={label} data-testid={props.testid}>
-      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-        <path d="M8 1.8 14.8 14H1.2z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
-        <path d="M8 6.2v3.9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-        <circle cx="8" cy="12" r=".9" fill="currentColor" />
-      </svg>
-    </span>
-  );
+  return <WarnSign label={t('ref.not-among', { code: props.code })} testid={props.testid} class="ref-warn-icon" />;
 }
 
 /**

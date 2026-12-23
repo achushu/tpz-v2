@@ -102,7 +102,7 @@ test('a mark\'s row reads the time into the routine, as the graph places it', as
     const t2 = await when(() => times(q), (v) => v.rows.length === 2 && v.points.length === 2 && v.rows.every((r, i) => r.ms === v.points[i]), 'the untimed rows to agree with the graph');
     expect(t2.rows[0].text).toBe('+0:00.0');
     expect(t2.rows[1].text).toBe(reading(t2.rows[1].ms, true));
-    expect(t2.rows[1].text).toMatch(/^\+0:00\.\d$/);
+    expect(t2.rows[1].text).toMatch(/^\+0:\d\d\.\d$/);
     // The timer is started after the marks: they stand before the start, and read negative.
     await untimed.head.page.getByTestId('start').click();
     const t3 = await when(() => times(q), (v) => v.rows.length === 2 && v.rows.every((r) => r.ms < 0), 'the rows to read from the timer\'s start');

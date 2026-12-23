@@ -14,7 +14,8 @@
 // head judge sees it at once (11.15) and the checklist in progress stays
 // with the seat through a reload or a change of device (4.9); like a timed
 // mark it is queued through a network gap. Nothing counts until Submit (9.3).
-// Once submitted, the judge can ask the head judge to reopen it (7.11).
+// Once submitted, the judge can ask the head judge to reopen it (7.11), and
+// one that was reopened says so until it is submitted again (7.14).
 //
 // A connection beside a technique the judge has failed is failed with it
 // (9.2, D3: the IWUF rules confirm no connection before or after a technique
@@ -32,6 +33,7 @@ import { Button } from '../../shared/ui';
 import type { Element, Outcome, Panel, Routine } from '../../shared/types';
 import { rejection } from '../../sync/sync';
 import { AskReopen } from './ask';
+import { useLastToSubmit } from './last';
 
 // The combination as it was declared ("353B+323B+6"), rebuilt from its
 // elements: a connection's code repeats the technique before it, and a
@@ -70,6 +72,8 @@ export function ChecklistView(props: { routine: Routine; panel: Panel; position:
     if (shownFor.current !== identity) { shownFor.current = identity; setStatus(''); } else if (sending.current > 0) return;
     setOutcomes(held.slice());
   }, [identity, held.join(',')]);
+
+  const last = useLastToSubmit(routine);
 
   if (routine.no_declaration) {
     return <p class="warn" data-testid="no-declaration">{t('checklist.none')}</p>;
@@ -165,7 +169,8 @@ export function ChecklistView(props: { routine: Routine; panel: Panel; position:
           <p class="muted checklist-summary" data-testid="checklist-summary">
             {cut < 0 ? summary : [summary.slice(0, cut), <strong>{failedWords}</strong>, summary.slice(cut + failedWords.length)]}
           </p>
-          <Button kind="primary" class="done" disabled={status === 'sending'} onClick={() => void submit()} testid="checklist-submit">{t('checklist.submit')}</Button>
+          {own && own.reopened && status !== 'sending' ? <p class="warn" data-testid="checklist-reopened">{t(routine.reopened_panel ? 'marks.done.reopened.panel' : 'marks.done.reopened')}</p> : null}
+          <Button kind="primary" class={`done ${last && status !== 'sending' ? 'nudge' : ''}`} title={last} disabled={status === 'sending'} onClick={() => void submit()} testid="checklist-submit">{t('checklist.submit')}</Button>
         </div>
       ) : null}
       {status && status !== 'sending' ? <p class="bad">{status}</p> : null}

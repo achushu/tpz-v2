@@ -578,9 +578,7 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     await expect(head.page.getByTestId('publish-problems')).toHaveCount(0);
     await head.page.getByTestId('publish-confirm').click();
     await expect(head.page.locator('.order .row.current')).toHaveAttribute('data-state', 'published');
-    // Judges see their own input against the panel result (7.8). It is read first of all that follows
-    // the publish: the comparison closes by itself after five seconds.
-    await expect(byPanel.B[0].page.getByTestId('comparison')).toHaveAttribute('data-open', 'true');
+    // Judges see their own input against the panel result (7.8).
     await expect(byPanel.B[0].page.getByTestId('comparison-own')).toHaveText('2.50');
     await expect(byPanel.B[0].page.getByTestId('comparison-panel')).toBeVisible();
     await expect(display.page.getByTestId('result-value')).toHaveText(published);
@@ -607,8 +605,6 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     expect(await display.page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true);
     // The head judge's adjustments stand apart from the judges' deductions: here the time deduction added above.
     await expect(display.page.getByTestId('result-adjustments')).toContainText('Time: under by');
-    // The comparison read above is then a collapsed indicator (7.8).
-    await expect(byPanel.B[0].page.getByTestId('comparison')).toHaveAttribute('data-open', 'false', { timeout: 8000 });
     // The display returns to the floor once the result time has run (14.3).
     await expect(display.page.getByTestId('floor-' + weiEntry)).toBeVisible({ timeout: resultSlack });
 

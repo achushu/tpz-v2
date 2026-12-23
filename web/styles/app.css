@@ -110,7 +110,7 @@ select.lang { font: inherit; padding: 6px 10px; border-radius: var(--radius); bo
 .score { width: 100%; max-width: 500px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
 .keypad { display: grid; grid-template-columns: 1fr; gap: 10px; width: 100%; max-width: 500px; margin: 0 auto; }
 /* the value, with the backspace at its right as part of the display */
-.keypad .value { display: flex; align-items: stretch; background: var(--bg); border-radius: var(--radius); border: 2px solid transparent; overflow: hidden; transition: border-color .15s, background-color .15s; }
+.keypad .value { position: relative; display: flex; align-items: stretch; background: var(--bg); border-radius: var(--radius); border: 2px solid transparent; overflow: hidden; transition: border-color .15s, background-color .15s; }
 .keypad .value .digits { flex: 1; min-width: 0; font-size: 4rem; font-weight: 700; text-align: center; min-height: 1.2em; line-height: 1.2; padding: 6px 6px 6px 78px; letter-spacing: .04em; white-space: pre; }
 .keypad .value .key.back { flex: none; width: 72px; min-height: 0; border: 0; border-left: 2px solid var(--line); border-radius: 0; background: transparent; font-size: 1.8rem; }
 .keypad .value .key.back:disabled { opacity: .3; }
@@ -163,10 +163,56 @@ select.lang { font: inherit; padding: 6px 10px; border-radius: var(--radius); bo
 .seat-panel.asked, .seat-panel.submitted.asked { border-color: var(--warn); }
 .inputs tr.asked > :first-child { box-shadow: inset 0 0 0 1px var(--warn); }
 .mark-graph .mg-seat.asked { border-radius: 4px; box-shadow: 0 0 0 3px var(--bg), 0 0 0 4px var(--warn); }
+/* The Submit of the last judge of a panel (7.13) pulses the same way. It does so while it cannot be
+   pressed yet too, at full strength, since a judge with an empty pad is the one it is for. */
+.btn.nudge { animation: asked 1.8s ease-in-out infinite; }
+.btn.nudge:disabled { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .btn.nudge { animation: none; background: #ffe66d; color: #000; box-shadow: 0 0 0 3px rgba(255, 214, 51, .55); }
+}
 .submitted-value { font-size: 3rem; font-weight: 700; text-align: center; }
-.comparison { border: 2px solid var(--ok); border-radius: var(--radius); padding: 10px; background: var(--panel); display: flex; gap: 20px; justify-content: center; flex-wrap: wrap; }
-.comparison .big { font-size: 1.8rem; font-weight: 700; }
-.comparison.collapsed { padding: 4px 10px; justify-content: flex-start; border-color: var(--line); }
+/* the triangle of a score outside the guide (7.7), at the left of the value, where it moves nothing */
+.submitted-row { position: relative; }
+.warn-sign { display: inline-block; line-height: 0; color: var(--warn); }
+.value-sign { position: absolute; left: 20px; top: 50%; margin-top: -18px; }
+/* the last result (7.8) and the event's earlier ones (7.12): under the pad, or on a wide screen too
+   short for that in a column beside it; without either there is no column and the pad keeps the middle */
+.score-screen { display: flex; flex-direction: column; gap: 16px; flex: 1; }
+.score-screen > .routines { flex: 0 0 auto; }
+.score-earlier { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.score-earlier:empty { display: none; }
+.score-screen.beside { flex-direction: row; align-items: flex-start; }
+.score-screen.beside > .routines { flex: 1 1 0; min-width: 0; }
+.score-screen.beside > .score-earlier { flex: 0 0 44%; }
+/* the last result, the list and a line between them: one above the other in the column beside the pad
+   and on a phone, side by side under the pad */
+.comparison { min-width: 0; }
+.comparison .score-cards { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.comparison h3, .previous h3 { margin: 0; text-transform: none; letter-spacing: normal; }
+.comparison h3 { display: flex; align-items: center; min-height: 40px; margin-bottom: 8px; }
+.comparison + .previous { border-top: 2px solid var(--line); padding-top: 12px; }
+.score-cards { display: grid; gap: 8px; }
+.score-card { min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); display: flex; flex-direction: column; justify-content: space-between; gap: 4px; }
+.score-card.floor-front { border-color: var(--front); } .score-card.floor-back { border-color: var(--back); }
+.score-card .floor-tag { margin-right: 6px; padding: 1px 8px; border-radius: 999px; color: #fff; font-size: .8rem; font-weight: 400; }
+.score-card .name { font-weight: 600; line-height: 1.25; max-height: 2.5em; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.score-card .values { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 4px 8px; }
+.score-card .values small { display: block; font-size: .75rem; }
+.score-card .values .n { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.score-card .values .own .n { font-size: 1.6rem; font-weight: 700; line-height: 1.1; }
+.previous { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.previous-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-height: 40px; margin-bottom: 8px; }
+/* both buttons are as wide as each other whatever they say, and lower than others, for the cards' sake */
+.sort-bar { display: grid; grid-template-columns: repeat(auto-fit, 140px); gap: 8px; }
+.previous-head > .sort-bar { flex: 0 1 288px; min-width: 0; }
+.sort-bar .btn { min-height: 40px; padding: 0 8px; font-size: 1rem; }
+.sort-bar .btn.on { border-color: var(--accent); font-weight: 600; }
+@media (min-width: 601px) {
+  .score-screen:not(.beside) > .score-earlier { flex-direction: row; gap: 16px; }
+  .score-screen:not(.beside) .comparison { flex: 0 0 240px; }
+  .score-screen:not(.beside) .previous { flex: 1 1 0; }
+  .score-screen:not(.beside) .comparison + .previous { border-top: 0; padding-top: 0; border-left: 2px solid var(--line); padding-left: 16px; }
+}
 
 /* timed marks (8) */
 .marks-view { display: flex; flex-direction: column; gap: 12px; flex: 1; --mark-height: 160px; }

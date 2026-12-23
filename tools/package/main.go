@@ -249,7 +249,7 @@ func build(o options) (*manifest, error) {
 	if _, err := os.Stat(filepath.Join(o.root, "specs")); err != nil {
 		o.log("no specs folder: leaving the specification out")
 	} else {
-		for _, f := range []string{"requirements.md", "design.md", "stack.md", "tasks.md"} {
+		for _, f := range []string{"requirements.md", "design.md", "stack.md", "tasks.md", "tasks-done.md"} {
 			if err := copyFile(filepath.Join(o.root, "specs", f), filepath.Join(o.out, "docs", "spec", f)); err != nil {
 				return nil, err
 			}

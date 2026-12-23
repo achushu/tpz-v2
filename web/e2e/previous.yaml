@@ -1,0 +1,36 @@
+# The competition of the previous-results scenario (tasks 105 to 109): one ring with a
+# ten-point event of nine entries, whose label the ruleset has a guide for, and one of a
+# label it has none for. Loaded through the import pipeline by `tpz import`.
+format: tpz-competition
+version: 1
+source: "previous results scenario"
+competition: { name: "Previous Cup", theme: red }
+labels:
+  experience: [Advanced, Open]
+rings:
+  - { key: ring-1, name: "Ring 1" }
+competitors:
+  - { key: c1, name: "Wei Zhang", experience: Advanced }
+  - { key: c2, name: "Li Na", experience: Advanced }
+  - { key: c3, name: "Kim Lee", experience: Advanced }
+  - { key: c4, name: "Sam Park", experience: Advanced }
+  - { key: c5, name: "Ana Souza", experience: Advanced }
+  - { key: c6, name: "Ivy Sutton", experience: Advanced }
+  - { key: c7, name: "Hassan Noor", experience: Advanced }
+  - { key: c8, name: "Maximiliana Featherstonehaugh-Ollerenshaw", experience: Advanced }
+  - { key: c9, name: "Tom Reed", experience: Advanced }
+  - { key: c10, name: "Una Vale", experience: Open }
+events:
+  - { key: adv, name: "Advanced Changquan", ring: ring-1, ruleset: { id: uswu-ten-point, version: 1 }, labels: { experience: Advanced }, pairing: true }
+  - { key: open, name: "Open Changquan", ring: ring-1, ruleset: { id: uswu-ten-point, version: 1 }, labels: { experience: Open } }
+entries:
+  - { key: adv/c1, event: adv, competitor: c1 }
+  - { key: adv/c2, event: adv, competitor: c2 }
+  - { key: adv/c3, event: adv, competitor: c3 }
+  - { key: adv/c4, event: adv, competitor: c4 }
+  - { key: adv/c5, event: adv, competitor: c5 }
+  - { key: adv/c6, event: adv, competitor: c6 }
+  - { key: adv/c7, event: adv, competitor: c7 }
+  - { key: adv/c8, event: adv, competitor: c8 }
+  - { key: adv/c9, event: adv, competitor: c9 }
+  - { key: open/c10, event: open, competitor: c10 }

@@ -117,6 +117,9 @@ type Command interface {
 type Model struct {
 	rulesets *Rulesets
 	ids      IDs
+	// unpaired says of a pair that is over, by its id, whether it was ended by
+	// unpairing (wasUnpaired).
+	unpaired sync.Map
 }
 
 // New makes a model. rulesets may be nil for shipped definitions only; ids

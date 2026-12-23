@@ -105,6 +105,8 @@ func TestCapacityDay(t *testing.T) {
 		t.Fatalf("%d routines a ring, want %d", d.run, dayRoutines)
 	}
 
+	d.checkJudged()
+
 	seqAfter, _ := ts.Store.LastSeq(ctx)
 	bytesAfter := d.storeBytes()
 	heapAfter := heap()
@@ -235,7 +237,8 @@ func (d *venueDay) connect() {
 	d.present()
 }
 
-// present opens the office's connections and lists the devices that are there.
+// present opens the office's connections, has the judges follow their earlier
+// results as their devices do (7.12), and lists the devices that are there.
 func (d *venueDay) present() {
 	d.t.Helper()
 	d.stop = make(chan struct{})
@@ -254,9 +257,35 @@ func (d *venueDay) present() {
 	for _, r := range d.rings {
 		d.devices = append(d.devices, r.hj, r.tk)
 		d.devices = append(d.devices, r.judges...)
+		for _, j := range r.judges {
+			j.subscribe(ViewJudged)
+		}
 	}
 	if n := len(d.devices) + dayRings; n < 120 {
 		d.t.Fatalf("%d devices", n)
+	}
+}
+
+// checkJudged checks that the judges' earlier results were part of the day: at
+// its end each scoring judge has the whole of the last event, and the others,
+// who stand by, nothing.
+func (d *venueDay) checkJudged() {
+	d.t.Helper()
+	for _, r := range d.rings {
+		for i, j := range r.judges {
+			var v domain.JudgedView
+			j.view(ViewJudged, &v)
+			got, want := 0, 0
+			for _, e := range v.Events {
+				got += len(e.Results)
+			}
+			if i < dayScoring {
+				want = dayEntries
+			}
+			if got != want {
+				d.t.Errorf("%s judge %d has %d earlier results at the end of the day, want %d", r.key, i+1, got, want)
+			}
+		}
 	}
 }
 

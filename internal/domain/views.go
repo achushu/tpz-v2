@@ -94,6 +94,14 @@ type ViewRoutine struct {
 	// the store's to know: the gateway fills it, and ReadRing and View never
 	// do.
 	ReopenAsks []string `json:"reopen_asks,omitempty"`
+	// LastToSubmit is set for a judge when every other position of the judge's
+	// panel has submitted and the judge has not (7.13). It says nothing of what
+	// the others gave.
+	LastToSubmit bool `json:"last_to_submit,omitempty"`
+	// ReopenedPanel is set for a judge whose input was reopened with the whole
+	// panel's and not alone (7.14), for the wording of the message. The state
+	// does not keep the difference: the gateway fills it, as it does ReopenAsks.
+	ReopenedPanel bool `json:"reopened_panel,omitempty"`
 }
 
 // InputLocked reports whether a panel position's input for the routine is
@@ -102,25 +110,49 @@ type ViewRoutine struct {
 // It is what an ask to reopen is about (7.11), and says no for a published
 // routine, whose correction is the head judge's reopen of the routine (12).
 func (vr *ViewRoutine) InputLocked(panel, position string) bool {
-	if vr.State == RoutinePublished || vr.Inputs == nil {
+	return vr.State != RoutinePublished && vr.Inputs.stands(panel, position)
+}
+
+// stands reports whether a panel position's input is submitted and not
+// reopened (see InputLocked).
+func (in *RoutineInputs) stands(panel, position string) bool {
+	if in == nil {
 		return false
 	}
-	for _, s := range vr.Inputs.Scores {
+	for _, s := range in.Scores {
 		if s.Panel == panel && s.Position == position && !s.Reopened && s.Superseded == "" {
 			return true
 		}
 	}
-	for _, c := range vr.Inputs.Checklists {
+	for _, c := range in.Checklists {
 		if c.Panel == panel && c.Position == position && !c.Reopened && c.Superseded == "" {
 			return true
 		}
 	}
-	for _, d := range vr.Inputs.Dones {
+	for _, d := range in.Dones {
 		if d.Panel == panel && d.Position == position {
 			return true
 		}
 	}
 	return false
+}
+
+// lastToSubmit reports whether a position is the one its panel waits for
+// (7.13): its own input does not stand, and that of every other position of the
+// panel does. A panel of one position has no last judge, and the head judge's
+// own optional score (11.11) is not counted. A checklist with no valid
+// declaration is submitted by nobody (9.4), so nobody is its last.
+func (c *Calculation) lastToSubmit(a Assignment) bool {
+	size := c.Layout.Sizes[a.Panel]
+	if size < 2 || c.Inputs.stands(a.Panel, itoa(a.Position)) {
+		return false
+	}
+	for pos := 1; pos <= size; pos++ {
+		if pos != a.Position && !c.Inputs.stands(a.Panel, itoa(pos)) {
+			return false
+		}
+	}
+	return true
 }
 
 // ViewTimedBy is who started and who stopped a routine's timer (6.1).
@@ -237,6 +269,9 @@ type RingView struct {
 	// LastPublished is a judge's comparison for the ring's last published
 	// routine (7.8).
 	LastPublished *Comparison `json:"last_published,omitempty"`
+	// LastPartner is the same for the other routine of the pair that one was
+	// half of, once both are published (23.5).
+	LastPartner *Comparison `json:"last_partner,omitempty"`
 	// Status is the competition's status (paused, running).
 	Status string `json:"status,omitempty"`
 	// Theme is the competition's theme, which every application keeps to
@@ -489,7 +524,9 @@ func (s *RingState) View(v Viewer) *RingView {
 					}
 				}
 			}
-			view.LastPublished = s.last.comparison(v.Seat)
+			if view.LastPublished = s.last.comparison(v.Seat); view.LastPublished != nil {
+				view.LastPartner = s.last.partner.comparison(v.Seat)
+			}
 		}
 		if s.def != nil && head {
 			view.Panels = viewPanels(s.def)
@@ -564,6 +601,8 @@ func (rr *ringRoutine) view(v Viewer, pair *Pair) ViewRoutine {
 			vr.Inputs = ownInputs(calc.Inputs, a)
 			vr.MarkTimelines = ownMarkTimelines(calc, a)
 			vr.Hint = hintFor(calc.Def, a.Panel, calc.Event.Labels)
+			// From every position's inputs: the view holds the judge's own only.
+			vr.LastToSubmit = r.State != RoutinePublished && calc.lastToSubmit(a)
 			if p := calc.Def.Panel(a.Panel); p != nil && p.Input == "checklist" {
 				vr.Declaration = viewElements(calc.Result.Declaration, p)
 			}
@@ -930,10 +969,7 @@ func displayScores(calc *Calculation, resultID string, shuffle bool) []DisplaySc
 		if p.Input != ruleset.InputScore || c == nil || c.Scores == nil {
 			continue
 		}
-		places := int32(0)
-		if p.Range != nil && p.Range.Increment.Exponent() < 0 {
-			places = -p.Range.Increment.Exponent()
-		}
+		places := incrementPlaces(p)
 		var scores []listed
 		for _, s := range c.Scores.Kept {
 			scores = append(scores, listed{Score: s})

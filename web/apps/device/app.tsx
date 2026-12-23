@@ -16,7 +16,9 @@ import { Join, Replaced } from '../../shared/join';
 import { Button, ConnectionBadge, Identify, NoticeArea, floorClass, floorLabel, seatLabel, useScrollTop } from '../../shared/ui';
 import { LeaveButton } from '../../shared/leave';
 import { TimerPanel } from '../../shared/timer';
-import type { RingView, Routine } from '../../shared/types';
+import { useShort, useWide } from '../../shared/reference';
+import type { JudgedView, Panel, RingView, Routine } from '../../shared/types';
+import { LastResult, PreviousResults } from './previous';
 import { ScoreEntry } from './score';
 import { TimedMarks } from './marks';
 import { ChecklistView } from './checklist';
@@ -63,7 +65,7 @@ export function App() {
   return (
     <div class={`shell ${seat.kind}`} data-testid="shell" data-seat={seat.id}>
       <Header ring={ring} ringName={me!.ring_name || seat.ring} seatLabel={seatLabel(seat)} highlight={s.highlight} connection={s.connection} unsent={s.unsent} />
-      <main>{ring ? <Body ring={ring} /> : <p class="muted">{t('join.opening')}</p>}</main>
+      <main>{ring ? <Body ring={ring} judged={s.judged} /> : <p class="muted">{t('join.opening')}</p>}</main>
       <NoticeArea notices={s.notices} dismiss={dismiss} answerReady={answerReady} />
       <Identify label={me!.label || ''} notices={s.notices} dismiss={dismiss} />
     </div>
@@ -97,7 +99,7 @@ function Header(props: { ring: RingView | null; ringName: string; seatLabel: str
   );
 }
 
-function Body(props: { ring: RingView }) {
+function Body(props: { ring: RingView; judged: JudgedView | null }) {
   const r = props.ring;
   const current = r.current || [];
   if (r.status === 'paused') return <p class="muted" data-testid="paused">{t('shell.paused')}</p>;
@@ -119,13 +121,43 @@ function Body(props: { ring: RingView }) {
     return <div class="centered" data-testid="nothing"><h2>{t('shell.nothing')}</h2><p class="muted">{t('shell.nothing.text', { event: current[0].event.name })}</p></div>;
   }
   const panel = r.panel;
+  if (panel.input === 'score') return <ScoreScreen ring={r} panel={panel} routines={current} judged={props.judged} />;
   return (
     <Routines routines={current} render={(routine) => {
-      if (panel.input === 'score') return <ScoreEntry routine={routine} panel={panel} position={r.position!} comparison={r.last_published} undo={r.score_undo_ms || 0} />;
       if (panel.input === 'timed-marks') return <TimedMarks routine={routine} panel={panel} position={r.position!} />;
       if (panel.input === 'checklist') return <ChecklistView routine={routine} panel={panel} position={r.position!} />;
       return <p>{panel.input}</p>;
     }} />
+  );
+}
+
+/** The highest screen, in pixels, that has no room for the pad and a row of cards under it. */
+const shortScreen = 819;
+
+/**
+ * A score judge's screen: the pad, or a pair's two, and with them once for the
+ * ring the last result (7.8) and with it the event's earlier ones (7.12). These stand under the pad, where they move nothing the judge uses.
+ * Only a screen too short for the pad and a row of cards has them in a column
+ * beside it, where it is wide enough and the pads are not a pair's, which take
+ * the width. The last result is at the left of the others under the pad, and
+ * above them in the column. The screen's height decides and not what is on it, so
+ * that nothing changes places while the judge is typing.
+ */
+function ScoreScreen(props: { ring: RingView; panel: Panel; routines: Routine[]; judged: JudgedView | null }) {
+  const { ring: r, panel, routines } = props;
+  const wide = useWide(1024, true);
+  const short = useShort(shortScreen);
+  const beside = wide && short && routines.length === 1;
+  const last = r.last_published;
+  const position = r.position!;
+  return (
+    <div class={`score-screen ${beside ? 'beside' : ''}`} data-testid="score-screen">
+      <Routines routines={routines} render={(routine) => <ScoreEntry routine={routine} panel={panel} position={position} undo={r.score_undo_ms || 0} />} />
+      <div class="score-earlier">
+        {last ? <LastResult last={last} partner={r.last_partner} range={panel.range} /> : null}
+        <PreviousResults judged={props.judged} routines={routines} rows={wide ? 2 : 3} />
+      </div>
+    </div>
   );
 }
 

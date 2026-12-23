@@ -104,6 +104,9 @@ type Server struct {
 	settingsAt int64
 	// asks are the judges' asks to reopen their submitted input (asks.go).
 	asks asks
+	// reopens are the panels reopened as a whole, for the message a judge reads
+	// (reopens.go).
+	reopens reopens
 }
 
 type presence struct {
@@ -621,6 +624,7 @@ func (g *Server) onCommit(entries []store.Entry) {
 			g.syncSettings()
 		}
 		g.askAnswered(e)
+		g.noteReopen(e)
 	}
 	g.refresh(g.scopeOf(entries))
 }
@@ -645,29 +649,37 @@ func (g *Server) onCommit(entries []store.Entry) {
 // late in the day in some thirty queries, to read the same as before, ahead of
 // the views the ring's judges wait for. The head judge and the seats follow
 // every input.
+//
+// judged are the rings, among those touched, in whose judges' earlier results
+// the change can show (7.12, domain.JudgedShows): they are read for the whole
+// event, and an input changes nothing of them.
 type scope struct {
 	all      bool
 	rings    map[string]bool
 	seatless bool
 	displays map[string]bool
+	judged   map[string]bool
 }
 
 // ringScope is the scope of a change to the rings given that can show on their
-// displays.
+// displays and in their judges' earlier results.
 func ringScope(rings ...string) scope {
-	sc := scope{rings: map[string]bool{}, displays: map[string]bool{}}
+	sc := scope{rings: map[string]bool{}, displays: map[string]bool{}, judged: map[string]bool{}}
 	for _, ring := range rings {
-		sc.touch(ring, true)
+		sc.touch(ring, true, true)
 	}
 	return sc
 }
 
-// touch adds a ring to the scope, and its display when the change can show
-// on it.
-func (sc *scope) touch(ring string, display bool) {
+// touch adds a ring to the scope, its display when the change can show on it,
+// and its judges' earlier results when it can show in them.
+func (sc *scope) touch(ring string, display, judged bool) {
 	sc.rings[ring] = true
 	if display {
 		sc.displays[ring] = true
+	}
+	if judged {
+		sc.judged[ring] = true
 	}
 }
 
@@ -693,7 +705,7 @@ func (g *Server) scopeOf(entries []store.Entry) scope {
 			kind := e.Kind
 			switch {
 			case strings.HasPrefix(kind, "ring."), strings.HasPrefix(kind, "pair."), strings.HasPrefix(kind, "layout."), kind == "display.mode":
-				sc.touch(e.Target, true)
+				sc.touch(e.Target, true, true)
 				sc.seatless = true
 			case strings.HasPrefix(kind, "seat."):
 				sc.seatless = true
@@ -702,7 +714,7 @@ func (g *Server) scopeOf(entries []store.Entry) scope {
 					sc.all = true
 					break
 				}
-				sc.touch(s.RingID, true)
+				sc.touch(s.RingID, true, true)
 				var p struct {
 					MovedFrom string `json:"moved_from"`
 				}
@@ -712,7 +724,7 @@ func (g *Server) scopeOf(entries []store.Entry) scope {
 						return err
 					}
 					if from != nil {
-						sc.touch(from.RingID, true)
+						sc.touch(from.RingID, true, true)
 					}
 				}
 			case kind == "score.submit", strings.HasPrefix(kind, "checklist."), kind == "publish", kind == "reopen", kind == "marks.done",
@@ -729,7 +741,7 @@ func (g *Server) scopeOf(entries []store.Entry) scope {
 					sc.all = true
 					break
 				}
-				sc.touch(ev.RingID, domain.DisplayShows(kind, shown))
+				sc.touch(ev.RingID, domain.DisplayShows(kind, shown), domain.JudgedShows(kind))
 			default:
 				sc.all = true
 			}
@@ -752,7 +764,7 @@ func (g *Server) refreshDevice(device string) {
 		// Its ring is not known, so every ring's views are looked at.
 		sc.all = true
 	} else if seat != nil {
-		sc.touch(seat.RingID, true)
+		sc.touch(seat.RingID, true, true)
 	}
 	g.refresh(sc)
 }
@@ -761,7 +773,9 @@ func (g *Server) refreshDevice(device string) {
 // something outside the log changed what their views show: an auto-advance
 // armed for the ring (5.12). A view that reads the same is not sent again.
 func (g *Server) RefreshRing(ringID string) {
-	g.refresh(ringScope(ringID))
+	sc := ringScope()
+	sc.touch(ringID, true, false) // earlier results are the log's alone
+	g.refresh(sc)
 }
 
 // refreshOrganizers refreshes the office's connections only, after something
@@ -789,6 +803,12 @@ func (g *Server) refreshRings(sc scope) {
 	}
 	g.mu.Unlock()
 	cache := g.newViewCache()
+	cache.unjudged = map[string]bool{}
+	if !sc.all {
+		for ring := range sc.rings {
+			cache.unjudged[ring] = !sc.judged[ring]
+		}
+	}
 	var order [3][]*conn // the head judges, the displays, the rest
 	for _, c := range conns {
 		p := c.peer()

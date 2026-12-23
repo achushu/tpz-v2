@@ -72,6 +72,7 @@ import { Button } from '../../shared/ui';
 import type { Mark, MarkTimeline, Panel, Routine } from '../../shared/types';
 import { rejection } from '../../sync/sync';
 import { AskReopen } from './ask';
+import { isTiming, useLastToSubmit } from './last';
 
 const debounceMs = 300;
 /** How long Submit takes no press after the pad's ×, where it can come up under the finger (8.13). */
@@ -311,8 +312,10 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
     if (input) input.focus();
   };
   // Submit waits for the routine to end: Done locks the marks, and the judge is still marking (8.8).
-  const timing = !!(routine.timer && routine.timer.start && !routine.timer.stop);
+  const timing = isTiming(routine);
   const canDone = editable && uncoded === 0 && !timing;
+  // The last judge of the panel is reminded only of a Submit that can be pressed (7.13).
+  const last = useLastToSubmit(routine);
   // The timer is stopped as the judge looks on (8.9): the first mark without a code comes into
   // view, marked out. A page that opens on a stopped timer, a stop taken again and a reset are no
   // such moment, and a cursor the judge put in a code box stays there.
@@ -460,14 +463,14 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
       {routine.state !== 'published' ? (
         <div>
           <div class="done-row">
-            <Button kind={done ? 'plain' : 'primary'} class="done" disabled={!canDone} onClick={() => void giveDone()} testid="done">
+            <Button kind={done ? 'plain' : 'primary'} class={`done ${canDone && last ? 'nudge' : ''}`} title={canDone ? last : undefined} disabled={!canDone} onClick={() => void giveDone()} testid="done">
               {done ? t('marks.done.given') : timing ? t('marks.done.timing') : uncoded ? t('marks.done.pending', { n: uncoded })
                 : all.length === 0 ? t('marks.done.none') : all.length === 1 ? t('marks.done.one') : t('marks.done.count', { n: all.length })}
             </Button>
             {done ? <AskReopen routine={routine} position={props.position} /> : null}
           </div>
           {submitting && offline ? <p class="status sending" data-testid="done-unsent">{t('score.unsent')}</p> : null}
-          {!done && !submitting && reopened ? <p class="warn" data-testid="done-reopened">{t('marks.done.reopened')}</p> : null}
+          {!done && !submitting && reopened ? <p class="warn" data-testid="done-reopened">{t(routine.reopened_panel ? 'marks.done.reopened.panel' : 'marks.done.reopened')}</p> : null}
           {doneStatus && doneStatus !== 'sending' ? <p class="bad" data-testid="done-failed">{t('marks.failed', { reason: doneStatus })}</p> : null}
         </div>
       ) : null}

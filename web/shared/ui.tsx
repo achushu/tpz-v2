@@ -12,11 +12,31 @@ import type { Range, Routine } from './types';
 
 export function Button(props: { onClick?: () => void; kind?: 'primary' | 'danger' | 'plain' | 'big'; disabled?: boolean; children: ComponentChildren; testid?: string; class?: string;
   /** -1 leaves the button out of the Tab order, where Tab goes from one box to the next (8.12). */
-  tabIndex?: number }) {
+  tabIndex?: number; title?: string }) {
   return (
-    <button type="button" class={`btn ${props.kind || 'plain'} ${props.class || ''}`} disabled={props.disabled} onClick={props.onClick} data-testid={props.testid} tabIndex={props.tabIndex}>
+    <button type="button" class={`btn ${props.kind || 'plain'} ${props.class || ''}`} disabled={props.disabled} onClick={props.onClick} data-testid={props.testid} tabIndex={props.tabIndex} title={props.title}>
       {props.children}
     </button>
+  );
+}
+
+/**
+ * The warning triangle: beside a code that is not among the event's (8.11,
+ * 11.16) and beside a score outside the guide (7.7). The words it stands for
+ * are not on the screen: they are its label, for a pointer held over it and
+ * for a screen reader. Drawn, not a character, so that it does not depend on a
+ * device's fonts (D16).
+ */
+export function WarnSign(props: { label: string; testid: string; class?: string; size?: number }) {
+  const size = props.size || 16;
+  return (
+    <span class={props.class || 'warn-sign'} role="img" aria-label={props.label} title={props.label} data-testid={props.testid}>
+      <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true">
+        <path d="M8 1.8 14.8 14H1.2z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+        <path d="M8 6.2v3.9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+        <circle cx="8" cy="12" r=".9" fill="currentColor" />
+      </svg>
+    </span>
   );
 }
 
@@ -269,9 +289,14 @@ export function scoreFromDigits(digits: string, range: Range): string | null {
  * nothing. Escape undoes where this is the one score held and no other
  * keypad is open; with a partner's keypad open the keyboard is that one's,
  * Escape clears it as ever, and the held score is undone by its button.
+ *
+ * With `warning` a triangle stands at the left of the value, in the space that
+ * balances the backspace, so that nothing moves (7.7); the text is its label.
+ * It blocks nothing. With `pulse` the submit control pulses, pressable or not,
+ * and has that text as its title (7.13).
  */
 export function Keypad(props: { value: string; onChange: (v: string) => void; range: Range; onSubmit: () => void; submitLabel: string; disabled?: boolean; valid: boolean; testid?: string;
-  /** The score is held: the length of the undo window in milliseconds. */ hold?: { total: number }; onUndo?: () => void; undoLabel?: string }) {
+  /** The score is held: the length of the undo window in milliseconds. */ hold?: { total: number }; onUndo?: () => void; undoLabel?: string; warning?: string; pulse?: string }) {
   const places = decimals(props.range.increment);
   const held = !!props.hold;
   const pad = useRef<Pad>({ el: null, disabled: !!props.disabled, held }).current;
@@ -360,6 +385,7 @@ export function Keypad(props: { value: string; onChange: (v: string) => void; ra
     <div class={`keypad ${keyboard && pads.length > 1 ? 'keyboard' : ''} ${held ? 'held' : ''}`} data-testid={props.testid || 'keypad'} data-keyboard={keyboard ? 'true' : 'false'} data-held={held ? 'true' : 'false'}
       ref={(el) => { pad.el = el; }} onPointerDown={choose} onFocusCapture={choose}>
       <div class={`value ${flash ? (flash.ok ? 'typed' : 'refused') : ''}`} data-flash={flash ? (flash.ok ? 'typed' : 'refused') : ''}>
+        {props.warning ? <WarnSign label={props.warning} testid="outside-guide" class="warn-sign value-sign" size={36} /> : null}
         <span class="digits" data-testid="value">{props.value || ' '}</span>
         <button type="button" class={`key back ${lit('back')}`} disabled={off || props.value === ''} onClick={() => press('back')} data-key="back"
           aria-label={t('score.backspace.label')} title={t('score.backspace.label')}>{t('score.backspace')}</button>
@@ -368,7 +394,7 @@ export function Keypad(props: { value: string; onChange: (v: string) => void; ra
         {keys.map((k) => <button type="button" key={k} class={`key ${k === 'C' ? 'clear' : ''} ${k === '0' ? 'zero' : ''} ${lit(k)}`} disabled={off} onClick={() => press(k)} data-key={k}>{k === 'C' ? t('score.clear') : k}</button>)}
       </div>
       <div class="submit-row">
-        <Button kind="primary" class="submit" disabled={off || !props.valid} onClick={props.onSubmit} testid="submit">
+        <Button kind="primary" class={`submit ${props.pulse ? 'nudge' : ''}`} title={props.pulse} disabled={off || !props.valid} onClick={props.onSubmit} testid="submit">
           {props.submitLabel}
           {props.hold ? <span class="drain" style={{ animationDuration: props.hold.total + 'ms' }} data-testid="undo-drain" /> : null}
         </Button>
@@ -380,8 +406,12 @@ export function Keypad(props: { value: string; onChange: (v: string) => void; ra
 
 /** A score as the panel shows it: at the increment's places (7.1). */
 export function formatScore(value: string, range?: Range | null): string {
-  if (!range || !/^-?\d+(\.\d+)?$/.test(value)) return value;
-  return Number(value).toFixed(decimals(range.increment));
+  return range ? atPlaces(value, decimals(range.increment)) : value;
+}
+
+/** A number as text with the decimal places given; what is no number stays as it is. */
+export function atPlaces(value: string, places: number): string {
+  return /^-?\d+(\.\d+)?$/.test(value) ? Number(value).toFixed(places) : value;
 }
 
 export function decimals(increment: string): number {

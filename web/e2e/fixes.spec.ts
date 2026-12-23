@@ -238,6 +238,8 @@ test('undo, merging events, entry keys, failed checks, empty settings, an outage
     await expect(display.getByTestId('result')).toContainText('8.50');
     await head.getByTestId('next').click();
     await expect(head.getByTestId('hj-routine-' + first)).toHaveCount(0);
+    // On the timekeeper's screen too: a Start for the routine before is refused.
+    await expect(timekeeper.getByTestId('timer-' + first)).toHaveCount(0);
     await expect(timekeeper.getByTestId('start')).toBeEnabled();
     await timekeeper.getByTestId('start').click();
     const seconds = async () => { const [m, s] = (await timekeeper.getByTestId('clock').textContent())!.split(':'); return Number(m) * 60 + Number(s); };

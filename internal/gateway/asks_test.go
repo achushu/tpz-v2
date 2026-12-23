@@ -435,3 +435,45 @@ func TestReopenAsksForBothRoutinesOfAPair(t *testing.T) {
 		second.want("the first reopened", c, asking)
 	}
 }
+
+// Both routines of a pair published with one command (23.7): the publish
+// answers the asks for both, the partner's too, and neither returns when its
+// routine is reopened (12).
+func TestReopenAsksOfAPairEndWithThePublishOfBoth(t *testing.T) {
+	v := newVenue(t, 1, 5)
+	r := v.rings[0]
+	ev := v.event(r, "u", "USWU", uswuRef, "", true, 2, nil)
+	v.connect(r)
+	first := &askRing{venue: v, r: r, entry: r.entries[ev][0]}
+	second := &askRing{venue: v, r: r, entry: r.entries[ev][1]}
+	first.goTo(first.entry)
+	if ans := r.hj.command("pair.form", r.id, domain.PairForm{Ring: r.id, Partner: second.entry, Expect: first.entry}); !ans.Accepted {
+		t.Fatalf("pair: %+v", ans)
+	}
+	for _, a := range []*askRing{first, second} {
+		for _, j := range r.judges {
+			a.do(j, "score.submit", domain.ScoreSubmit{Entry: a.entry, Value: "8.50"})
+		}
+	}
+	j := r.judges[0]
+	asking := "[" + ringViewOf(j).Position + "]"
+	for _, a := range []*askRing{first, second} {
+		a.askFor(j, a.entry)
+		a.want("asked", r.hj, asking)
+	}
+
+	ans := r.hj.command("publish", first.entry, domain.Publish{Entry: first.entry, Both: &domain.PublishPartner{Entry: second.entry}, At: r.hj.now()})
+	if ans.Code != domain.CodeConfirmation {
+		t.Fatalf("publish both: %+v", ans)
+	}
+	conf := ans.Details.(map[string]any)
+	partner := conf["partner"].(map[string]any)
+	first.do(r.hj, "publish", domain.Publish{Entry: first.entry, Result: conf["result"].(string), Confirm: domain.Confirmed, At: r.hj.now(),
+		Both: &domain.PublishPartner{Entry: second.entry, Result: partner["result"].(string)}})
+
+	for _, a := range []*askRing{first, second} {
+		a.do(r.hj, "reopen", domain.Reopen{Entry: a.entry, Reason: "a protest"})
+		a.want("published together and reopened", r.hj, "[]")
+		a.want("published together and reopened", j, "[]")
+	}
+}

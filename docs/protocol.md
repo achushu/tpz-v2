@@ -90,12 +90,28 @@ ring's current state and last result, and the venue's recent results, 14.7).
 A hello may say `{"type":"hello","public":true}`: the public results application, with no identity and no
 seat, which may subscribe to `results` only (and `venue`). A display may say hello for `"display":"venue"`
 and subscribe to `venue`. A device application subscribes to `me` and `join`
-until it holds a seat, then to `me` and `ring`; the seat the device holds now decides what the page
-renders, with no action on the device.
+until it holds a seat, then to `me` and `ring`, and in a judge's seat to `judged` as well; the seat the
+device holds now decides what the page renders, with no action on the device.
+
+`judged` is for a judge's seat alone: the published routines of the events on the floor as the seat's
+panel position judged them (7.12), `{"events":[{"id","name","results":[{"entry","competitor","own",
+"result","diff","published"}]}]}`, each event's oldest first. The numbers are text at the places they are
+shown with. `own` is absent where the position gave no score, `result` where the ruleset does not show it
+to judges, and `diff` without both. `events` is empty for a panel that gives no scores and while the event
+has no result; a routine under review is left out. A device that asks for it without a judge's seat, as one
+does whose seat changed while it was away, is sent nothing and no error. It is not sent for a routine's inputs, timing or
+adjustments, none of which can change it.
 
 The judge's `ring` view carries its panel with the range or code table name (7.1, 8.2), the scoring
 hint for the event's labels (7.7), the declared elements for a checklist position (9.1) and, after a
-publish, the comparison of its own input with the published panel result (7.8). A checklist position
+publish, the comparison of its own score with the published panel result (7.8): `last_published`, with
+`own`, `component`, `diff`, the first less the second with its sign, and `places`, the decimal places the
+component is shown with. It is absent for a judge whose panel under that routine's event gave no scores,
+and `diff` is absent while the routine is under review. Where that routine was half of a pair and its partner is
+published too, `last_partner` is the same for the partner, and both carry `floor` (23.5). Each current
+routine carries `last_to_submit` when every other position of the judge's panel has submitted and the
+judge's has not (7.13), and `reopened_panel` when the judge's input was reopened with the whole panel
+and not alone (7.14; the server keeps this in memory, as it does the asks to reopen). A checklist position
 sends `checklist.mark` (`element`, the index on the declared sheet, and `outcome`: `confirmed`,
 `failed` or `""` for not set) as each element is marked, and `checklist.submit` when the judge is done
 (9.2, 9.3); its inputs carry the checklist in progress as `ChecklistDrafts`, apart from the submitted

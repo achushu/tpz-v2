@@ -102,6 +102,10 @@ export interface Routine {
   declaration?: Element[]; hint?: Hint; time_deductions?: TimeDeduction[]; timed_by?: { start?: Who; stop?: Who };
   /** The panel positions ("A2") whose judges ask the head judge to reopen their input (7.11): a judge is sent only their own. */
   reopen_asks?: string[];
+  /** For a judge: every other position of the judge's panel has submitted, and this one has not (7.13). */
+  last_to_submit?: boolean;
+  /** For a judge whose input was reopened: the head judge reopened the whole panel, not the position alone (7.14). */
+  reopened_panel?: boolean;
 }
 
 /** Who did something, as a screen names them: a seat by its kind (and a judge's number), or the organizer. */
@@ -126,14 +130,27 @@ export interface Panel { id: string; label: string; input: 'score' | 'timed-mark
 
 export interface Comparison {
   entry: string; competitor: string; result?: string; panel: string; component?: string; own?: string[]; published: string;
+  /** The judge's score less the panel's result, with its sign, absent while the routine is under review; and the decimal places of that result. */
+  diff?: string; places?: number;
+  /** The routine's floor position in the pair it was half of (23.5). */
+  floor?: string;
 }
+
+/**
+ * A judge's own scores beside the published results of the events on the floor (7.12), each event's oldest
+ * first. The server words the numbers and works out the difference; an absent one is not the judge's to see,
+ * or was never given.
+ */
+export interface JudgedResult { entry: string; competitor: string; own?: string; result?: string; diff?: string; published: string }
+export interface JudgedEvent { id: string; name: string; results: JudgedResult[] }
+export interface JudgedView { events: JudgedEvent[] }
 
 export interface Order { entry: string; event: string; competitor: string; state: string; current?: boolean; pairable?: boolean }
 
 export interface RingView {
   ring: Ring; cursor: Cursor; current: Routine[] | null; pair?: Pair;
   seat?: Seat; position?: string; input?: string; panel?: Panel; panels?: Panel[]; pairing?: boolean;
-  adjustment_increment?: string; last_published?: Comparison; status?: string; theme?: string;
+  adjustment_increment?: string; last_published?: Comparison; /** The other routine of the pair that one was half of, once both are published (23.5). */ last_partner?: Comparison; status?: string; theme?: string;
   /** How long a judge's device holds a score after Submit before sending it, in milliseconds; 0 for no hold (7.10). */
   score_undo_ms?: number;
   /** The ring's pending auto-advance, for the head judge: the server-time instant it is due (5.12). */

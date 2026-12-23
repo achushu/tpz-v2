@@ -8,12 +8,14 @@ import type { Answer, Connection, NoticeItem, Ping } from '../sync/sync';
 import { appVersion, storageKey, wsURL } from './net';
 import { Store } from './store';
 import { applyTheme } from './theme';
-import type { JoinInfo, MeView, RingView } from './types';
+import type { JoinInfo, JudgedView, MeView, RingView } from './types';
 
 export interface DeviceState {
   connection: Connection;
   me: MeView | null;
   ring: RingView | null;
+  /** A judge's own scores beside the event's published results (7.12); null for any other seat. */
+  judged: JudgedView | null;
   join: JoinInfo | null;
   notices: NoticeItem[];
   unsent: number;
@@ -28,7 +30,7 @@ export interface DeviceState {
 }
 
 export const state = new Store<DeviceState>({
-  connection: 'connecting', me: null, ring: null, join: null, notices: [], unsent: 0,
+  connection: 'connecting', me: null, ring: null, judged: null, join: null, notices: [], unsent: 0,
   rememberedSeat: readRemembered(), rejected: [], highlight: null, leftRing: null,
 });
 
@@ -49,6 +51,7 @@ export function start(label?: string): Sync {
     onView: (view, data) => {
       if (view === 'me') onMe(data as MeView);
       else if (view === 'ring') { applyTheme((data as RingView).theme); state.update((s) => ({ ...s, ring: data as RingView })); }
+      else if (view === 'judged') state.update((s) => ({ ...s, judged: data as JudgedView }));
       else if (view === 'join') { applyTheme((data as JoinInfo).theme); state.update((s) => ({ ...s, join: data as JoinInfo })); }
     },
     onConnection: (c) => state.update((s) => ({ ...s, connection: c, unsent: sync.unsent() })),
@@ -62,7 +65,7 @@ export function start(label?: string): Sync {
       lastPosition = null;
       lastRing = null;
       sync.setViews(['me', 'join']);
-      state.update((s) => ({ ...s, me: null, ring: null, join: null, rememberedSeat: null, rejected: [], highlight: null, leftRing: null }));
+      state.update((s) => ({ ...s, me: null, ring: null, judged: null, join: null, rememberedSeat: null, rejected: [], highlight: null, leftRing: null }));
     },
   });
   instance = sync;
@@ -85,11 +88,13 @@ let lastRing: string | null = null;
 function onMe(me: MeView): void {
   const seat = me.seat ? me.seat.id : null;
   const prev = state.get();
-  // Views follow the seat: the ring once seated, the join screen otherwise.
-  instance!.setViews(seat ? ['me', 'ring'] : ['me', 'join']);
+  const judge = !!me.seat && me.seat.kind === 'judge';
+  // Views follow the seat: the ring once seated, with a judge's own earlier
+  // results, the join screen otherwise.
+  instance!.setViews(judge ? ['me', 'ring', 'judged'] : seat ? ['me', 'ring'] : ['me', 'join']);
   if (seat && !leaving) remember(seat);
   instance!.seated(seat && !me.replaced ? seat : '');
-  state.update((s) => ({ ...s, me, ring: seat ? s.ring : null }));
+  state.update((s) => ({ ...s, me, ring: seat ? s.ring : null, judged: judge ? s.judged : null }));
   if (seat && me.seat && prev.me && prev.me.seat && prev.me.seat.ring !== me.seat.ring) {
     instance!.notice({ id: 'ring-change', source: 'organizer', severity: 'info', lifetime: 'until-read',
       text: 'ring-change:' + (me.ring_name || me.seat.ring) });

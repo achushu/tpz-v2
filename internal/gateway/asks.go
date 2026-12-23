@@ -108,7 +108,8 @@ func (a *asks) clear() {
 // an answered ask by itself; it does not remove it. A position reopened and
 // submitted again is locked again, and an ask left here would stand again,
 // already answered. So a reopen and a clear remove the asks of their panel
-// or position, and a publish those of its routine. An ask for a routine the
+// or position, and a publish those of its routine, or of both routines of a
+// pair that it published together (23.7). An ask for a routine the
 // ring left unpublished stays, and stands again if the ring comes back to
 // it, since nobody answered it. A reset of the competition discards every
 // input (13.10) and every ask with them: one left here would stand again
@@ -118,7 +119,9 @@ func (g *Server) askAnswered(e store.Entry) {
 	case domain.KindCompetitionReset:
 		g.asks.clear()
 	case "publish":
-		g.asks.answered(e.Target, "", "")
+		for _, entry := range publishedBy(e) {
+			g.asks.answered(entry, "", "")
+		}
 	case "panel.reopen", "panel.clear":
 		var p struct {
 			Panel    string `json:"panel"`
@@ -129,6 +132,19 @@ func (g *Server) askAnswered(e store.Entry) {
 		}
 		g.asks.answered(e.Target, p.Panel, p.Position)
 	}
+}
+
+// publishedBy names the routines that a publish made official: the one it
+// targets, and the partner when a pair was published together (23.7).
+func publishedBy(e store.Entry) []string {
+	entries := []string{e.Target}
+	var p struct {
+		Both *domain.PublishPartner `json:"both"`
+	}
+	if json.Unmarshal(e.Payload, &p) == nil && p.Both != nil {
+		entries = append(entries, p.Both.Entry)
+	}
+	return entries
 }
 
 // askReopen takes a judge device's ask for a routine. It is kept when the

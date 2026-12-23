@@ -314,7 +314,7 @@ tie-breaks:
 presentation:
   hints:                                 # optional; shown beside score entry (7.7)
     - { category: experience, labels: [Beginner, Novice], range: { min: "6.0", max: "7.0" } }
-  after-publish:                         # optional (7.8)
+  after-publish:                         # optional; what scoring judges are shown (7.8)
     judges-see: [own-input, panel-component]
   display:                               # what the public display shows (14.3)
     show: [final, adjustments, rank]

@@ -39,6 +39,7 @@ const (
 // Views a client may subscribe to.
 const (
 	ViewRing    = "ring"    // the seat's ring, filtered by entitlement
+	ViewJudged  = "judged"  // a judge's own scores beside the event's published results (7.12)
 	ViewDisplay = "display" // a ring's display: "display:<ring id>"
 	ViewOps     = "ops"     // the operations view (organizer)
 	ViewJoin    = "join"    // rings and seats for the join screen

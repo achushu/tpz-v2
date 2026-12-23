@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -543,9 +544,20 @@ func (c *conn) handleSubscribe(views []string) {
 	}
 }
 
+// errNoJudgeSeat refuses the judged view to whoever holds no judge's seat.
+var errNoJudgeSeat = errors.New("only a judge's seat has earlier results")
+
 // sendSnapshot sends a view in full with its next revision (16.2).
+//
+// A device is told nothing where it asks for the judged view without a judge's
+// seat. It asks on connecting or waking for the views it had, and its seat may
+// have changed since (4.5): its status view says so, and an error would stand on
+// the screen of a judge or timekeeper who did nothing wrong.
 func (c *conn) sendSnapshot(view string) {
 	b, err := c.compute(view, nil)
+	if errors.Is(err, errNoJudgeSeat) && c.peer().device != "" {
+		return
+	}
 	if err != nil {
 		c.fail(fmt.Sprintf("view %q: %s", view, err))
 		return
@@ -621,6 +633,14 @@ func (c *conn) refresh(cache *viewCache) {
 	}
 	c.mu.Unlock()
 	sort.Strings(views)
+	// A judge's earlier results come after the ring, which is what the judge
+	// waits for, and only for a change they can show.
+	if i := slices.Index(views, ViewJudged); i >= 0 {
+		views = slices.Delete(views, i, i+1)
+		if !cache.passesJudged(c.peer().device) {
+			views = append(views, ViewJudged)
+		}
+	}
 	for _, v := range views {
 		b, err := c.compute(v, cache)
 		if err != nil {
@@ -639,18 +659,36 @@ func (c *conn) refresh(cache *viewCache) {
 //
 // rings is what the ring views of the refresh are made from, by ring: a
 // ring's seats each have a view of their own, and all of them are made from
-// one read of the ring (see domain.RingState). A nil cache keeps nothing.
+// one read of the ring (see domain.RingState). The judged views of its judges
+// are made from another (domain.JudgedState). A nil cache keeps nothing.
+//
+// unjudged are the rings the refresh is for whose judged views the change
+// cannot show in (see scope).
 type viewCache struct {
-	mu    sync.Mutex
-	data  map[string]built
-	seats map[string]*domain.Seat // by the device holding the seat
-	rings map[string]ringRead
+	mu       sync.Mutex
+	data     map[string]built
+	seats    map[string]*domain.Seat // by the device holding the seat
+	rings    map[string]ringRead
+	unjudged map[string]bool
 }
 
-// ringRead is a ring as it was read at a state of the log.
+// ringRead is a ring as it was read at a state of the log: what its views are
+// made from and what its judges' judged views are, each nil until it was read.
 type ringRead struct {
-	seq   int64
-	state *domain.RingState
+	seq    int64
+	state  *domain.RingState
+	judged *domain.JudgedState
+}
+
+// passesJudged says whether the refresh leaves out the judged view of a device,
+// because the change cannot show in its ring's. One whose seat could not be
+// read is not left out.
+func (cache *viewCache) passesJudged(device string) bool {
+	if cache == nil {
+		return false
+	}
+	seat := cache.seats[device]
+	return seat != nil && cache.unjudged[seat.RingID]
 }
 
 // ringAt returns the ring as the refresh read it, when that was at the state
@@ -658,20 +696,38 @@ type ringRead struct {
 // between two builds of one refresh, and a view made from the earlier read
 // would be stamped with the later state (16.2).
 func (cache *viewCache) ringAt(ring string, seq int64) *domain.RingState {
+	return cache.readAt(ring, seq).state
+}
+
+// judgedAt is ringAt for what the judged views of the ring are made from.
+func (cache *viewCache) judgedAt(ring string, seq int64) *domain.JudgedState {
+	return cache.readAt(ring, seq).judged
+}
+
+func (cache *viewCache) readAt(ring string, seq int64) ringRead {
 	if cache == nil {
-		return nil
+		return ringRead{}
 	}
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
 	if r := cache.rings[ring]; r.seq == seq {
-		return r.state
+		return r
 	}
-	return nil
+	return ringRead{}
 }
 
 // keepRing keeps a ring as it was read at a state of the log, for the
 // builds of the refresh that follow.
 func (cache *viewCache) keepRing(ring string, seq int64, state *domain.RingState) {
+	cache.keep(ring, seq, func(r *ringRead) { r.state = state })
+}
+
+// keepJudged is keepRing for what the judged views are made from.
+func (cache *viewCache) keepJudged(ring string, seq int64, judged *domain.JudgedState) {
+	cache.keep(ring, seq, func(r *ringRead) { r.judged = judged })
+}
+
+func (cache *viewCache) keep(ring string, seq int64, set func(*ringRead)) {
 	if cache == nil {
 		return
 	}
@@ -680,7 +736,12 @@ func (cache *viewCache) keepRing(ring string, seq int64, state *domain.RingState
 	if cache.rings == nil {
 		cache.rings = map[string]ringRead{}
 	}
-	cache.rings[ring] = ringRead{seq: seq, state: state}
+	r := cache.rings[ring]
+	if r.seq != seq {
+		r = ringRead{seq: seq}
+	}
+	set(&r)
+	cache.rings[ring] = r
 }
 
 // newViewCache starts a refresh's cache with the seats held now.
@@ -801,6 +862,19 @@ func (c *conn) compute(view string, cache *viewCache) (built, error) {
 				return errors.New("this device may only see its own ring")
 			}
 			v, err = c.g.ringView(tx, ring, viewer, b.stamp.seq, cache)
+		case view == ViewJudged:
+			// A judge's own, of the ring the seat is in, and nobody else's.
+			var seat *domain.Seat
+			if actor.Kind == store.ActorSeat {
+				if seat, err = domain.GetSeat(tx, actor.ID); err != nil {
+					return err
+				}
+			}
+			// As for the ring: the seat may be another device's by now.
+			if seat == nil || seat.Kind != domain.SeatJudge || seat.Device != p.device {
+				return errNoJudgeSeat
+			}
+			v, err = c.g.judgedView(tx, seat, b.stamp.seq, cache)
 		default:
 			return fmt.Errorf("unknown view")
 		}
@@ -859,8 +933,9 @@ func (g *Server) meView(tx *sql.Tx, device string, replaced bool) (*MeView, erro
 // ringView makes a viewer's view of the ring, from what the refresh has read
 // of it when that is the state this read sees (seq), and adds what the store
 // does not hold: connection state on its seats (11.10), for the head judge
-// and organizer the ring's pending auto-advance (5.12), and the asks to
-// reopen that stand (7.11).
+// and organizer the ring's pending auto-advance (5.12), the asks to reopen
+// that stand (7.11), and for a judge whether the whole panel was reopened
+// (7.14).
 func (g *Server) ringView(tx *sql.Tx, ring string, viewer domain.Viewer, seq int64, cache *viewCache) (*domain.RingView, error) {
 	state := cache.ringAt(ring, seq)
 	if state == nil {
@@ -878,7 +953,22 @@ func (g *Server) ringView(tx *sql.Tx, ring string, viewer domain.Viewer, seq int
 		v.Advance = g.pendingAdvance(v)
 	}
 	g.fillAsks(v, viewer)
+	g.fillReopens(v)
 	return v, nil
+}
+
+// judgedView makes a judge's view of the earlier results (7.12), from what the
+// refresh has read of the ring's when that is the state this read sees (seq).
+func (g *Server) judgedView(tx *sql.Tx, seat *domain.Seat, seq int64, cache *viewCache) (*domain.JudgedView, error) {
+	state := cache.judgedAt(seat.RingID, seq)
+	if state == nil {
+		var err error
+		if state, err = g.model.ReadJudged(tx, seat.RingID); err != nil {
+			return nil, err
+		}
+		cache.keepJudged(seat.RingID, seq, state)
+	}
+	return state.View(seat), nil
 }
 
 // pendingAdvance returns the ring's armed auto-advance when it will in fact
