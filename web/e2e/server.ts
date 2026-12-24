@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const root = resolve(here, '..', '..');
@@ -122,6 +122,15 @@ export interface JoinInfo { competition: string; join_code_required: boolean; ri
 export async function joinInfo(url: string): Promise<JoinInfo> {
   const r = await fetch(url + '/api/join');
   return (await r.json()) as JoinInfo;
+}
+
+/** Confirms in the sheet every element of a checklist still open, so that it can be submitted (9.3). */
+export async function confirmRest(page: Page): Promise<void> {
+  const open = await page.locator('[data-testid="checklist"] [data-testid^="element-"][data-outcome=""]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')!));
+  for (const id of open) {
+    await page.getByTestId(id).getByTestId('confirm').click();
+    await expect(page.getByTestId(id)).toHaveAttribute('data-outcome', 'confirmed');
+  }
 }
 
 /**

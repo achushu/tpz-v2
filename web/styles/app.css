@@ -358,14 +358,54 @@ select.lang { font: inherit; padding: 6px 10px; border-radius: var(--radius); bo
 .element { display: flex; flex-direction: column; gap: 6px; min-width: 150px; padding: 8px; border-radius: var(--radius); border: 2px solid var(--line); background: var(--bg); }
 .element.connection { border-style: dashed; }
 .element .code { font-weight: 700; font-size: 1.2rem; } .element .val { color: var(--muted); font-size: .85rem; }
-.element .outcomes { display: flex; gap: 4px; }
+/* its two buttons are one width */
+.element .outcomes { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 .element .outcomes button { flex: 1; min-height: 48px; border-radius: 8px; border: 2px solid var(--line); background: var(--panel); color: var(--fg); font: inherit; }
 .element .outcomes button.on.confirmed { background: var(--ok); color: #fff; border-color: var(--ok); }
 .element .outcomes button.on.failed { background: var(--bad); color: #fff; border-color: var(--bad); }
-/* a connection failed with the technique beside it (9.2): shown failed, not to be set */
+/* a connection failed with the technique beside it (9.2): shown failed. The line saying so is kept in every element, so that
+   none changes size with a failure; the judge's own mark is outlined in its colour, without bold, which would widen it */
 .element.forced { border-color: var(--bad); }
 .element.forced .outcomes button.failed { background: var(--bad); color: #fff; border-color: var(--bad); opacity: .7; }
-.element .forced-note { color: var(--bad); font-size: .8rem; }
+.element.forced .outcomes button.confirmed.own { border-color: var(--ok); color: var(--ok); box-shadow: inset 0 0 0 1px var(--ok); }
+.element.forced .outcomes button.failed.own { opacity: 1; }
+.element .forced-note { min-height: 1.35em; color: var(--bad); font-size: .8rem; }
+.element.now { box-shadow: 0 0 0 3px var(--warn); }
+/* The next technique (9.6): the card between its neighbours, with Submit beside its buttons. The card keeps one height
+   whatever it shows, so that Confirmed, Failed and Submit never move under the pointer. */
+.checklist-next { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 460px) minmax(0, 1fr); grid-template-areas: "previous card next" "previous card submit"; grid-template-rows: 1fr auto; gap: 14px 16px; padding: 4px 0 10px; }
+.next-card { grid-area: card; height: 272px; display: flex; flex-direction: column; padding: 14px; border: 3px solid var(--warn); border-radius: 14px; background: var(--panel); text-align: center; }
+.next-card.all { border-color: var(--line); justify-content: center; }
+.next-where { display: flex; justify-content: space-between; color: var(--muted); font-size: .85rem; }
+.next-combo { font-weight: 700; font-size: 2.3rem; line-height: 1.25; white-space: nowrap; }
+.next-combo.long { font-size: 1.5rem; line-height: 1.9; }
+.next-combo .now { background: #ffe66d; color: #000; border-radius: 6px; padding: 0 .12em; }
+.next-card .next-name { font-size: 1.15rem; font-weight: 600; }
+.next-note { min-height: 1.35em; font-size: .85rem; color: var(--bad); }
+.next-card .outcomes { display: flex; gap: 10px; margin-top: auto; }
+.next-card .outcomes button { flex: 1; min-height: 84px; border-radius: var(--radius); border: 2px solid; background: var(--panel); font: inherit; font-size: 1.3rem; font-weight: 600; cursor: pointer; }
+.next-card .confirmed { color: var(--ok); } .next-card .failed { color: var(--bad); }
+.next-card .outcomes .confirmed.on { background: var(--ok); border-color: var(--ok); color: #fff; }
+.next-card .outcomes .failed.on { background: var(--bad); border-color: var(--bad); color: #fff; }
+.next-beside { width: 100%; max-width: 230px; min-height: 142px; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 2px; padding: 10px 14px; border: 2px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--fg); font: inherit; text-align: center; }
+.next-beside .next-where { align-self: stretch; margin-bottom: 4px; }
+.next-beside > :not(.next-where) { opacity: .6; }
+.next-beside.previous { grid-area: previous; justify-self: end; align-self: start; cursor: pointer; }
+.next-beside.following { grid-area: next; justify-self: start; align-self: start; }
+.next-beside.previous:hover > *, .next-beside.previous:focus-visible > * { opacity: 1; }
+.next-beside .next-combo { font-size: 1.15rem; line-height: 1.25; white-space: normal; } .next-beside .now { background: var(--line); color: inherit; }
+.next-beside .next-name { font-size: .85rem; }
+.next-mark { font-size: .85rem; font-weight: 700; } .next-mark.confirmed { color: var(--ok); } .next-mark.failed { color: var(--bad); }
+.next-submit { grid-area: submit; justify-self: start; align-self: end; width: 100%; max-width: 230px; margin-bottom: 17px; }
+.next-submit .btn { width: 100%; min-height: 84px; font-size: 1.3rem; }
+.next-submit .ask-reopen, .next-submit .status { margin: 0; }
+/* narrow, and each half of a pair: the neighbours above the card, Submit under it */
+.pair .checklist-next { grid-template-columns: 1fr 1fr; grid-template-areas: "previous next" "card card" "submit submit"; grid-template-rows: auto; }
+.pair .next-beside, .pair .next-submit { max-width: none; } .pair .next-submit { margin: 0; }
+@media (max-width: 899px) {
+  .checklist-next { grid-template-columns: 1fr 1fr; grid-template-areas: "previous next" "card card" "submit submit"; grid-template-rows: auto; }
+  .next-beside, .next-submit { max-width: none; } .next-submit { margin: 0; }
+}
 
 /* timer (6) */
 .timer { display: flex; flex-direction: column; align-items: center; gap: 10px; }

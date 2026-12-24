@@ -280,8 +280,10 @@ func (d *displayDay) run() {
 	// Two of the three positions fail an element: it is decided.
 	d.input(d.judge(8), &domain.ChecklistMark{Entry: a, Element: 0, Outcome: engine.Failed})
 	d.input(d.judge(9), &domain.ChecklistMark{Entry: a, Element: 0, Outcome: engine.Failed})
-	d.input(d.judge(9), &domain.ChecklistSubmit{Entry: a})
-	d.input(d.judge(8), &domain.ChecklistSubmit{Entry: a})
+	// The last element is decided by the submissions themselves.
+	for _, j := range []int{9, 8} {
+		d.input(d.judge(j), &domain.ChecklistSubmit{Entry: a, Outcomes: []engine.Outcome{engine.Failed, engine.Untouched, engine.Confirmed}})
+	}
 	for i, v := range []string{"2.5", "2.6", "2.4", "2.7"} {
 		d.input(d.judge(4+i), &domain.ScoreSubmit{Entry: a, Value: v})
 	}
@@ -299,7 +301,7 @@ func (d *displayDay) run() {
 	d.input(head, &domain.PanelReopen{Entry: a, Panel: "A", Position: "2"})
 	d.input(d.judge(2), &domain.MarksDone{Entry: a})
 	d.input(head, &domain.PanelClear{Entry: a, Panel: "C", Confirm: domain.Confirmed})
-	d.input(d.judge(9), &domain.ChecklistSubmit{Entry: a})
+	d.input(d.judge(9), &domain.ChecklistSubmit{Entry: a, Outcomes: []engine.Outcome{engine.Confirmed, engine.Confirmed, engine.Confirmed}})
 	d.input(d.tk, &domain.TimerReset{Entry: a, Confirm: domain.Confirmed})
 	d.input(d.tk, &domain.TimerStart{Entry: a, At: second(95)})
 	d.input(d.tk, &domain.TimerStop{Entry: a, At: second(99)})

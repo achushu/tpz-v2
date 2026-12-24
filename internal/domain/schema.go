@@ -171,7 +171,7 @@ var schema = []string{
 		superseded TEXT NOT NULL DEFAULT ''
 	)`,
 	`CREATE INDEX IF NOT EXISTS checklists_entry ON checklists(entry_id, panel, position)`,
-	// A checklist as its judge has marked it so far, before submitting (9.2).
+	// A checklist as its judge has marked it, kept through a submission for a reopen (9.2, 9.6).
 	`CREATE TABLE IF NOT EXISTS checklist_drafts (
 		entry_id   TEXT NOT NULL REFERENCES entries(id),
 		panel      TEXT NOT NULL,

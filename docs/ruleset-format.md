@@ -90,7 +90,7 @@ Rules:
   |---|---|
   | `trimmed-mean` | `drop` (count of highest and of lowest dropped, per count of scores), `rounding` |
   | `timed-agreement` | `window`, `minimum` (agreeing judges per panel size), `base` |
-  | `element-agreement` | `minimum` (confirming judges per panel size), `untouched` (`confirmed` or `failed`) |
+  | `element-agreement` | `minimum` (confirming judges per panel size), `untouched` (`confirmed` or `failed`: how an element without a mark counts, which an example's checklist can hold and a judge's cannot, since a judge submits with every element marked) |
   | `capped-sum` | `caps` (per class: `technique`, `connection`), `positional`, `connection-depends-on-techniques`, `mismatch-voids-technique`, `rounding`, and optionally `each-combination-once` |
 
 - **Every size needs a rule, exactly one (10.5).** For `timed-marks` and `checklist` panels the rule

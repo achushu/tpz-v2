@@ -631,7 +631,7 @@ func TestReadersOfManyAgreeWithTheReadersOfOne(t *testing.T) {
 	}
 	r.must(r.as(r.judge(2), "", &MarksDone{Entry: a}))
 	r.must(r.as(r.judge(8), "", &ChecklistMark{Entry: a, Element: 1, Outcome: engine.Failed}))
-	r.must(r.as(r.judge(9), "", &ChecklistSubmit{Entry: a}))
+	r.must(r.as(r.judge(9), "", &ChecklistSubmit{Entry: a, Outcomes: []engine.Outcome{engine.Confirmed, engine.Confirmed, engine.Confirmed}}))
 	for i, v := range []string{"2.5", "2.6", "2.4", "2.7"} {
 		r.must(r.as(r.judge(4+i), "", &ScoreSubmit{Entry: a, Value: v}))
 	}

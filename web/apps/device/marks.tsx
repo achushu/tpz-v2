@@ -74,9 +74,13 @@ import { rejection } from '../../sync/sync';
 import { AskReopen } from './ask';
 import { isTiming, useLastToSubmit } from './last';
 
-const debounceMs = 300;
-/** How long Submit takes no press after the pad's ×, where it can come up under the finger (8.13). */
-const afterCloseMs = 500;
+/** Two presses closer than this are one: an accidental double tap (8.1, 9.6). */
+export const debounceMs = 300;
+/**
+ * How long a control takes no press where it can come up under the finger: Submit after the pad's × (8.13),
+ * and Ask to reopen in the place of the checklist card's Submit (9.6).
+ */
+export const afterCloseMs = 500;
 
 /** A buzz where the device has one (a tablet): asked for, never needed (D16). */
 function buzz(pattern: number | number[]): void {

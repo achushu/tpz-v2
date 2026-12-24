@@ -4,7 +4,7 @@
 // Submit of the last judge of a panel (7.13).
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
-import { Server, joinInfo, root, scenario } from './server';
+import { Server, confirmRest, joinInfo, root, scenario } from './server';
 
 const tablet = { width: 1024, height: 768 };
 const laptop = { width: 1366, height: 768 };
@@ -243,7 +243,10 @@ test('the last judge of a panel: Submit pulses for a score, a checklist and mark
     await timekeeper.getByTestId('start').click();
     await expect(j.A3.getByTestId('done')).toHaveText('Submit after the routine');
     await Promise.all(['B1', 'B2', 'B3'].map((p) => score(p, '250')));
-    for (const p of ['C1', 'C2']) await j[p].getByTestId('checklist-submit').click();
+    for (const p of ['C1', 'C2']) {
+      await confirmRest(j[p]);
+      await j[p].getByTestId('checklist-submit').click();
+    }
     for (const p of ['B1', 'B2', 'B3', 'C1', 'C2']) await submitted(p);
     await j.B4.waitForTimeout(6000);
     await expect(last.score).not.toHaveClass(nudge);
@@ -272,6 +275,7 @@ test('the last judge of a panel: Submit pulses for a score, a checklist and mark
     await last.score.click();
     await expect(j.B4.getByTestId('score-locked')).toBeVisible();
     await expect(last.score).toHaveCount(0);
+    await confirmRest(j.C3);
     await last.checklist.click();
     await expect(j.C3.getByTestId('checklist')).toHaveAttribute('data-locked', 'true');
 

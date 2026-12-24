@@ -16,6 +16,7 @@ tools/golangci-lint
 tools/golangci-lint.exe
 tools/comp/
 
+drafts/
 generate/data
 history/
 ref/

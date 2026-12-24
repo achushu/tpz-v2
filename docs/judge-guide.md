@@ -130,19 +130,25 @@ combination, each combination under its code as declared (`323A+4A`) and each el
 name (9.1). A connection between two techniques is titled *(Connection)*, with its step limit where
 the rules give one.
 
-1. Set each element **Confirmed** or **Failed** as it happens. A second touch on the same button takes
-   it off again. Each one is recorded as you set it, and the head judge sees it at once; nothing counts
-   until you submit (9.2). Above **Submit** a line counts what stands as you go: *1 confirmed, 2 failed,
-   5 untouched counted as confirmed*.
-2. When you fail a technique, the connections directly before and after it are failed with it, read
-   *Failed with 323A* and cannot be set while the technique stays failed (D3). Set the technique
-   otherwise and they come back as you had them.
-3. **Submit** at the end. There is no confirmation. An element you did not touch counts as confirmed
-   (D6), and the line under the checklist says what was submitted, with the same numbers it had before
-   you pressed: *Submitted: 9 confirmed, 2 failed, 3 untouched counted as confirmed* (9.3).
+1. The card at the top shows the next element to judge, under its whole combination with the part being
+   judged highlighted (9.6). Touch **Confirmed** or **Failed** as it happens, and the card moves on. The
+   buttons stay in one place, with **Submit** beside them, so you can judge the whole routine there.
+   Each mark is recorded as you set it, and the head judge sees it at once; nothing counts until you
+   submit (9.2).
+2. To correct the last one, touch the *Previous* card: it comes back with your mark, and either button
+   sets it. Any element can also be set in the sheet below, where a second touch on the same button
+   takes the mark off again. The card passes over what you have marked there.
+3. When you fail a technique, the connections directly before and after it are failed with it and read
+   *Failed with 323A* (D3). The card still asks for them: mark what you saw, or leave them. Your own mark
+   is outlined in the sheet, counts for nothing while the technique stays failed, and stands if the
+   technique is set otherwise.
+4. **Submit**, at the top or under the sheet, once every element is marked; only a connection failed with
+   its technique may be left out (9.3, D6). There is no confirmation. The line under the sheet says what
+   was submitted, with the same numbers it had before you pressed: *Submitted: 9 confirmed, 2 failed*.
 
 A submitted checklist changes only after the head judge reopens it (7.5): **Ask to reopen** stands
-where Submit stood. A reopened one says so above **Submit**, in the same words as reopened marks.
+where each Submit stood. A reopened one says so, in the same words as reopened marks, and has your marks
+as you left them.
 
 *No valid nandu.* means the routine has no valid declaration. There is nothing to confirm; the head
 judge has been told (9.4).

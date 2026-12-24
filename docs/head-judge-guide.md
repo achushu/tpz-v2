@@ -49,8 +49,8 @@ itself after ten seconds; a message from the organizer, a warning and an error s
 3. **Inputs arrive** position by position. A score position shows its value; a position that has not
    finished is named. A difficulty panel is a **matrix** (11.15): a column for each declared movement
    and connection, in the order of the sheet, and a row for each judge, with ✓ where the judge
-   confirmed the element and ✗ where the judge failed it. An element the judge left untouched
-   counts as confirmed (9.3) and shows ✓. You see each ✓ and ✗ as the judge marks it (9.2): until
+   confirmed the element and ✗ where the judge failed it. A judge submits only with every element
+   marked (9.3). You see each ✓ and ✗ as the judge marks it (9.2): until
    the judge presses **Submit** the marks are faint, the row still reads *Waiting*, the elements
    not marked yet are empty and nothing counts toward the result. Each
    row has that position's **Reopen** at the right of the judge's name, as on the time graph. Above the matrix the declared difficulty reads as it
@@ -183,7 +183,7 @@ result is marked *under review* in between, and both versions stay in the trail 
 
 A checklist judge sees the declared content as the ruleset lays it out and confirms each element;
 each one shows in your matrix as it is marked, and the judge still presses **Submit** when done
-(9.2); an element the judge never touched counts as confirmed and is shown so (9.3, D6). When a
+(9.2), which takes every element marked (9.3, D6). When a
 judge fails a technique, the connections directly before and after it are failed with it, on the
 judge's screen and in your matrix, as the rules have it (9.2, D3); a failed connection fails nothing
 else. An invalid

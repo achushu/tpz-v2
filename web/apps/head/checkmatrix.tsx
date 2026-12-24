@@ -1,11 +1,10 @@
 // The matrix of a checklist panel on the head judge's screen (11.15): a
 // column for each declared element — the movements and the connections, in
 // sheet order — and a row for each panel position, with a check mark where
-// the judge confirmed the element and a cross where the judge failed it. An
-// element the judge did not touch counts as confirmed (D6) and is shown as
-// one. A position that has not submitted shows what its judge has marked so
-// far, as it is marked and fainter than a submission, with the elements not
-// set yet left empty: they are counted only when the judge submits (9.3). A
+// the judge confirmed the element and a cross where the judge failed it. A
+// checklist is submitted with every element marked (9.3). A position that has
+// not submitted shows what its judge has marked so far, as it is marked and
+// fainter than a submission, with the elements not set yet left empty. A
 // connection beside a technique the judge has failed shows as failed with it
 // (9.2), as it will be counted at the submission.
 // The same holds while a reopened position is revising. Each row is
@@ -117,7 +116,7 @@ export function ChecklistMatrix(props: { panel: Panel; seats: ViewSeat[]; routin
                   {elements.map((e, i) => {
                     // An element not set in a checklist in progress is not counted yet, and stays empty.
                     const forced = !!draft && (e.fails_with || []).some((k) => draft.outcomes[k] === 'failed');
-                    const o: Outcome | undefined = forced ? 'failed' : draft ? draft.outcomes[e.index] || undefined : cl ? cl.outcomes[e.index] || '' : undefined;
+                    const o: Outcome | undefined = forced ? 'failed' : draft ? draft.outcomes[e.index] || undefined : cl ? cl.outcomes[e.index] : undefined;
                     const bad = o === 'failed' || o === 'mismatch';
                     const shown = o === undefined ? '' : bad ? 'failed' : 'confirmed';
                     const label = shown ? t('checklist.' + shown) + (draft ? ' · ' + t('head.matrix.live') : '') : '';

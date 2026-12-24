@@ -5,7 +5,7 @@
 // context at its own size: tablets for judges and the timekeeper, a laptop
 // for the head judge, a TV for the display.
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { Server, joinInfo, scenario, when } from './server';
+import { Server, confirmRest, joinInfo, scenario, when } from './server';
 
 const tablet = { width: 1024, height: 768 };
 const laptop = { width: 1366, height: 768 };
@@ -369,7 +369,7 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
       await expect(j.page.getByTestId('submitted-value')).toHaveText(bScores[i]);
       await expect(j.page.getByTestId('score-locked').locator('.status')).toHaveText('Submitted');
     }
-    // C judges: confirm, fail one, leave the rest untouched; the summary says how they counted (9.3, D6).
+    // C judges: confirm, fail one, then mark the rest, without which there is no Submit (9.3, D6).
     // The head judge's matrix of the panel (11.15): a column an element, a row a position, standing in
     // for the panel's rows of the inputs; a position that has not submitted has empty cells.
     const matrix = head.page.getByTestId('check-matrix-C');
@@ -401,12 +401,12 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
       const row = matrix.getByTestId('input-' + await j.page.getByTestId('hdr-position').textContent());
       await j.page.getByTestId('element-0').getByTestId('confirm').click();
       if (i < 2) await j.page.getByTestId('element-5').getByTestId('fail').click();
-      // 323A+3: the landing is failed with the technique the judge failed (9.2, D3), and cannot be set.
+      // 323A+3: the landing is failed with the technique the judge failed (9.2, D3); it can be set, and need not be.
       await expect(j.page.getByTestId('element-6')).toHaveAttribute('data-forced', i < 2 ? 'true' : 'false');
       if (i < 2) {
         await expect(j.page.getByTestId('element-6')).toHaveAttribute('data-outcome', 'failed');
         await expect(j.page.getByTestId('element-6').getByTestId('element-forced')).toHaveText('Failed with 323A');
-        await expect(j.page.getByTestId('element-6').getByTestId('confirm')).toBeDisabled();
+        await expect(j.page.getByTestId('element-6').getByTestId('confirm')).toBeEnabled();
         await expect(row.getByTestId('matrix-cell-6')).toHaveText('✗');
       }
       // The head judge sees each mark as it is made (11.15), before the judge
@@ -439,9 +439,11 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
         await expect(j.page.getByTestId('element-5')).toHaveAttribute('data-outcome', 'failed');
         await expect(j.page.getByTestId('element-2')).toHaveAttribute('data-outcome', '');
       }
+      await expect(j.page.getByTestId('checklist-submit')).toBeDisabled();
+      await confirmRest(j.page);
       await j.page.getByTestId('checklist-submit').click();
-      await expect(j.page.getByTestId('checklist-submitted')).toHaveText(/^Submitted: .*untouched counted as confirmed$/);
-      // The judge's row of the matrix: a check mark for confirmed, and the same for untouched (D6), a cross for failed.
+      await expect(j.page.getByTestId('checklist-submitted')).toHaveText(i < 2 ? 'Submitted: 6 confirmed, 2 failed' : 'Submitted: 8 confirmed, 0 failed');
+      // The judge's row of the matrix: a check mark for confirmed, a cross for failed.
       await expect(row).toHaveAttribute('data-submitted', 'true');
       await expect(row).toHaveAttribute('data-live', 'false');
       await expect(row.getByTestId('matrix-cell-0')).toHaveText('✓');
@@ -664,7 +666,10 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
       await j.page.getByTestId('done').click();
     }
     for (let i = 1; i < byPanel.B.length; i++) await enterScore(byPanel.B[i].page, bScores[i]);
-    for (const j of byPanel.C) await j.page.getByTestId('checklist-submit').click();
+    for (const j of byPanel.C) {
+      await confirmRest(j.page);
+      await j.page.getByTestId('checklist-submit').click();
+    }
     await expect(head.page.getByTestId('waiting')).toHaveCount(0);
 
     // The head judge sees the declared difficulty and cannot change it (the

@@ -3,10 +3,10 @@
 // routine, as its circle stands on the time graph (8.10); the first mark
 // without a code is brought forward when the timer is stopped, and takes the
 // cursor only from a judge who is using a keyboard (8.9); and the checklist
-// counts what stands confirmed, failed and untouched before it is submitted
-// (9.3).
+// counts what stands confirmed and failed before it is submitted, once every
+// element is marked (9.3).
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { Server, joinInfo, scenario, when, type JoinInfo } from './server';
+import { Server, confirmRest, joinInfo, scenario, when, type JoinInfo } from './server';
 
 const tablet = { width: 1024, height: 768 };
 const laptop = { width: 1366, height: 768 };
@@ -239,23 +239,26 @@ test('the checklist counts what stands before it is submitted', async ({ browser
     expect(elements).toBeGreaterThan(3);
 
     // Before anything is touched.
-    await expect(line).toHaveText(`0 confirmed, 0 failed, ${elements} untouched counted as confirmed`);
+    await expect(line).toHaveText('0 confirmed, 0 failed');
     await expect(line.locator('strong')).toHaveCount(0);
 
     // One confirmed.
     await p.getByTestId('element-0').getByTestId('confirm').click();
-    await expect(line).toHaveText(`1 confirmed, 0 failed, ${elements - 1} untouched counted as confirmed`);
+    await expect(line).toHaveText('1 confirmed, 0 failed');
 
     // A technique failed whose connection fails with it (9.2): both are among the failed.
     await p.getByTestId('element-5').getByTestId('fail').click();
     await expect(p.locator('[data-testid="checklist"] [data-forced="true"]')).not.toHaveCount(0);
     const failed = await count('failed');
     expect(failed).toBeGreaterThan(1);
-    const text = `1 confirmed, ${failed} failed, ${elements - 1 - failed} untouched counted as confirmed`;
-    await expect(line).toHaveText(text);
+    await expect(line).toHaveText(`1 confirmed, ${failed} failed`);
     await expect(line.locator('strong')).toHaveText(`${failed} failed`);
 
-    // After Submit the submitted line has the same three numbers, and the live line is gone.
+    // After Submit, which waits for every mark, the submitted line has the same two numbers, and the live line is gone.
+    await expect(p.getByTestId('checklist-submit')).toBeDisabled();
+    await confirmRest(p);
+    const text = `${elements - failed} confirmed, ${failed} failed`;
+    await expect(line).toHaveText(text);
     await p.getByTestId('checklist-submit').click();
     await expect(p.getByTestId('checklist-submitted')).toHaveText('Submitted: ' + text);
     await expect(line).toHaveCount(0);

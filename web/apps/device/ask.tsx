@@ -21,12 +21,19 @@ import { useStore } from '../../shared/store';
 import { Button } from '../../shared/ui';
 import type { Routine } from '../../shared/types';
 
-export function AskReopen(props: { routine: Routine; position: string }) {
+/**
+ * `prefix` begins the test ids of a second one on the same screen (9.6). `settleMs` is for one that comes up
+ * exactly where Submit was pressed: for that long it takes no press, so that a double tap on Submit asks nothing.
+ */
+export function AskReopen(props: { routine: Routine; position: string; prefix?: string; settleMs?: number }) {
+  const id = (name: string) => (props.prefix || '') + name;
   const { routine } = props;
   const connection = useStore(state).connection;
   const online = connection === 'connected' || connection === 'not-ready';
   const asked = (routine.reopen_asks || []).indexOf(props.position) >= 0;
   const [wanted, setWanted] = useState(false);
+  const shown = useRef(performance.now());
+  const ask = () => { if (performance.now() - shown.current >= (props.settleMs || 0)) setWanted(true); };
   // Sent once for each connection: at the tap, and after a reconnection whose view is without it.
   const sent = useRef(false);
   if (!online) sent.current = false;
@@ -36,7 +43,7 @@ export function AskReopen(props: { routine: Routine; position: string }) {
     sync().sendNotice('reopen-ask', routine.entry);
   }, [wanted, asked, online, routine.entry]);
   if (routine.state === 'published') return null;
-  if (asked || (wanted && online)) return <p class="status asked" data-testid="reopen-asked">{t('reopen.asked')}</p>;
-  if (wanted) return <p class="status sending" data-testid="reopen-asked" data-unsent="true">{t('reopen.ask.unsent')}</p>;
-  return <div class="ask-reopen"><Button onClick={() => setWanted(true)} testid="reopen-ask">{t('reopen.ask')}</Button></div>;
+  if (asked || (wanted && online)) return <p class="status asked" data-testid={id('reopen-asked')}>{t('reopen.asked')}</p>;
+  if (wanted) return <p class="status sending" data-testid={id('reopen-asked')} data-unsent="true">{t('reopen.ask.unsent')}</p>;
+  return <div class="ask-reopen"><Button onClick={ask} testid={id('reopen-ask')}>{t('reopen.ask')}</Button></div>;
 }

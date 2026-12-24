@@ -6,7 +6,7 @@
 // it, which marks the position and its Reopen there and raises no notice.
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
-import { Server, joinInfo, root, scenario, type JoinInfo } from './server';
+import { Server, confirmRest, joinInfo, root, scenario, type JoinInfo } from './server';
 
 const tablet = { width: 1024, height: 768 };
 const laptop = { width: 1366, height: 768 };
@@ -370,6 +370,7 @@ test('ask to reopen: a score, a checklist and marks; the head judge\'s Reopen pu
     await typeScore(b1, '250', '2.50');
     await b1.getByTestId('submit').click();
     await expect(b1.getByTestId('score-locked')).toBeVisible();
+    await confirmRest(c1);
     await c1.getByTestId('checklist-submit').click();
     await expect(c1.getByTestId('checklist')).toHaveAttribute('data-locked', 'true');
     await a1.getByTestId('mark').click();

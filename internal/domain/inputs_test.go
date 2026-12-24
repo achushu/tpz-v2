@@ -315,7 +315,7 @@ func TestIWUFMarksChecklistsAndPublish(t *testing.T) {
 	rejectedWith(t, err, CodeInvalid, "1 findings for 3 declared elements")
 	r.must(r.as(r.judge(8), "", &ChecklistSubmit{Entry: a, Outcomes: []engine.Outcome{engine.Confirmed, engine.Confirmed, engine.Confirmed}}))
 	r.must(r.as(r.judge(9), "", &ChecklistSubmit{Entry: a, Outcomes: []engine.Outcome{engine.Confirmed, engine.Failed, engine.Confirmed}}))
-	r.must(r.as(r.judge(10), "", &ChecklistSubmit{Entry: a})) // untouched: all confirmed (D6)
+	r.must(r.as(r.judge(10), "", &ChecklistSubmit{Entry: a, Outcomes: []engine.Outcome{engine.Confirmed, engine.Confirmed, engine.Confirmed}}))
 	err = r.as(r.judge(10), "", &ChecklistSubmit{Entry: a, Outcomes: []engine.Outcome{engine.Failed, engine.Failed, engine.Failed}})
 	rejectedWith(t, err, CodeWrongState, "already submitted")
 	c = r.calc(a)
@@ -420,7 +420,7 @@ func TestDeclarationCorrectionDiscardsChecklists(t *testing.T) {
 	r := newRing(t)
 	a := r.entries["a"]
 	r.goTo(a)
-	r.must(r.as(r.judge(8), "", &ChecklistSubmit{Entry: a}))
+	r.must(r.as(r.judge(8), "", &ChecklistSubmit{Entry: a, Outcomes: []engine.Outcome{engine.Confirmed, engine.Confirmed, engine.Confirmed}}))
 	err := r.do2(&EntryUpdate{ID: a, Declared: &[]string{"323B+1", "", "", ""}})
 	rejectedWith(t, err, CodeConfirmation, "1 checklist(s) were given")
 	r.do(&EntryUpdate{ID: a, Declared: &[]string{"323B+1", "", "", ""}, Confirm: Confirmed})
@@ -473,21 +473,27 @@ func TestChecklistMarkedLive(t *testing.T) {
 	r.must(r.as(r.judge(8), "", &ChecklistMark{Entry: a, Element: 0, Outcome: engine.Failed}))
 	r.must(r.as(r.judge(9), "", &ChecklistMark{Entry: a, Element: 2, Outcome: engine.Confirmed}))
 	draft("C1[failed  ]C2[  confirmed]")
+	// 324B is not marked yet, so there is nothing to submit (9.3).
+	err = r.as(r.judge(8), "", &ChecklistSubmit{Entry: a})
+	rejectedWith(t, err, CodeInvalid, "element 3 (324B) is not marked")
+	r.must(r.as(r.judge(8), "", &ChecklistMark{Entry: a, Element: 2, Outcome: engine.Confirmed}))
 	// Submit without outcomes takes the checklist as marked; the marks are then the submission.
 	// The connection out of the failed 312A is submitted as failed with it (9.2, D3).
 	r.must(r.as(r.judge(8), "", &ChecklistSubmit{Entry: a}))
 	draft("C2[  confirmed]")
 	c := r.calc(a)
-	if len(c.Inputs.Checklists) != 1 || fmt.Sprint(c.Inputs.Checklists[0].Outcomes) != "[failed failed ]" {
+	if len(c.Inputs.Checklists) != 1 || fmt.Sprint(c.Inputs.Checklists[0].Outcomes) != "[failed failed confirmed]" {
 		t.Errorf("submitted %+v", c.Inputs.Checklists)
 	}
 	err = r.as(r.judge(8), "", &ChecklistMark{Entry: a, Element: 0, Outcome: engine.Confirmed})
 	rejectedWith(t, err, CodeWrongState, "already submitted")
-	// After a reopen marking goes on from what was submitted, which stands until the next Submit.
+	// After a reopen marking goes on from the judge's own marks, the connection as it was left; what was
+	// submitted stands until the next Submit.
 	r.must(r.as(r.head, "", &PanelReopen{Entry: a, Panel: "C", Position: "1"}))
+	draft("C1[failed  confirmed]C2[  confirmed]")
 	r.must(r.as(r.judge(8), "", &ChecklistMark{Entry: a, Element: 2, Outcome: engine.Failed}))
-	draft("C1[failed failed failed]C2[  confirmed]")
-	if c := r.calc(a); fmt.Sprint(c.Inputs.Checklists[0].Outcomes) != "[failed failed ]" {
+	draft("C1[failed  failed]C2[  confirmed]")
+	if c := r.calc(a); fmt.Sprint(c.Inputs.Checklists[0].Outcomes) != "[failed failed confirmed]" {
 		t.Errorf("the submitted checklist changed before Submit: %+v", c.Inputs.Checklists)
 	}
 	// A declaration correction warns of and discards marks as it does submissions (9.5).
@@ -517,7 +523,7 @@ func TestReopenTimedMarksWithdrawsDone(t *testing.T) {
 		r.must(r.as(r.judge(n), "", &MarksDone{Entry: a}))
 	}
 	r.must(r.as(r.judge(4), "", &ScoreSubmit{Entry: a, Value: "2.5"}))
-	r.must(r.as(r.judge(8), "", &ChecklistSubmit{Entry: a}))
+	r.must(r.as(r.judge(8), "", &ChecklistSubmit{Entry: a, Outcomes: []engine.Outcome{engine.Confirmed, engine.Confirmed, engine.Confirmed}}))
 
 	head := r.seats["Head judge"]
 	// check compares the positions that gave Done with what every reader of
@@ -634,8 +640,8 @@ func TestReopenTimedMarksWithdrawsDone(t *testing.T) {
 
 // A judge who fails a difficulty technique thereby fails the connections
 // beside it (9.2, D3): the checklist in progress keeps what the judge set,
-// the submitted checklist carries the forced failures, and so a connection
-// the judge left untouched no longer counts as that judge's confirmation.
+// the submitted checklist carries the forced failures, and such a connection
+// is the one element that may be submitted without a mark (9.3).
 func TestFailedTechniqueFailsItsConnections(t *testing.T) {
 	r := newRing(t)
 	a := r.entries["a"]
@@ -673,15 +679,18 @@ func TestFailedTechniqueFailsItsConnections(t *testing.T) {
 	if got := draft("1"); got != "[   confirmed]" {
 		t.Errorf("checklist in progress after taking the failure back %s", got)
 	}
-	// C1 fails 323B again, leaves the landing untouched and submits: both
-	// connections beside 323B are submitted as failed, 312A as it was.
+	// C1 fails 323B again and leaves the landing untouched. 312A still needs a
+	// mark; the two connections beside 323B do not, and are submitted as failed.
 	r.must(r.as(r.judge(8), "", &ChecklistMark{Entry: a, Element: 3}))
 	r.must(r.as(r.judge(8), "", &ChecklistMark{Entry: a, Element: 2, Outcome: engine.Failed}))
 	if got := draft("1"); got != "[  failed ]" {
 		t.Errorf("checklist in progress before Submit %s", got)
 	}
+	err := r.as(r.judge(8), "", &ChecklistSubmit{Entry: a})
+	rejectedWith(t, err, CodeInvalid, "element 1 (312A) is not marked")
+	r.must(r.as(r.judge(8), "", &ChecklistMark{Entry: a, Element: 0, Outcome: engine.Confirmed}))
 	r.must(r.as(r.judge(8), "", &ChecklistSubmit{Entry: a}))
-	if got := submitted("1"); got != "[ failed failed failed]" {
+	if got := submitted("1"); got != "[confirmed failed failed failed]" {
 		t.Errorf("C1 submitted %s", got)
 	}
 	// C2 confirms 323B and fails its landing: a failed connection fails
@@ -692,9 +701,8 @@ func TestFailedTechniqueFailsItsConnections(t *testing.T) {
 		t.Errorf("C2 and C3 submitted %s", got)
 	}
 	// 323B stands, confirmed by C2 and C3. Its landing has one confirmation,
-	// C3's, and does not earn: C1's untouched landing would have been a second
-	// (D6) had it not failed with the technique. The connection into 323B
-	// stands on C2 and C3.
+	// C3's, and does not earn: C1's failed with the technique. The connection
+	// into 323B stands on C2 and C3.
 	c := r.calc(a)
 	els := c.Result.Components["C"].Elements.Elements
 	status := ""
@@ -720,6 +728,101 @@ func TestFailedTechniqueFailsItsConnections(t *testing.T) {
 		t.Errorf("C3 resubmitted %s", got)
 	}
 	// Replay stores each payload as it was logged.
+	r.verify()
+}
+
+// A checklist is submitted only when every element is marked (9.3), whether
+// its outcomes are sent or are the marks the server holds.
+func TestChecklistSubmittedOnlyWhenMarked(t *testing.T) {
+	r := newRing(t)
+	a := r.entries["a"] // 0: 312A, 1: 312A+324B, 2: 324B
+	r.goTo(a)
+	for _, outcomes := range [][]engine.Outcome{
+		nil,
+		{engine.Untouched, engine.Confirmed, engine.Confirmed},
+		{engine.Confirmed, engine.Untouched, engine.Confirmed},
+		// The connection fails with 312A; 324B is still the judge's to mark.
+		{engine.Failed, engine.Untouched, engine.Untouched},
+	} {
+		err := r.as(r.judge(8), "", &ChecklistSubmit{Entry: a, Outcomes: outcomes})
+		rejectedWith(t, err, CodeInvalid, "is not marked")
+	}
+	if n := len(r.calc(a).Inputs.Checklists); n != 0 {
+		t.Errorf("%d checklists after the refusals", n)
+	}
+	r.must(r.as(r.judge(8), "", &ChecklistSubmit{Entry: a, Outcomes: []engine.Outcome{engine.Confirmed, engine.Untouched, engine.Failed}}))
+	if got := fmt.Sprint(r.calc(a).Inputs.Checklists[0].Outcomes); got != "[confirmed failed failed]" {
+		t.Errorf("submitted %s", got)
+	}
+	r.verify()
+}
+
+// The judge's own marks outlast a submission (9.6): a connection failed with
+// its technique has the judge's mark again after a reopen, so that it stands
+// once the technique is set otherwise. Until the reopen nobody is shown a
+// checklist in progress beside the submitted one (11.15).
+func TestOwnMarksOutlastASubmission(t *testing.T) {
+	r := newRing(t)
+	a := r.entries["a"] // 0: 312A, 1: 312A+324B, 2: 324B
+	r.goTo(a)
+	head, c1 := r.seats["Head judge"], r.seats["Judge 8"]
+	drafts := func(step, want string) {
+		t.Helper()
+		r.read(func(tx *sql.Tx) error {
+			for who, v := range map[string]Viewer{"head judge": {Seat: &head}, "C1": {Seat: &c1}} {
+				view, err := r.m.BuildRingView(tx, r.ring, v)
+				if err != nil {
+					return err
+				}
+				got := ""
+				for _, d := range view.Current[0].Inputs.ChecklistDrafts {
+					got += fmt.Sprint(d.Outcomes)
+				}
+				if got != want {
+					t.Errorf("%s: the %s sees the checklist in progress %q, want %q", step, who, got, want)
+				}
+			}
+			return nil
+		})
+	}
+	reopen := func() { r.must(r.as(r.head, "", &PanelReopen{Entry: a, Panel: "C", Position: "1"})) }
+
+	// What a client sends as the marks is not taken: the server fills them.
+	r.must(r.as(r.judge(8), "", &ChecklistSubmit{Entry: a,
+		Outcomes: []engine.Outcome{engine.Failed, engine.Confirmed, engine.Confirmed},
+		Marked:   []engine.Outcome{engine.Failed}}))
+	drafts("submitted", "")
+	reopen()
+	drafts("reopened", "[failed confirmed confirmed]")
+	// Submitted again without outcomes: the marks held are the submission, and stay.
+	r.must(r.as(r.judge(8), "", &ChecklistSubmit{Entry: a}))
+	if got := fmt.Sprint(r.calc(a).Inputs.Checklists[0].Outcomes); got != "[failed failed confirmed]" {
+		t.Errorf("submitted again %s", got)
+	}
+	drafts("submitted again", "")
+	reopen()
+	drafts("reopened again", "[failed confirmed confirmed]")
+	r.must(r.as(r.judge(8), "", &ChecklistMark{Entry: a, Element: 0, Outcome: engine.Confirmed}))
+	r.must(r.as(r.judge(8), "", &ChecklistSubmit{Entry: a}))
+	if got := fmt.Sprint(r.calc(a).Inputs.Checklists[0].Outcomes); got != "[confirmed confirmed confirmed]" {
+		t.Errorf("submitted with 312A confirmed %s", got)
+	}
+	r.verify()
+}
+
+// A declaration whose sections are all empty has no element to mark. Its
+// checklist is submitted and reopened like any other, and the marks kept are an
+// empty list, which the application reads, and not null.
+func TestChecklistOfAnEmptySheet(t *testing.T) {
+	r := newRing(t)
+	a := r.entries["a"]
+	r.do(&EntryUpdate{ID: a, Declared: &[]string{"", "", "", ""}})
+	r.goTo(a)
+	r.must(r.as(r.judge(8), "", &ChecklistSubmit{Entry: a, Outcomes: []engine.Outcome{}}))
+	r.must(r.as(r.head, "", &PanelReopen{Entry: a, Panel: "C", Position: "1"}))
+	if d := r.calc(a).Inputs.ChecklistDrafts; len(d) != 1 || d[0].Outcomes == nil || len(d[0].Outcomes) != 0 {
+		t.Errorf("checklists in progress %+v", d)
+	}
 	r.verify()
 }
 

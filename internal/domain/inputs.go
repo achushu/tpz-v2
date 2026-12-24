@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -162,7 +163,9 @@ func currentChecklists(q DB, of, id string) ([]ChecklistInput, error) {
 		FROM checklists WHERE `+of+` AND superseded='' ORDER BY panel, position`, id)
 }
 
-// currentChecklistDrafts returns the checklists in progress.
+// currentChecklistDrafts returns the checklists in progress. The marks kept
+// for a position whose submission stands are left out: they are in progress
+// again once it is reopened.
 func currentChecklistDrafts(q DB, of, id string) ([]ChecklistDraft, error) {
 	return queryAll(q, func(row scanner) (ChecklistDraft, error) {
 		var d ChecklistDraft
@@ -175,7 +178,10 @@ func currentChecklistDrafts(q DB, of, id string) ([]ChecklistDraft, error) {
 		}
 		return d, nil
 	}, `SELECT entry_id, panel, position, seat_id, judge_name, outcomes
-		FROM checklist_drafts WHERE `+of+` ORDER BY panel, position`, id)
+		FROM checklist_drafts WHERE `+of+` AND NOT EXISTS (SELECT 1 FROM checklists c
+			WHERE c.entry_id=checklist_drafts.entry_id AND c.panel=checklist_drafts.panel AND c.position=checklist_drafts.position
+			AND c.superseded='' AND c.reopened=0)
+		ORDER BY panel, position`, id)
 }
 
 // checklistPositions counts the positions of a routine, or of one of its
@@ -580,20 +586,8 @@ func markCode(ic *inputContext, panel, code string) (string, error) {
 func markRowID(entry, position, mark string) string { return entry + "/" + position + "/" + mark }
 
 func (c *MarkAdd) apply(tx *sql.Tx) error {
-	if err := exec(tx, `INSERT INTO marks(id, entry_id, panel, position, seat_id, device, judge_name, at_run, at_mono, at_wall, code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		markRowID(c.Entry, c.Position, c.Mark), c.Entry, c.Panel, c.Position, c.SeatID, "", c.JudgeName, c.At.Run, int64(c.At.Mono), c.At.Wall.UnixNano(), c.Code); err != nil {
-		return err
-	}
-	return resetDone(tx, c.Entry, c.Panel, c.Position)
-}
-
-// resetDone withdraws a position's Done with a change to its marks. Since
-// marks lock at Done (8.3) no accepted change finds one to withdraw: it stays
-// in apply for the logs written before that, in which a mark could be changed
-// after Done and the Done went with it, so that they replay to the state they
-// made.
-func resetDone(tx *sql.Tx, entry, panel, position string) error {
-	return exec(tx, "DELETE FROM dones WHERE entry_id=? AND panel=? AND position=?", entry, panel, position)
+	return exec(tx, `INSERT INTO marks(id, entry_id, panel, position, seat_id, device, judge_name, at_run, at_mono, at_wall, code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		markRowID(c.Entry, c.Position, c.Mark), c.Entry, c.Panel, c.Position, c.SeatID, "", c.JudgeName, c.At.Run, int64(c.At.Mono), c.At.Wall.UnixNano(), c.Code)
 }
 
 // doneGiven refuses a change to the marks of a position that has given Done
@@ -669,10 +663,7 @@ func (c *MarkCode) prepare(p *prep) error {
 }
 
 func (c *MarkCode) apply(tx *sql.Tx) error {
-	if err := exec(tx, "UPDATE marks SET code=? WHERE id=?", c.Code, markRowID(c.Entry, c.Position, c.Mark)); err != nil {
-		return err
-	}
-	return resetDone(tx, c.Entry, c.Panel, c.Position)
+	return exec(tx, "UPDATE marks SET code=? WHERE id=?", c.Code, markRowID(c.Entry, c.Position, c.Mark))
 }
 
 // MarkRemove removes the sender's own mark (8.3), until the position gives
@@ -701,10 +692,7 @@ func (c *MarkRemove) prepare(p *prep) error {
 }
 
 func (c *MarkRemove) apply(tx *sql.Tx) error {
-	if err := exec(tx, "DELETE FROM marks WHERE id=?", markRowID(c.Entry, c.Position, c.Mark)); err != nil {
-		return err
-	}
-	return resetDone(tx, c.Entry, c.Panel, c.Position)
+	return exec(tx, "DELETE FROM marks WHERE id=?", markRowID(c.Entry, c.Position, c.Mark))
 }
 
 // MarksDone is a timed-mark position's submission (8.8, 11.2): allowed only
@@ -766,8 +754,8 @@ func (c *MarksDone) apply(tx *sql.Tx) error {
 // confirmed or failed, or back to untouched with "" (9.2), as the judge
 // marks it. The checklist in progress is kept for the position and shown to
 // the head judge (11.15); nothing counts until the judge submits (9.3).
-// After submitting, marking needs a reopen (7.5), and then goes on from what
-// was submitted.
+// After submitting, marking needs a reopen (7.5), and then goes on from the
+// marks as the judge left them.
 //
 // The checklist in progress holds exactly what the judge set. The failures
 // a failed technique forces on the connections beside it (9.2, D3) are not
@@ -806,11 +794,8 @@ func (c *ChecklistMark) prepare(p *prep) error {
 	if c.Element < 0 || c.Element >= len(decl.Elements) {
 		return reject(CodeInvalid, "element", "the declaration has elements 0 to %d", len(decl.Elements)-1)
 	}
-	// What the mark is made on: the checklist in progress, or what was
-	// submitted and has been reopened, or an untouched sheet.
-	var base string
 	var reopened bool
-	err = p.tx.QueryRow("SELECT outcomes, reopened FROM checklists WHERE entry_id=? AND panel=? AND position=? AND superseded=''", c.Entry, c.Panel, c.Position).Scan(&base, &reopened)
+	err = p.tx.QueryRow("SELECT reopened FROM checklists WHERE entry_id=? AND panel=? AND position=? AND superseded=''", c.Entry, c.Panel, c.Position).Scan(&reopened)
 	switch {
 	case err == sql.ErrNoRows:
 	case err != nil:
@@ -818,18 +803,15 @@ func (c *ChecklistMark) prepare(p *prep) error {
 	case !reopened:
 		return reject(CodeWrongState, "outcome", "position %s has already submitted; the head judge must reopen it to change it", positionLabel(c.Panel, c.Position))
 	}
+	// What the mark is made on: the judge's marks so far, or an untouched sheet.
 	var draft string
 	err = p.tx.QueryRow("SELECT outcomes FROM checklist_drafts WHERE entry_id=? AND panel=? AND position=?", c.Entry, c.Panel, c.Position).Scan(&draft)
-	switch {
-	case err == sql.ErrNoRows:
-	case err != nil:
+	if err != nil && err != sql.ErrNoRows {
 		return err
-	default:
-		base = draft
 	}
 	c.Outcomes = nil
-	if base != "" {
-		if err := json.Unmarshal([]byte(base), &c.Outcomes); err != nil {
+	if err == nil {
+		if err := json.Unmarshal([]byte(draft), &c.Outcomes); err != nil {
 			return err
 		}
 	}
@@ -844,25 +826,34 @@ func (c *ChecklistMark) prepare(p *prep) error {
 }
 
 func (c *ChecklistMark) apply(tx *sql.Tx) error {
-	outcomes, err := json.Marshal(c.Outcomes)
+	return keepMarks(tx, c.Entry, c.Panel, c.Position, c.SeatID, c.JudgeName, c.Outcomes)
+}
+
+// keepMarks writes a position's checklist as its judge has marked it.
+func keepMarks(tx *sql.Tx, entry, panel, position, seat, judge string, marks []engine.Outcome) error {
+	outcomes, err := json.Marshal(marks)
 	if err != nil {
 		return err
 	}
 	return exec(tx, `INSERT INTO checklist_drafts(entry_id, panel, position, seat_id, judge_name, outcomes) VALUES (?, ?, ?, ?, ?, ?)
 		ON CONFLICT(entry_id, panel, position) DO UPDATE SET seat_id=excluded.seat_id, judge_name=excluded.judge_name, outcomes=excluded.outcomes`,
-		c.Entry, c.Panel, c.Position, c.SeatID, c.JudgeName, string(outcomes))
+		entry, panel, position, seat, judge, string(outcomes))
 }
 
-// ChecklistSubmit submits a checklist as it stands (9.2, 9.3): one outcome
-// per declared element in sheet order, untouched allowed; sent without
-// outcomes it submits the position's checklist in progress. Where the
-// ruleset makes connections depend on techniques, a connection beside a
-// technique the judge failed is submitted as failed, whatever was set on it
-// (9.2, D3). After submitting, a revision needs a reopen (7.5).
+// ChecklistSubmit submits a checklist (9.2, 9.3): one outcome per declared
+// element in sheet order; sent without outcomes it submits the position's
+// checklist in progress. Where the ruleset makes connections depend on
+// techniques, a connection beside a technique the judge failed is submitted as
+// failed, whatever was set on it (9.2, D3), and need not be marked; every other
+// element must be. After submitting, a revision needs a reopen (7.5).
 type ChecklistSubmit struct {
-	Entry      string           `json:"entry"`
-	Panel      string           `json:"panel,omitempty"`
-	Outcomes   []engine.Outcome `json:"outcomes"`
+	Entry    string           `json:"entry"`
+	Panel    string           `json:"panel,omitempty"`
+	Outcomes []engine.Outcome `json:"outcomes"`
+	// Marked is filled by the server: the outcomes as the judge set them,
+	// without the forced failures, for the judge to go on from after a reopen
+	// (9.6).
+	Marked     []engine.Outcome `json:"marked"`
 	Position   string           `json:"position,omitempty"`
 	ID         string           `json:"id"`
 	SeatID     string           `json:"seat,omitempty"`
@@ -908,8 +899,13 @@ func (c *ChecklistSubmit) prepare(p *prep) error {
 	// (9.2, D3), where the ruleset makes connections depend on techniques.
 	// The failures are written into the payload here, so the submitted
 	// checklist, the log and the calculation all carry them.
+	c.Marked = c.Outcomes
 	if connectionsFailWithTechniques(ic.def.Panel(c.Panel)) {
 		c.Outcomes = engine.ForceFailed(decl, c.Outcomes)
+	}
+	// Every element is marked, or failed just now with its technique (9.3).
+	if i := slices.Index(c.Outcomes, engine.Untouched); i >= 0 {
+		return reject(CodeInvalid, "outcomes", "element %d (%s) is not marked; every element is marked before submitting", i+1, decl.Elements[i].Code)
 	}
 	var prevID string
 	var reopened bool
@@ -937,8 +933,8 @@ func (c *ChecklistSubmit) apply(tx *sql.Tx) error {
 			return err
 		}
 	}
-	// The checklist in progress has become the submitted one.
-	if err := exec(tx, "DELETE FROM checklist_drafts WHERE entry_id=? AND panel=? AND position=?", c.Entry, c.Panel, c.Position); err != nil {
+	// The judge's own marks are kept for a reopen.
+	if err := keepMarks(tx, c.Entry, c.Panel, c.Position, c.SeatID, c.JudgeName, c.Marked); err != nil {
 		return err
 	}
 	outcomes, err := json.Marshal(c.Outcomes)

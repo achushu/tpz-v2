@@ -1,12 +1,6 @@
 package domain
 
-import (
-	"database/sql"
-	"encoding/json"
-	"testing"
-
-	"tpz/internal/store"
-)
+import "testing"
 
 // Marks lock at Done (8.3, 8.8): a position that has given Done has its marks
 // refused any change until the head judge reopens it or its panel (7.5, 11.8).
@@ -110,58 +104,5 @@ func TestDoneIsRefusedWhileTheTimerRuns(t *testing.T) {
 	rejectedWith(t, err, CodeWrongState, running)
 	r.must(r.as(r.tk, "", &TimerStop{Entry: a, At: at(160)}))
 	r.must(r.as(r.judge(3), "", &MarksDone{Entry: a}))
-	r.verify()
-}
-
-// A log written before marks locked at Done can hold a mark changed after
-// Done, and the Done went with the change. Such a log must replay to the
-// state it made: the refusal is in prepare, and apply still withdraws.
-func TestALogWithAMarkChangedAfterDoneReplays(t *testing.T) {
-	r := newRing(t)
-	a := r.entries["a"]
-	r.goTo(a)
-	r.must(r.as(r.judge(1), "", &MarkAdd{Entry: a, Mark: "m1", At: at(11), Code: "10"}))
-	r.must(r.as(r.judge(1), "", &MarkAdd{Entry: a, Mark: "m2", At: at(15), Code: "10"}))
-	seat := r.seats["Judge 1"]
-	// old logs an entry as the server accepted it then: the prepared payload, with no check of Done.
-	old := func(c Command) {
-		t.Helper()
-		payload, err := json.Marshal(c)
-		if err != nil {
-			t.Fatal(err)
-		}
-		r.n++
-		if _, err := r.s.Transact(ctx, func(tx *store.Tx) error {
-			_, err := tx.Append(store.Command{ID: "old" + string(rune('a'+r.n%26)) + c.Kind(), Actor: seatActor(seat), Kind: c.Kind(), Target: c.Target(), Payload: payload})
-			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	dones := func() int {
-		var n int
-		r.read(func(tx *sql.Tx) error {
-			return tx.QueryRow("SELECT count(*) FROM dones WHERE entry_id=?", a).Scan(&n)
-		})
-		return n
-	}
-	for _, change := range []Command{
-		&MarkAdd{Entry: a, Panel: "A", Position: "1", Mark: "m3", At: at(20), Code: "20", SeatID: seat.ID},
-		&MarkCode{Entry: a, Panel: "A", Position: "1", Mark: "m1", Code: "20"},
-		&MarkRemove{Entry: a, Panel: "A", Position: "1", Mark: "m2"},
-	} {
-		r.must(r.as(r.judge(1), "", &MarksDone{Entry: a}))
-		if dones() != 1 {
-			t.Fatalf("before %s: %d Dones", change.Kind(), dones())
-		}
-		old(change)
-		if dones() != 0 {
-			t.Errorf("%s after Done in an old log left the Done", change.Kind())
-		}
-	}
-	c := r.calc(a)
-	if len(c.Inputs.Marks) != 2 {
-		t.Errorf("marks %+v", c.Inputs.Marks)
-	}
 	r.verify()
 }
