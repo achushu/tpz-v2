@@ -179,7 +179,7 @@ function HeadBody(props: { ring: RingView }) {
         {/* Under Previous and Next: Hide completed events (5.11). The next event is not named here:
             Next calls its first entry and the list below shows it (5.7). */}
         <label class="order-hide">
-          <input type="checkbox" checked={hideDone} onChange={(e) => { const on = (e.target as HTMLInputElement).checked; setHideDone(on); writeHide(on); }} data-testid="hide-completed" />
+          <input type="checkbox" checked={hideDone} onChange={(e) => { const on = e.currentTarget.checked; setHideDone(on); writeHide(on); }} data-testid="hide-completed" />
           <span>{t('head.order.hide-completed')}</span>
         </label>
         {!r.has_next ? <small data-testid="no-next">{t('head.no-next')}</small> : null}

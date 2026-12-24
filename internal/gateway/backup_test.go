@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"tpz/internal/backup"
 	"tpz/internal/domain"
 	"tpz/internal/domain/domaintest"
+	"tpz/internal/folder"
 	"tpz/internal/health"
 )
 
@@ -311,4 +313,27 @@ func newHTTP(t *testing.T, g *Server) string {
 	g.Address = srv.URL
 	t.Cleanup(func() { g.Close(); srv.Close() })
 	return srv.URL
+}
+
+// TestTheOrganizerBrowsesTheServersFolders (17.5): the signed-in organizer
+// sees the folders of the server, to choose the backup location from, and
+// nobody else does.
+func TestTheOrganizerBrowsesTheServersFolders(t *testing.T) {
+	ts := newTestServer(t)
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "backups"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/folders?path=" + url.QueryEscape(dir)
+	if code, _ := (&httpClient{t: t, base: ts.http.URL}).do("GET", path, ""); code != http.StatusUnauthorized {
+		t.Errorf("without a session: %d", code)
+	}
+	org := &httpClient{t: t, base: ts.http.URL, token: ts.organizerToken()}
+	var l folder.Listing
+	if code := org.getJSON(path, &l); code != 200 || l.Path != dir || len(l.Folders) != 1 || l.Folders[0].Name != "backups" {
+		t.Errorf("listing %d %+v", code, l)
+	}
+	if code, body := org.do("GET", path+"-missing", ""); code != 400 || !strings.Contains(string(body), "error") {
+		t.Errorf("a missing folder: %d %s", code, body)
+	}
 }

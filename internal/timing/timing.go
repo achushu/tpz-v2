@@ -12,9 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"math"
 	"sort"
-	"strings"
 	"time"
 
 	"tpz/internal/domain"
@@ -128,17 +126,17 @@ func (iv interval) overlaps(a, b time.Time) bool {
 }
 
 // Build computes the page from the log and the current state.
-func Build(ctx context.Context, s *store.Store, m *domain.Model, now time.Time) (*Page, error) {
+func Build(ctx context.Context, s *store.Store, now time.Time) (*Page, error) {
 	entries, err := s.Entries(ctx, 0, 0)
 	if err != nil {
 		return nil, err
 	}
 	page := &Page{At: now, DefaultCycle: DefaultCycle, Outlier: DefaultOutlier}
-	err = s.View(ctx, store.Requests, func(tx *sql.Tx) error { return page.build(tx, m, entries, now) })
+	err = s.View(ctx, store.Requests, func(tx *sql.Tx) error { return page.build(tx, entries, now) })
 	return page, err
 }
 
-func (page *Page) build(q domain.DB, m *domain.Model, log []store.Entry, now time.Time) error {
+func (page *Page) build(q domain.DB, log []store.Entry, now time.Time) error {
 	comp, err := domain.GetCompetition(q)
 	if err != nil {
 		return err
@@ -335,7 +333,7 @@ func (page *Page) build(q domain.DB, m *domain.Model, log []store.Entry, now tim
 		if r.Status != domain.StatusActive {
 			continue
 		}
-		est, err := page.estimate(q, r, events, competitors, byRing[r.ID], breaks[r.ID], now)
+		est, err := page.estimate(q, r, competitors, byRing[r.ID], breaks[r.ID], now)
 		if err != nil {
 			return err
 		}
@@ -484,7 +482,7 @@ func (page *Page) expected(ring, experience, style string, paired, changeover bo
 	return page.DefaultCycle, "default cycle time", 0
 }
 
-func (page *Page) estimate(q domain.DB, ring domain.Ring, events map[string]domain.Event, competitors map[string]domain.Competitor, pubs []publication, breaks []domain.Break, now time.Time) (*RingEstimate, error) {
+func (page *Page) estimate(q domain.DB, ring domain.Ring, competitors map[string]domain.Competitor, pubs []publication, breaks []domain.Break, now time.Time) (*RingEstimate, error) {
 	est := &RingEstimate{Ring: ring.ID, RingName: ring.Name, Breaks: breaks}
 	order, err := domain.RunningOrder(q, ring.ID)
 	if err != nil {
@@ -619,6 +617,3 @@ func (page *Page) WriteCSV(w io.Writer, summary bool) error {
 	cw.Flush()
 	return cw.Error()
 }
-
-var _ = math.Abs
-var _ = strings.TrimSpace

@@ -4,17 +4,13 @@
 // seats the tablet at once, the home page shows the join screen, and a page
 // left open on its old seat falls back to the join screen by itself.
 import { test, expect, type Browser, type Page } from '@playwright/test';
-import { Server, joinInfo, scenario } from './server';
+import { Server, device, joinInfo, scenario } from './server';
 
 const tablet = { width: 1024, height: 768 };
 const port = 18096;
 
 async function open(browser: Browser, name: string, url: string): Promise<Page> {
-  const context = await browser.newContext({ viewport: tablet });
-  const page = await context.newPage();
-  page.on('pageerror', (e) => console.log(`[${name}] page error: ${e.message}`));
-  await page.goto(url);
-  return page;
+  return (await device(browser, name, tablet, url)).page;
 }
 
 function competition(): Server {

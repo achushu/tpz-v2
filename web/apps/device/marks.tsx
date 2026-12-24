@@ -284,9 +284,7 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
   // code box (no code has a space), on a button here, or nowhere. The chart
   // of codes and the button that shows and hides it are part of this screen
   // (they are inside `root`): with the focus on either, the key marks and
-  // presses nothing. Controls outside the marks keep their own space bar, and
-  // with a pair on screen the key belongs to the routine whose marks hold the
-  // focus.
+  // presses nothing. Controls outside the marks keep their own space bar.
   const live = useRef({ mark, editable });
   live.current = { mark, editable };
   useEffect(() => {
@@ -294,10 +292,7 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
       if (e.key !== ' ' && e.code !== 'Space') return;
       if (e.ctrlKey || e.altKey || e.metaKey || !live.current.editable || !root.current) return;
       const target = e.target instanceof Element ? e.target : null;
-      if (!target || !root.current.contains(target)) {
-        if (document.querySelectorAll('[data-testid="marks"]').length !== 1) return;
-        if (target && target.closest('button, a, input, textarea, select')) return;
-      }
+      if (target && !root.current.contains(target) && target.closest('button, a, input, textarea, select')) return;
       // Also on keyup, so that a focused button here is not clicked by the key.
       e.preventDefault();
       if (e.type === 'keydown' && !e.repeat) { keyboardSeen.current = true; void live.current.mark(); }
@@ -443,7 +438,7 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
           const at = offsets[m.id];
           return (
             <div class={`mark ${coded(m) ? '' : 'uncoded'} ${forward === m.id ? 'next-code' : ''} ${padMark && padMark.id === m.id ? 'on-pad' : ''}`} key={m.id} data-testid="mark-row" data-coded={coded(m) ? 'true' : 'false'}
-              data-offset-ms={at === undefined ? undefined : Math.round(at / 1e6)} onPointerDown={(e) => { touched.current = e.pointerType === 'touch' || e.pointerType === 'pen'; }} onClick={(e) => focusCode(e, m)}>
+              data-offset-ms={at === undefined ? undefined : Math.trunc(at / 1e6)} onPointerDown={(e) => { touched.current = e.pointerType === 'touch' || e.pointerType === 'pen'; }} onClick={(e) => focusCode(e, m)}>
               <span class="n">{i + 1}</span>
               <span class="at"><span data-testid="mark-time">{timeOf(m)}</span>{x.local ? ' · ' + (x.local.status === 'failed' ? t('marks.failed', { reason: x.local.reason || '' }) : t('marks.unsent')) : ''}</span>
               <span class={`hint ${entry ? '' : 'unknown'} ${outside ? 'outside' : ''}`} data-testid={code ? 'mark-desc' : undefined}>
@@ -453,7 +448,7 @@ export function TimedMarks(props: { routine: Routine; panel: Panel; position: st
                 {editable ? (
                   <input type="text" inputMode="none" value={code} placeholder={t('marks.code')} aria-label={t('marks.code')} data-testid="mark-code"
                     onFocus={() => { setBox({ id: m.id, focused: true }); follow(m); }} onBlur={() => setBox((b) => (b.id === m.id ? { id: m.id, focused: false } : b))}
-                    onInput={(e) => { follow(m); void setCode(m, (e.target as HTMLInputElement).value.trim()); }}
+                    onInput={(e) => { follow(m); void setCode(m, e.currentTarget.value.trim()); }}
                     onKeyDown={(e) => { keyboardSeen.current = true; if (e.key === 'Enter' && def && findCode(def, panel.codes || '', code)) focusNext(m.id); }} />
                 ) : <strong>{code}</strong>}
                 {editable ? <Button tabIndex={-1} onClick={() => void remove(m)} testid="mark-remove">{t('marks.remove')}</Button> : null}

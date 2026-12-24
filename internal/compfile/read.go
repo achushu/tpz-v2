@@ -34,64 +34,44 @@ func (ps Problems) Error() string {
 	return strings.Join(lines, "\n")
 }
 
-var (
-	schemaOnce sync.Once
-	schema     *jsonschema.Schema
-	schemaErr  error
-)
-
-func compiledSchema() (*jsonschema.Schema, error) {
-	schemaOnce.Do(func() {
-		schema, schemaErr = yamldoc.CompileSchema("competition.schema.json", schemaJSON)
-	})
-	return schema, schemaErr
-}
+var compiledSchema = sync.OnceValues(func() (*jsonschema.Schema, error) {
+	return yamldoc.CompileSchema("competition.schema.json", schemaJSON)
+})
 
 // Document is a parsed competition file, before or after validation.
 type Document struct {
 	File *File
-	// ReadVersion is the version the file stated before any upgrade.
-	ReadVersion int
-	doc         *yamldoc.Document
+	doc  *yamldoc.Document
 }
 
-// Parse reads a competition file: syntax, format and version (upgrading an
-// earlier version in memory, 2.13), the schema, and decoding. Validate then
-// checks keys, references, rulesets and declared content.
+// Parse reads a competition file: syntax, format and version (2.13), the
+// schema, and decoding. Validate then checks keys, references, rulesets and
+// declared content.
 func Parse(src []byte) (*Document, Problems) {
 	sch, err := compiledSchema()
 	if err != nil {
 		return nil, Problems{{Problem: yamldoc.Problem{Message: "internal: competition file schema does not compile: " + err.Error()}}}
 	}
-	readVersion := 0
-	doc, ps := yamldoc.ParseWith(src, sch, func(instance any) (any, yamldoc.Problems) {
+	doc, ps := yamldoc.ParseWith(src, sch, func(instance any) yamldoc.Problems {
 		m, ok := instance.(map[string]any)
 		if !ok {
-			return nil, yamldoc.Problems{{Message: "a competition file is a mapping with format, version and the record sections"}}
+			return yamldoc.Problems{{Message: "a competition file is a mapping with format, version and the record sections"}}
 		}
 		if f, _ := m["format"].(string); f != Format {
-			return nil, yamldoc.Problems{{Path: "format", Message: fmt.Sprintf("this is not a competition file: format is %v, not %q", m["format"], Format)}}
+			return yamldoc.Problems{{Path: "format", Message: fmt.Sprintf("this is not a competition file: format is %v, not %q", m["format"], Format)}}
 		}
 		n, ok := m["version"].(json.Number)
 		v, err := n.Int64()
 		if !ok || err != nil || v < 0 {
-			return nil, yamldoc.Problems{{Path: "version", Message: "version must be a whole number"}}
+			return yamldoc.Problems{{Path: "version", Message: "version must be a whole number"}}
 		}
-		readVersion = int(v)
+		if v < Version {
+			return yamldoc.Problems{{Path: "version", Message: fmt.Sprintf("version %d is not a version this program knows", v)}}
+		}
 		if v > Version {
-			return nil, yamldoc.Problems{{Path: "version", Message: fmt.Sprintf("the file is version %d, newer than this program reads (%d); update the program", v, Version)}}
+			return yamldoc.Problems{{Path: "version", Message: fmt.Sprintf("the file is version %d, newer than this program reads (%d); update the program", v, Version)}}
 		}
-		for from := int(v); from < Version; from++ {
-			step, ok := upgrades[from]
-			if !ok {
-				return nil, yamldoc.Problems{{Path: "version", Message: fmt.Sprintf("version %d is not a version this program knows", v)}}
-			}
-			if err := step(m); err != nil {
-				return nil, yamldoc.Problems{{Path: "version", Message: fmt.Sprintf("upgrading from version %d: %v", from, err)}}
-			}
-		}
-		m["version"] = json.Number(fmt.Sprint(Version))
-		return m, nil
+		return nil
 	})
 	if len(ps) > 0 {
 		return nil, fromYAML(ps, nil)
@@ -100,12 +80,8 @@ func Parse(src []byte) (*Document, Problems) {
 	if err := doc.Decode(&f); err != nil {
 		return nil, Problems{{Problem: yamldoc.Problem{Message: "the file does not decode: " + err.Error()}}}
 	}
-	return &Document{File: &f, ReadVersion: readVersion, doc: doc}, nil
+	return &Document{File: &f, doc: doc}, nil
 }
-
-// upgrades holds one in-memory step per earlier version, applied to the
-// generic document in order. Version 1 is the first, so there are none yet.
-var upgrades = map[int]func(m map[string]any) error{}
 
 // Check parses and validates a file in one call.
 func Check(src []byte, ctx Context) (*File, Problems) {

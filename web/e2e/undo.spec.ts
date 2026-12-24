@@ -6,17 +6,14 @@
 // it, which marks the position and its Reopen there and raises no notice.
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
-import { Server, confirmRest, joinInfo, root, scenario, type JoinInfo } from './server';
+import { Server, confirmRest, device, joinInfo, root, scenario, signIn, type JoinInfo } from './server';
 
 const tablet = { width: 1024, height: 768 };
 const laptop = { width: 1366, height: 768 };
 
 async function open(browser: Browser, contexts: BrowserContext[], name: string, viewport: { width: number; height: number }, url: string): Promise<Page> {
-  const context = await browser.newContext({ viewport });
+  const { context, page } = await device(browser, name, viewport, url);
   contexts.push(context);
-  const page = await context.newPage();
-  page.on('pageerror', (e) => console.log(`[${name}] page error: ${e.message}`));
-  await page.goto(url);
   return page;
 }
 
@@ -177,9 +174,7 @@ test('a score is held for the undo window: Undo takes it back, and a routine tha
     // ---- the organizer turns the undo off on the Setup page: Submit sends at once ----
     const org = await open(browser, contexts, 'organizer', laptop, server.url + '/admin');
     await expect(org.getByTestId('first-start')).toBeVisible();
-    await org.getByTestId('signin-name').fill('organizer');
-    await org.getByTestId('signin-password').fill('correct horse battery');
-    await org.getByTestId('signin-submit').click();
+    await signIn(org);
     await expect(org.getByTestId('organizer')).toBeVisible();
     await expect(org.getByTestId('connection')).toHaveAttribute('data-state', 'connected', { timeout: 15_000 });
     const setting = org.getByTestId('setting-score-undo');

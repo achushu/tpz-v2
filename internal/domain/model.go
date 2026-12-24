@@ -38,6 +38,7 @@ const (
 	CodeConfirmation = "needs-confirmation" // the command is valid but must be confirmed (3.6, 13.6)
 	CodeRuleset      = "ruleset"            // the ruleset is missing or rejects the content
 	CodeNotEntitled  = "not-entitled"       // the sender may not issue this command, or not for this record
+	CodeStale        = "stale"              // the state the command expects no longer holds (16.7)
 )
 
 // Rejection is why a command was refused. Details carries structured
@@ -131,15 +132,7 @@ func New(rulesets *Rulesets, ids IDs) *Model {
 	if ids == nil {
 		ids = RandomIDs{}
 	}
-	m := &Model{rulesets: rulesets, ids: ids}
-	CurrentResult = func(q DB, entryID string) (string, error) {
-		calc, err := m.Calculate(q, entryID)
-		if err != nil {
-			return "", err
-		}
-		return calc.Final(), nil
-	}
-	return m
+	return &Model{rulesets: rulesets, ids: ids}
 }
 
 // Rulesets gives access to the model's ruleset lookup.

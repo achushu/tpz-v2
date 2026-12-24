@@ -361,21 +361,6 @@ func (m *Monitor) Disconnected(device string) {
 	m.evaluate(device, st, seat)
 }
 
-// Offline reports how long a device has been disconnected, for the head
-// judge seat's abandonment rule (4.9).
-func (m *Monitor) Offline(device string) (time.Duration, bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	st, ok := m.devices[device]
-	if !ok {
-		return 0, false
-	}
-	if st.connected {
-		return 0, true
-	}
-	return m.now().Sub(st.lastDisco), true
-}
-
 // Heartbeat takes a device's figures and the round trip the gateway
 // measured, and rates the device.
 func (m *Monitor) Heartbeat(device string, rtt time.Duration, f Figures) Rating {

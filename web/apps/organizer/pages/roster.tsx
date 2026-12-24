@@ -4,7 +4,7 @@
 import { useState } from 'preact/hooks';
 import { t } from '../../../shared/i18n';
 import { useStore } from '../../../shared/store';
-import { Button, Confirm, Modal } from '../../../shared/ui';
+import { Button, Confirm, Field, Modal } from '../../../shared/ui';
 import type { CompetitorRecord as Competitor } from '../../../shared/orgtypes';
 import { command, enter, labelCategories, newID, slug, state } from '../org';
 import { CompetitorChoice } from '../choice';
@@ -30,8 +30,8 @@ export function RosterPage() {
       <section class="card">
         <div class="row-fields">
           <h2>{t('org.roster.title')} <small class="muted">{shown.length}</small></h2>
-          <input type="search" placeholder={t('org.roster.filter')} value={filter} onInput={(e) => setFilter((e.target as HTMLInputElement).value)} data-testid="roster-filter" />
-          <label><input type="checkbox" checked={showRetired} onChange={(e) => setShowRetired((e.target as HTMLInputElement).checked)} /> {t('org.roster.retired')}</label>
+          <input type="search" placeholder={t('org.roster.filter')} value={filter} onInput={(e) => setFilter(e.currentTarget.value)} data-testid="roster-filter" />
+          <label><input type="checkbox" checked={showRetired} onChange={(e) => setShowRetired(e.currentTarget.checked)} /> {t('org.roster.retired')}</label>
           <Button kind="primary" onClick={() => setAdding(true)} testid="competitor-add">{t('org.roster.add')}</Button>
         </div>
         <table class="board" data-testid="competitors">
@@ -45,7 +45,7 @@ export function RosterPage() {
                 <td class="muted entered">
                   {(entered.get(c.id) || []).map((e, i) => [i ? ', ' : '', <a key={e.id} href={'#events/' + e.key} data-testid={'entered-' + e.key}>{e.name}</a>])}
                   {c.status === 'active' ? (
-                    <select value="" onChange={(ev) => { const e = events.find((o) => o.id === (ev.target as HTMLSelectElement).value); if (e) void enter(e, c); }} data-testid={'enter-' + c.key} aria-label={t('org.roster.enter')}>
+                    <select value="" onChange={(ev) => { const e = events.find((o) => o.id === ev.currentTarget.value); if (e) void enter(e, c); }} data-testid={'enter-' + c.key} aria-label={t('org.roster.enter')}>
                       <option value="">{t('org.roster.enter')}</option>
                       {events.filter((e) => !inEvent(e, c.id)).map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
                     </select>
@@ -67,8 +67,8 @@ export function RosterPage() {
         <Confirm title={t('org.roster.merge.title', { name: merge.from.name })} text={t('org.roster.merge.text')} yes={t('org.roster.merge')} danger testid="merge-dialog"
           onNo={() => setMerge(null)}
           onYes={() => { if (!merge.into) return; const mm = merge; setMerge(null); void command('competitor.merge', mm.into, { into: mm.into, from: mm.from.id }); }}>
-          <label class="field"><span>{t('org.roster.merge.into')}</span>
-            <CompetitorChoice competitors={competitors.filter((c) => c.id !== merge.from.id && c.status === 'active')} value={merge.into} onChange={(into) => setMerge({ ...merge, into })} placeholder="—" testid="merge-into" /></label>
+          <Field label={t('org.roster.merge.into')}>
+            <CompetitorChoice competitors={competitors.filter((c) => c.id !== merge.from.id && c.status === 'active')} value={merge.into} onChange={(into) => setMerge({ ...merge, into })} placeholder="—" testid="merge-into" /></Field>
         </Confirm>
       ) : null}
     </div>
@@ -104,23 +104,23 @@ function CompetitorForm(props: { competitor: Competitor | null; labels: Record<s
     }
   };
   const labelSelect = (cat: string, field: string) => (
-    <label class="field" key={field}><span>{t('org.label.' + field)}</span>
-      <select value={v[field]} onChange={(e) => set(field, (e.target as HTMLSelectElement).value)} data-testid={'form-' + field}>
+    <Field key={field} label={t('org.label.' + field)}>
+      <select value={v[field]} onChange={(e) => set(field, e.currentTarget.value)} data-testid={'form-' + field}>
         <option value="">—</option>
         {(props.labels[cat] || []).map((l) => <option key={l} value={l}>{l}</option>)}
-      </select></label>
+      </select></Field>
   );
   return (
     <Modal form onClose={props.onClose} testid="competitor-form">
       <h2>{c ? t('org.roster.edit.title', { name: c.name }) : t('org.roster.add')}</h2>
       <div class="form-grid">
-        <label class="field"><span>{t('org.roster.name')}</span><input type="text" value={v.name} onInput={(e) => set('name', (e.target as HTMLInputElement).value)} data-testid="form-name" /></label>
-        <label class="field"><span>{t('org.roster.key')}</span><input type="text" value={v.key} onInput={(e) => set('key', (e.target as HTMLInputElement).value)} data-testid="form-key" placeholder={t('org.roster.key.auto')} /></label>
-        <label class="field"><span>{t('org.roster.bib')}</span><input type="text" value={v.bib} onInput={(e) => set('bib', (e.target as HTMLInputElement).value)} data-testid="form-bib" /></label>
-        <label class="field"><span>{t('org.roster.team')}</span><input type="text" value={v.team} onInput={(e) => set('team', (e.target as HTMLInputElement).value)} data-testid="form-team" /></label>
+        <Field label={t('org.roster.name')}><input type="text" value={v.name} onInput={(e) => set('name', e.currentTarget.value)} data-testid="form-name" /></Field>
+        <Field label={t('org.roster.key')}><input type="text" value={v.key} onInput={(e) => set('key', e.currentTarget.value)} data-testid="form-key" placeholder={t('org.roster.key.auto')} /></Field>
+        <Field label={t('org.roster.bib')}><input type="text" value={v.bib} onInput={(e) => set('bib', e.currentTarget.value)} data-testid="form-bib" /></Field>
+        <Field label={t('org.roster.team')}><input type="text" value={v.team} onInput={(e) => set('team', e.currentTarget.value)} data-testid="form-team" /></Field>
         {labelCategories.map((x) => labelSelect(x.key, x.field))}
-        <label class="field"><span>{t('org.roster.contact')}</span><input type="text" value={v.contact} onInput={(e) => set('contact', (e.target as HTMLInputElement).value)} data-testid="form-contact" /></label>
-        <label><input type="checkbox" checked={publicBibOnly} onChange={(e) => setPublicBibOnly((e.target as HTMLInputElement).checked)} /> {t('org.roster.public_bib_only')}</label>
+        <Field label={t('org.roster.contact')}><input type="text" value={v.contact} onInput={(e) => set('contact', e.currentTarget.value)} data-testid="form-contact" /></Field>
+        <label><input type="checkbox" checked={publicBibOnly} onChange={(e) => setPublicBibOnly(e.currentTarget.checked)} /> {t('org.roster.public_bib_only')}</label>
       </div>
       <div class="actions">
         {c && props.onMerge ? <Button onClick={props.onMerge} testid={'merge-' + c.key}>{t('org.roster.merge.open')}</Button> : null}

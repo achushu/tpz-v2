@@ -22,7 +22,7 @@ func iwufDefinition(t *testing.T) *ruleset.Definition {
 func TestAssessTime(t *testing.T) {
 	def := iwufDefinition(t)
 	// Changquan: 1m20s to 1m35s, 0.1 per started 2 s.
-	if a := AssessTime(def, "changquan", 85*time.Second); a == nil || !a.Within() || a.Deduction != nil || *a.Minimum != 80*time.Second {
+	if a := AssessTime(def, "changquan", 85*time.Second); a == nil || a.Under != 0 || a.Over != 0 || a.Deduction != nil || *a.Minimum != 80*time.Second {
 		t.Errorf("within limits: %+v", a)
 	}
 	a := AssessTime(def, "changquan", 78500*time.Millisecond)

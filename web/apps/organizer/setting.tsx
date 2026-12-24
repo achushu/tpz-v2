@@ -8,7 +8,7 @@
 // earlier word.
 import { t } from '../../shared/i18n';
 import { useDraft } from '../../shared/store';
-import { Button } from '../../shared/ui';
+import { Button, Field } from '../../shared/ui';
 
 /** Whether what was typed is a number, and no less than `min`. */
 export function numberFrom(v: string, min: number): boolean {
@@ -31,7 +31,7 @@ export function Setting(props: { label: string; value: string; kind?: 'text' | '
     const choose = async (box: HTMLInputElement) => { if (refused(await props.onSave(box.checked ? 'on' : 'off'))) box.checked = props.value === 'on'; };
     return (
       <div class="row-fields setting">
-        <label class="check"><input type="checkbox" checked={props.value === 'on'} onChange={(e) => void choose(e.target as HTMLInputElement)} data-testid={props.testid} /> {props.label}</label>
+        <label class="check"><input type="checkbox" checked={props.value === 'on'} onChange={(e) => void choose(e.currentTarget)} data-testid={props.testid} /> {props.label}</label>
       </div>
     );
   }
@@ -39,17 +39,17 @@ export function Setting(props: { label: string; value: string; kind?: 'text' | '
     const choose = async (list: HTMLSelectElement) => { if (refused(await props.onSave(list.value))) list.value = props.value; };
     return (
       <div class="row-fields setting">
-        <label class="field"><span>{props.label}</span>
-          <select value={props.value} onChange={(e) => void choose(e.target as HTMLSelectElement)} data-testid={props.testid}><option value="en">English</option><option value="zh">中文</option></select>
-        </label>
+        <Field label={props.label}>
+          <select value={props.value} onChange={(e) => void choose(e.currentTarget)} data-testid={props.testid}><option value="en">English</option><option value="zh">中文</option></select>
+        </Field>
       </div>
     );
   }
   return (
     <div class="row-fields setting">
-      <label class="field"><span>{props.label}</span>
-        <input type={props.kind === 'number' ? 'number' : 'text'} min={props.kind === 'number' ? min : undefined} max={props.kind === 'number' ? props.max : undefined} value={v} onInput={(e) => setV((e.target as HTMLInputElement).value)} data-testid={props.testid} />
-      </label>
+      <Field label={props.label}>
+        <input type={props.kind === 'number' ? 'number' : 'text'} min={props.kind === 'number' ? min : undefined} max={props.kind === 'number' ? props.max : undefined} value={v} onInput={(e) => setV(e.currentTarget.value)} data-testid={props.testid} />
+      </Field>
       <Button disabled={v === props.value || !valid} onClick={() => props.onSave(v)} testid={props.testid + '-save'}>{t('org.setup.save')}</Button>
     </div>
   );

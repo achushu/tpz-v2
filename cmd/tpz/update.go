@@ -32,8 +32,8 @@ import (
 // internal/update exchanges the files and keeps the previous version. What
 // concerns the competition is here: a package whose program cannot open the
 // competition is refused, a copy of the database is kept before a version
-// that will convert it, and going back restores that copy only while
-// nothing has been accepted since.
+// whose package does not say which format it reads, and going back restores
+// that copy only while nothing has been accepted since.
 
 // updateCommand is "tpz update".
 func updateCommand(args []string) int {
@@ -111,7 +111,7 @@ func updateCommand(args []string) int {
 	case j.Database == nil:
 		fmt.Printf("  no competition was found in %s; if the competition is kept elsewhere it is untouched\n", loc)
 	case j.Database.Copied:
-		fmt.Printf("  the competition in %s will be converted when version %s first opens it; a copy of its database from before is kept\n", loc, j.To)
+		fmt.Printf("  the package does not say whether version %s can open the competition in %s; a copy of its database from before is kept\n", j.To, loc)
 	default:
 		fmt.Printf("  the competition in %s is untouched\n", loc)
 	}
@@ -120,18 +120,18 @@ func updateCommand(args []string) int {
 }
 
 // applyUpdate applies a package to an installation that serves the
-// competition in location. A program that reads an older store format than
+// competition in location. A program that reads another store format than
 // the competition is stored in is refused before anything changes (1.10).
-// Where the new program will convert the store, or does not say which
-// format it writes, the database is copied into the kept previous version
-// first; the caller makes sure no server has it open.
+// Where the package does not say which format its program reads, the database
+// is copied into the kept previous version first; the caller makes sure no
+// server has it open.
 func applyUpdate(p *update.Package, install, location string) (*update.Journal, error) {
 	format, lastSeq, err := store.Peek(location)
 	if err != nil {
 		return nil, fmt.Errorf("reading the competition in %s: %w", location, err)
 	}
-	if format > 0 && p.StoreFormat != 0 && p.StoreFormat < format {
-		return nil, fmt.Errorf("version %s cannot open the competition in %s: it reads store format %d and the competition is stored in format %d", p.Version, location, p.StoreFormat, format)
+	if format > 0 && p.StoreFormat != 0 && p.StoreFormat != format {
+		return nil, fmt.Errorf("version %s cannot open the competition in %s: it reads store format %d and the competition is stored in format %d; to start a new competition with it, move that folder elsewhere first", p.Version, location, p.StoreFormat, format)
 	}
 	j, err := p.Apply(install, update.Options{Protect: []string{location}})
 	if err != nil {
@@ -147,7 +147,7 @@ func applyUpdate(p *update.Package, install, location string) (*update.Journal, 
 		return nil, fmt.Errorf("%w; the installation is as it was", err)
 	}
 	j.Database = &update.Database{Location: location, Format: format, LastSeq: lastSeq}
-	if p.StoreFormat == 0 || p.StoreFormat > format {
+	if p.StoreFormat == 0 {
 		if err := copyFiles(store.DatabaseFiles(location), update.DatabaseCopy(install)); err != nil {
 			return undo(fmt.Errorf("copying the competition's database before the update: %w", err))
 		}
@@ -160,7 +160,7 @@ func applyUpdate(p *update.Package, install, location string) (*update.Journal, 
 }
 
 // rollbackUpdate puts back the version kept from before the last update.
-// If the newer version has converted the competition's store, the previous
+// If the newer version has changed the format of the competition's store, the previous
 // one cannot open it: the copy from before the update is restored when the
 // log has not grown since, and otherwise the rollback is refused, because
 // an accepted command is never given up to change versions (17.1).
@@ -178,7 +178,7 @@ func rollbackUpdate(install string) (j *update.Journal, restored bool, err error
 		}
 		if format > db.Format {
 			if !db.Copied || lastSeq != db.LastSeq {
-				return nil, false, fmt.Errorf("version %s converted the competition in %s to store format %d and %d commands have been accepted since; version %s reads format %d and cannot open it, so version %s stays installed",
+				return nil, false, fmt.Errorf("version %s changed the competition in %s to store format %d and %d commands have been accepted since; version %s reads format %d and cannot open it, so version %s stays installed",
 					j.To, db.Location, format, lastSeq-db.LastSeq, j.From, db.Format, j.To)
 			}
 			if err := restoreDatabase(update.DatabaseCopy(install), db.Location); err != nil {

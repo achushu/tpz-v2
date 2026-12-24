@@ -19,8 +19,8 @@ import (
 // Format is the value of the file's format field.
 const Format = "tpz-competition"
 
-// Version is the file format version this program writes. Earlier versions
-// are upgraded in memory on read; a later one is refused (2.13).
+// Version is the file format version this program writes. A file of
+// any other is refused (2.13).
 const Version = 1
 
 //go:embed schema/competition.schema.json

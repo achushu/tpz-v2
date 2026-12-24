@@ -1,5 +1,6 @@
-// Package folder answers whether a folder can be written to, for the
-// readiness check's store and backup items (19.11). The check is asked every
+// Package folder lists the server's folders, for the organizer to choose the
+// backup location from (17.5), and answers whether a folder can be written to,
+// for the readiness check's store and backup items (19.11). The check is asked every
 // few seconds by every organizer page that shows it, and the folder may be a
 // USB drive or a network share: one that was writable a moment ago is not
 // written to again, and one that does not answer keeps one goroutine waiting

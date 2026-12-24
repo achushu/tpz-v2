@@ -84,10 +84,8 @@ func Parse(src []byte, schema *jsonschema.Schema) (*Document, Problems) {
 }
 
 // ParseWith is Parse with a step between parsing and the schema check: pre
-// sees the generic document and may return a changed one, which is what
-// upgrading an earlier format version in memory needs. Problems it returns
-// end the parse.
-func ParseWith(src []byte, schema *jsonschema.Schema, pre func(instance any) (any, Problems)) (*Document, Problems) {
+// sees the generic document, and problems it returns end the parse.
+func ParseWith(src []byte, schema *jsonschema.Schema, pre func(instance any) Problems) (*Document, Problems) {
 	var root yaml.Node
 	if err := yaml.Unmarshal(src, &root); err != nil {
 		return nil, Problems{yamlProblem(err)}
@@ -110,17 +108,10 @@ func ParseWith(src []byte, schema *jsonschema.Schema, pre func(instance any) (an
 	}
 	doc := &Document{root: &root, canonical: canonical, Instance: instance}
 	if pre != nil {
-		changed, ps := pre(instance)
+		ps := pre(instance)
 		if len(ps) > 0 {
 			doc.Locate(ps)
 			return nil, ps
-		}
-		if changed != nil {
-			instance = changed
-			if doc.canonical, err = json.Marshal(instance); err != nil {
-				return nil, Problems{{Message: err.Error()}}
-			}
-			doc.Instance = instance
 		}
 	}
 	if err := schema.Validate(instance); err != nil {

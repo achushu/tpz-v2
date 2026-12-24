@@ -30,7 +30,7 @@ func Apply(ctx context.Context, s *store.Store, m *domain.Model, req domain.Requ
 		}
 		preview = p
 		if !p.CanApply(opts) {
-			return fmt.Errorf("%w: %s", ErrNothingToApply, p.whyNot(opts))
+			return fmt.Errorf("%w: %s", ErrNothingToApply, p.whyNot())
 		}
 		cmds := p.commands()
 		if len(cmds) == 0 {
@@ -45,7 +45,7 @@ func Apply(ctx context.Context, s *store.Store, m *domain.Model, req domain.Requ
 	return preview, entries, nil
 }
 
-func (p *Preview) whyNot(opts Options) string {
+func (p *Preview) whyNot() string {
 	if len(p.Problems) > 0 {
 		return strings.Join(p.Problems, "; ")
 	}

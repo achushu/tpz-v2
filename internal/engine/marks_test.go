@@ -187,25 +187,6 @@ func TestAgreementErrors(t *testing.T) {
 	}
 }
 
-func TestDoneRule(t *testing.T) {
-	if !DoneEnabled(nil) {
-		t.Error("Done should be enabled with no marks")
-	}
-	if !DoneEnabled([]Mark{mk(1, 1, "10"), mk(1, 2, "71")}) {
-		t.Error("Done should be enabled when every mark is coded")
-	}
-	marks := []Mark{mk(1, 1, "10"), mk(1, 2, ""), mk(1, 3, "")}
-	if DoneEnabled(marks) || Uncoded(marks) != 2 {
-		t.Errorf("Done enabled with %d uncoded", Uncoded(marks))
-	}
-	if err := ValidateCode(aTable(), "70A"); err != nil {
-		t.Errorf("70A rejected: %v", err)
-	}
-	if err := ValidateCode(aTable(), "70"); err == nil || err.Error() != "code 70 is not in the deduction table" {
-		t.Errorf("70: %v", err)
-	}
-}
-
 // 10.2: the component and its explanation do not depend on arrival order.
 func TestAgreementPermutationInvariant(t *testing.T) {
 	codes := []string{"10", "70A", "71", ""}
@@ -282,8 +263,10 @@ func TestAgreementCodesIgnoreCase(t *testing.T) {
 	if got, err := CanonicalCode(aTable(), "70a"); err != nil || got != "70A" {
 		t.Errorf("canonical 70a = %q, %v", got, err)
 	}
-	if err := ValidateCode(aTable(), "70c"); err == nil {
-		t.Error("70c accepted")
+	for _, code := range []ruleset.Code{"70", "70c"} {
+		if _, err := CanonicalCode(aTable(), code); err == nil || err.Error() != "code "+string(code)+" is not in the deduction table" {
+			t.Errorf("%s: %v", code, err)
+		}
 	}
 	// An exact match wins where a table really holds both spellings.
 	both := &ruleset.CodeTable{Kind: ruleset.TableDeduction, Codes: []ruleset.CodeEntry{{Code: "x1", Value: d("0.1")}, {Code: "X1", Value: d("0.2")}}}

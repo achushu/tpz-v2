@@ -77,7 +77,11 @@ func TestIWUFTechniques(t *testing.T) {
 	for i := range table.Codes {
 		e := &table.Codes[i]
 		for group, text := range want[string(e.Code)] {
-			if got := e.TechniqueFor(group)["en"]; got != text {
+			got := e.Technique["en"]
+			if v := e.ByStyle[group]; len(v.Technique) > 0 {
+				got = v.Technique["en"]
+			}
+			if got != text {
 				t.Errorf("code %s for %q: technique %q, want %q", e.Code, group, got, text)
 			}
 		}

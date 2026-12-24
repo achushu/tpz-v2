@@ -4,9 +4,8 @@
 // (26.8), one list of the relays shown where they are watched and where
 // their keys are managed (25.5, 25.14), and a tab of the results page named
 // by the address.
-import { test, expect, type Page } from '@playwright/test';
-import { resolve } from 'node:path';
-import { Server, joinInfo, root } from './server';
+import { test, expect } from '@playwright/test';
+import { Server, joinInfo, openAdmin } from './server';
 
 const laptop = { width: 1366, height: 768 };
 
@@ -15,14 +14,7 @@ test('organizer: rulesets with the events, timing on the ring cards, one relay l
   const server = new Server(18210);
   const context = await browser.newContext({ viewport: laptop });
   try {
-    server.setup(resolve(root, 'examples', 'sample-competition.yaml'), [{ key: 'ring-1', judges: 10 }], {});
-    await server.start();
-    const page: Page = await context.newPage();
-    page.on('pageerror', (e) => console.log(`page error: ${e.message}`));
-    await page.goto(server.url + '/admin');
-    await page.getByTestId('signin-name').fill('organizer');
-    await page.getByTestId('signin-password').fill('correct horse battery');
-    await page.getByTestId('signin-submit').click();
+    const page = await openAdmin(server, context);
     const org = page.getByTestId('organizer');
     await expect(page.getByTestId('connection')).toHaveAttribute('data-state', 'connected', { timeout: 15_000 });
     const rings = (await joinInfo(server.url)).rings;

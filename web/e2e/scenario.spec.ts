@@ -4,22 +4,12 @@
 // device; a server restart mid-routine. Every device is its own browser
 // context at its own size: tablets for judges and the timekeeper, a laptop
 // for the head judge, a TV for the display.
-import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { Server, confirmRest, joinInfo, scenario, when } from './server';
+import { test, expect, type Page } from '@playwright/test';
+import { Server, confirmRest, device, joinInfo, scenario, signIn, when, type Device } from './server';
 
 const tablet = { width: 1024, height: 768 };
 const laptop = { width: 1366, height: 768 };
 const tv = { width: 1920, height: 1080 };
-
-interface Device { name: string; context: BrowserContext; page: Page }
-
-async function device(browser: Browser, name: string, viewport: { width: number; height: number }, url: string): Promise<Device> {
-  const context = await browser.newContext({ viewport });
-  const page = await context.newPage();
-  page.on('pageerror', (e) => console.log(`[${name}] page error: ${e.message}`));
-  await page.goto(url);
-  return { name, context, page };
-}
 
 // Digits are all a judge touches: the keypad places the decimal point itself (7.9).
 async function enterScore(scope: Page | ReturnType<Page['locator']>, value: string): Promise<void> {
@@ -1016,9 +1006,7 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     const org = await device(browser, 'organizer', laptop, `${server.url}/admin`);
     devices.push(org);
     await expect(org.page.getByTestId('first-start')).toBeVisible();
-    await org.page.getByTestId('signin-name').fill('organizer');
-    await org.page.getByTestId('signin-password').fill('correct horse battery');
-    await org.page.getByTestId('signin-submit').click();
+    await signIn(org.page);
     await expect(org.page.getByTestId('organizer')).toBeVisible();
     await org.page.goto(`${server.url}/admin#results`);
     // Wei Zhang's A panel agreed on code 10; the ten-point event has no codes and so no column.

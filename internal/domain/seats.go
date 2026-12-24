@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -66,6 +67,19 @@ func SeatOfDevice(q DB, device string) (*Seat, error) {
 	}
 	s, err := scanSeat(q.QueryRow("SELECT "+seatColumns+" FROM seats WHERE device=?", device))
 	return optional(&s, err)
+}
+
+// Seating answers whether a device holds a seat, and which seat of which
+// ring: what the health monitor asks of the store (health.Seated).
+func Seating(s *store.Store) func(device string) (seated bool, seat, ring string) {
+	return func(device string) (bool, string, string) {
+		var seat *Seat
+		s.Read(context.Background(), func(tx *sql.Tx) error { seat, _ = SeatOfDevice(tx, device); return nil })
+		if seat == nil {
+			return false, "", ""
+		}
+		return true, seat.Label(), seat.RingID
+	}
 }
 
 // HeldSeats returns every seat a device holds, of every ring: what resolves
@@ -277,32 +291,6 @@ func RingLayouts(q DB, rulesets *Rulesets, ringID string) ([]*Layout, error) {
 	return out, nil
 }
 
-// PositionFor resolves a judge seat to its panel position for a routine,
-// through the layout for the routine's event (4.3, design §2.5). Head judge
-// and timekeeper seats have no panel position. A standby seat resolves to an
-// Assignment with no panel.
-func PositionFor(q DB, rulesets *Rulesets, seat Seat, entryID string) (Assignment, *Event, error) {
-	entry, err := GetEntry(q, entryID)
-	if err != nil {
-		return Assignment{}, nil, err
-	}
-	if entry == nil {
-		return Assignment{}, nil, reject(CodeNotFound, "routine", "no such routine")
-	}
-	event, err := GetEvent(q, entry.EventID)
-	if err != nil {
-		return Assignment{}, nil, err
-	}
-	if seat.Kind != SeatJudge {
-		return Assignment{}, event, nil
-	}
-	l, err := LayoutFor(q, rulesets, seat.RingID, event.Ruleset)
-	if err != nil {
-		return Assignment{}, event, err
-	}
-	return l.Assignments[seat.Number], event, nil
-}
-
 // ---- commands ----
 
 func init() {
@@ -330,7 +318,7 @@ func (c *RingSeats) Kind() string   { return "ring.seats" }
 func (c *RingSeats) Target() string { return c.Ring }
 
 func (c *RingSeats) prepare(p *prep) error {
-	if err := requireActiveRing(p, c.Ring, "ring"); err != nil {
+	if err := requireActiveRing(p, c.Ring); err != nil {
 		return err
 	}
 	if c.Judges < 0 || c.Judges > 50 {
@@ -615,7 +603,7 @@ func (c *LayoutSet) Kind() string   { return "layout.set" }
 func (c *LayoutSet) Target() string { return c.Ring }
 
 func (c *LayoutSet) prepare(p *prep) error {
-	if err := requireActiveRing(p, c.Ring, "ring"); err != nil {
+	if err := requireActiveRing(p, c.Ring); err != nil {
 		return err
 	}
 	def, err := p.model.rulesets.require(p.tx, c.Ruleset, "ruleset")

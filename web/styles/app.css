@@ -319,7 +319,7 @@ select.lang { font: inherit; padding: 6px 10px; border-radius: var(--radius); bo
 .ref-technique.outside { color: var(--warn); }
 .ref-warn-icon { display: inline-block; margin-left: 5px; vertical-align: -2px; line-height: 0; color: var(--warn); }
 .ref-all { margin: 6px 8px 8px; align-self: flex-start; }
-.ref-head { margin: 8px 8px 0; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.ref-head { margin: 8px 8px 0; display: flex; justify-content: flex-end; }
 /* the head judge's reference (11.16): the same sidebar as a third column where the screen is wide
    enough for it beside the cards. On a narrower screen it takes nothing of the layout: hidden, its
    button stands at the screen's lower right corner, over the page's margin; shown, it is the whole
@@ -399,9 +399,7 @@ select.lang { font: inherit; padding: 6px 10px; border-radius: var(--radius); bo
 .next-submit { grid-area: submit; justify-self: start; align-self: end; width: 100%; max-width: 230px; margin-bottom: 17px; }
 .next-submit .btn { width: 100%; min-height: 84px; font-size: 1.3rem; }
 .next-submit .ask-reopen, .next-submit .status { margin: 0; }
-/* narrow, and each half of a pair: the neighbours above the card, Submit under it */
-.pair .checklist-next { grid-template-columns: 1fr 1fr; grid-template-areas: "previous next" "card card" "submit submit"; grid-template-rows: auto; }
-.pair .next-beside, .pair .next-submit { max-width: none; } .pair .next-submit { margin: 0; }
+/* narrow: the neighbours above the card, Submit under it */
 @media (max-width: 899px) {
   .checklist-next { grid-template-columns: 1fr 1fr; grid-template-areas: "previous next" "card card" "submit submit"; grid-template-rows: auto; }
   .next-beside, .next-submit { max-width: none; } .next-submit { margin: 0; }
@@ -716,6 +714,15 @@ body.organizer { font-size: 15px; }
 .restore { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line, #ccc); width: 100%; }
 .restore h2 { font-size: 1.05em; margin: 0 0 6px; }
 .row-fields .field { margin: 0; }
+/* The backup location, across its card, with Browse at its end; the server's folders to choose it from (17.5). */
+.backup-location { display: flex; gap: 10px; align-items: flex-end; margin-bottom: 10px; }
+.backup-location .field { flex: 1; min-width: 0; margin: 0; }
+.org .backup-location .btn { min-height: var(--tap); }
+.backups h3 { margin-top: 20px; }
+.folder-path { overflow-wrap: anywhere; }
+.folder-list { height: 40vh; overflow: auto; margin: 10px 0 0; padding: 4px; border: 1px solid var(--line); border-radius: 8px; }
+.folder-list button { display: block; width: 100%; padding: 8px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
+.folder-list button:hover, .folder-list button:focus { background: var(--bg); }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; align-items: end; }
 .form-grid .field { margin: 0; }
 .field.inline { flex-direction: row; align-items: center; gap: 8px; }

@@ -384,14 +384,7 @@ func (v *venue) crash() {
 	ts.Store.Close()
 	w := domaintest.Open(t, dir, nil)
 	s, m := w.Store, w.Model
-	mon, err := health.Open(dir, func(device string) (bool, string, string) {
-		var seat *domain.Seat
-		s.Read(ctx, func(tx *sql.Tx) error { seat, _ = domain.SeatOfDevice(tx, device); return nil })
-		if seat == nil {
-			return false, "", ""
-		}
-		return true, seat.Label(), seat.RingID
-	})
+	mon, err := health.Open(dir, domain.Seating(s))
 	if err != nil {
 		t.Fatal(err)
 	}

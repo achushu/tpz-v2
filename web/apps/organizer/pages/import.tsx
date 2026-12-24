@@ -10,7 +10,7 @@ import { useState } from 'preact/hooks';
 import { t } from '../../../shared/i18n';
 import { saveBlob } from '../../../shared/net';
 import { useStore } from '../../../shared/store';
-import { Button } from '../../../shared/ui';
+import { Button, Field as FormField } from '../../../shared/ui';
 import type { ImportItem, ImportPreview } from '../../../shared/orgtypes';
 import { api, newID, online, slug, state } from '../org';
 import { buildFile, fields, parseCSV, proposeMapping, type Field, type Problem } from '../csv';
@@ -97,12 +97,12 @@ export function ImportPage() {
         <h2>{t('org.import.step.file', { n: ++n })}</h2>
         <p class="muted">{t('org.import.text')}</p>
         <div class="row-fields">
-          <input type="file" accept=".yaml,.yml,.csv,.txt" onChange={(e) => { const f = (e.target as HTMLInputElement).files![0]; if (f) load(f); }} data-testid="import-file" />
+          <input type="file" accept=".yaml,.yml,.csv,.txt" onChange={(e) => { const f = e.currentTarget.files![0]; if (f) load(f); }} data-testid="import-file" />
           <span class="muted">{fileName}</span>
         </div>
         <details class="import-source" open={showSource} onToggle={(e) => setShowSource((e.target as HTMLDetailsElement).open)} data-testid="import-source-fold">
           <summary>{t('org.import.source.edit')}</summary>
-          <textarea value={source} onInput={(e) => { setSource((e.target as HTMLTextAreaElement).value); setPreview(null); setCheckProblems(null); }} rows={10} data-testid="import-source" spellcheck={false} aria-label={t('org.import.source')} />
+          <textarea value={source} onInput={(e) => { setSource(e.currentTarget.value); setPreview(null); setCheckProblems(null); }} rows={10} data-testid="import-source" spellcheck={false} aria-label={t('org.import.source')} />
         </details>
       </section>
 
@@ -118,7 +118,7 @@ export function ImportPage() {
                 <tr key={i}>
                   <td>{h}</td>
                   <td class="muted">{csvRows[1] ? csvRows[1][i] : ''}</td>
-                  <td><select value={mapping[i]} onChange={(e) => setMapping(mapping.map((m, j) => (j === i ? (e.target as HTMLSelectElement).value as Field : m)))} data-testid={'map-' + i}>
+                  <td><select value={mapping[i]} onChange={(e) => setMapping(mapping.map((m, j) => (j === i ? e.currentTarget.value as Field : m)))} data-testid={'map-' + i}>
                     {fields.map((f) => <option key={f} value={f}>{t('org.field.' + f)}</option>)}
                   </select></td>
                 </tr>
@@ -126,11 +126,11 @@ export function ImportPage() {
             </tbody>
           </table>
           <div class="row-fields">
-            <label class="field"><span>{t('org.import.csv.ring')}</span><input type="text" value={csvOpts.ringName} onInput={(e) => { const v = (e.target as HTMLInputElement).value; setCsvOpts({ ...csvOpts, ringName: v, ringKey: slug(v) || 'ring' }); }} data-testid="csv-ring" /></label>
-            <label class="field"><span>{t('org.import.csv.ruleset')}</span>
-              <select value={csvOpts.ruleset} onChange={(e) => setCsvOpts({ ...csvOpts, ruleset: (e.target as HTMLSelectElement).value })} data-testid="csv-ruleset">
+            <FormField label={t('org.import.csv.ring')}><input type="text" value={csvOpts.ringName} onInput={(e) => { const v = e.currentTarget.value; setCsvOpts({ ...csvOpts, ringName: v, ringKey: slug(v) || 'ring' }); }} data-testid="csv-ring" /></FormField>
+            <FormField label={t('org.import.csv.ruleset')}>
+              <select value={csvOpts.ruleset} onChange={(e) => setCsvOpts({ ...csvOpts, ruleset: e.currentTarget.value })} data-testid="csv-ruleset">
                 {rulesets.map((r) => <option key={r.id + r.version} value={`${r.id}/${r.version}`}>{r.name} ({r.id} v{r.version})</option>)}
-              </select></label>
+              </select></FormField>
             <Button kind="primary" onClick={convert} testid="csv-convert">{t('org.import.csv.convert')}</Button>
             {source ? <Button onClick={downloadYAML} testid="import-download">{t('org.import.download')}</Button> : null}
           </div>
@@ -179,7 +179,7 @@ export function ImportPage() {
                     {it.resembles ? (
                       <span class="resolve">
                         {t('org.import.resembles', { name: it.resembles.name, key: it.resembles.key })}
-                        <select value={resolutions[it.kind + '/' + it.key] || ''} onChange={(e) => setResolutions({ ...resolutions, [it.kind + '/' + it.key]: (e.target as HTMLSelectElement).value as Resolution })} data-testid={'resolve-' + it.key}>
+                        <select value={resolutions[it.kind + '/' + it.key] || ''} onChange={(e) => setResolutions({ ...resolutions, [it.kind + '/' + it.key]: e.currentTarget.value as Resolution })} data-testid={'resolve-' + it.key}>
                           <option value="">{t('org.import.resolve.choose')}</option>
                           <option value="same">{t('org.import.resolve.same')}</option>
                           <option value="different">{t('org.import.resolve.different')}</option>
@@ -192,7 +192,7 @@ export function ImportPage() {
             </tbody>
           </table> : null}
           <div class="row-fields">
-            <label><input type="checkbox" checked={cont} onChange={(e) => setCont((e.target as HTMLInputElement).checked)} data-testid="import-continue" /> {t('org.import.continue')}</label>
+            <label><input type="checkbox" checked={cont} onChange={(e) => setCont(e.currentTarget.checked)} data-testid="import-continue" /> {t('org.import.continue')}</label>
             <Button onClick={() => void plan()} disabled={busy} testid="import-replan">{t('org.import.replan')}</Button>
             <Button kind="primary" disabled={busy || !canApply || !online()} onClick={() => void apply()} testid="import-apply">{t('org.import.apply')}</Button>
           </div>

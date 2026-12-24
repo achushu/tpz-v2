@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { t, textOr } from '../../../shared/i18n';
 import { useStore } from '../../../shared/store';
 import { themes } from '../../../shared/theme';
-import { Button, Modal } from '../../../shared/ui';
+import { Button, Field, Modal } from '../../../shared/ui';
 import { api, command, labelCategories, newID, saveSettings, state } from '../org';
 import { Setting } from '../setting';
 import { GettingReady } from '../checklist';
@@ -36,9 +36,9 @@ export function SetupPage() {
       <section class="card">
         <h2>{t('org.setup.competition')}</h2>
         <div class="row-fields">
-          <label class="field"><span>{t('org.setup.name')}</span><input type="text" value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} data-testid="comp-name" /></label>
-          <label class="field"><span>{t('org.setup.theme')}</span>
-            <select value={theme} onChange={(e) => setTheme((e.target as HTMLSelectElement).value)} data-testid="comp-theme">{themes.map((x) => <option key={x} value={x}>{textOr('theme.' + x, x)}</option>)}</select></label>
+          <Field label={t('org.setup.name')}><input type="text" value={name} onInput={(e) => setName(e.currentTarget.value)} data-testid="comp-name" /></Field>
+          <Field label={t('org.setup.theme')}>
+            <select value={theme} onChange={(e) => setTheme(e.currentTarget.value)} data-testid="comp-theme">{themes.map((x) => <option key={x} value={x}>{textOr('theme.' + x, x)}</option>)}</select></Field>
           {!comp ? <Button kind="primary" disabled={!name.trim()} onClick={create} testid="comp-create">{t('org.setup.create')}</Button>
             : <Button kind="primary" disabled={!name.trim() || (name === comp.name && theme === comp.theme)} onClick={() => update({ name, theme })} testid="comp-save">{t('org.setup.save')}</Button>}
         </div>
@@ -53,8 +53,8 @@ export function SetupPage() {
             const typed = labelText[c] !== undefined ? labelText[c] : set;
             return (
               <div class="row-fields" key={c}>
-                <label class="field"><span>{t('org.label.' + field)}</span>
-                  <input type="text" value={typed} onInput={(e) => setLabelText({ ...labelText, [c]: (e.target as HTMLInputElement).value })} data-testid={'labels-' + field} /></label>
+                <Field label={t('org.label.' + field)}>
+                  <input type="text" value={typed} onInput={(e) => setLabelText({ ...labelText, [c]: e.currentTarget.value })} data-testid={'labels-' + field} /></Field>
                 <Button disabled={typed === set} onClick={() => { const values = typed.split(',').map((x) => x.trim()).filter(Boolean); void command('labels.set', 'labels/' + c, { category: c, values }); }} testid={'labels-save-' + field}>{t('org.setup.save')}</Button>
               </div>
             );
@@ -124,10 +124,10 @@ function ResetDialog(props: { name: string; onClose: () => void; onDone: () => v
     <Modal form onClose={props.onClose} testid="reset-confirm">
       <h2>{t('org.setup.reset.title')}</h2>
       <p>{t('org.setup.reset.confirm', { name: props.name })}</p>
-      <label class="field"><span>{t('org.setup.reset.password')}</span>
+      <Field label={t('org.setup.reset.password')}>
         <input type="password" ref={field} value={password} autocomplete="current-password"
-          onInput={(e) => { setPassword((e.target as HTMLInputElement).value); setError(''); }}
-          onKeyDown={(e) => { if (e.key === 'Enter') void reset(); }} data-testid="reset-password" /></label>
+          onInput={(e) => { setPassword(e.currentTarget.value); setError(''); }}
+          onKeyDown={(e) => { if (e.key === 'Enter') void reset(); }} data-testid="reset-password" /></Field>
       {error ? <p class="error" data-testid="reset-error">{error}</p> : null}
       <div class="actions">
         <Button onClick={props.onClose} testid="confirm-no">{t('head.cancel')}</Button>

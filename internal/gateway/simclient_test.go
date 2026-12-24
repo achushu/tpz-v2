@@ -51,14 +51,7 @@ func newTestServer(t *testing.T) *testServer {
 	os.MkdirAll(filepath.Join(w.Dir, "devices"), 0o755)
 	ts := &testServer{World: w, t: t}
 	var err error
-	ts.mon, err = health.Open(w.Dir, func(device string) (bool, string, string) {
-		var seat *domain.Seat
-		s.Read(ctx, func(tx *sql.Tx) error { seat, _ = domain.SeatOfDevice(tx, device); return nil })
-		if seat == nil {
-			return false, "", ""
-		}
-		return true, seat.Label(), seat.RingID
-	})
+	ts.mon, err = health.Open(w.Dir, domain.Seating(s))
 	if err != nil {
 		t.Fatal(err)
 	}

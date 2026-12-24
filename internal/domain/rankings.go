@@ -3,7 +3,6 @@ package domain
 import (
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"slices"
 	"sort"
 	"strings"
@@ -442,5 +441,3 @@ func (c *TieResolveRemove) prepare(p *prep) error {
 func (c *TieResolveRemove) apply(tx *sql.Tx) error {
 	return exec(tx, "UPDATE tie_resolutions SET removed=1 WHERE id=?", c.ID)
 }
-
-var _ = fmt.Sprintf

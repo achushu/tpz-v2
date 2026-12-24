@@ -42,9 +42,9 @@ export function Rulesets() {
       <section class="card">
         <h2>{t('org.rulesets.add')}</h2>
         <div class="row-fields">
-          <input type="file" accept=".yaml,.yml" onChange={(e) => { const f = (e.target as HTMLInputElement).files![0]; if (!f) return; const r = new FileReader(); r.onload = () => setSource(String(r.result || '')); r.readAsText(f); }} data-testid="ruleset-file" />
+          <input type="file" accept=".yaml,.yml" onChange={(e) => { const f = e.currentTarget.files![0]; if (!f) return; const r = new FileReader(); r.onload = () => setSource(String(r.result || '')); r.readAsText(f); }} data-testid="ruleset-file" />
         </div>
-        <textarea value={source} onInput={(e) => setSource((e.target as HTMLTextAreaElement).value)} rows={12} data-testid="ruleset-source" spellcheck={false} />
+        <textarea value={source} onInput={(e) => setSource(e.currentTarget.value)} rows={12} data-testid="ruleset-source" spellcheck={false} />
         <div class="row-fields">
           <Button kind="primary" disabled={!source.trim() || !online()} onClick={() => void add()} testid="ruleset-add">{t('org.rulesets.add')}</Button>
         </div>

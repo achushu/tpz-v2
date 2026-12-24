@@ -52,10 +52,6 @@ type updatePreview struct {
 	// the package does not say; CurrentFormat is the competition's now.
 	StoreFormat   int `json:"store_format"`
 	CurrentFormat int `json:"current_format"`
-	// Converts is set when the new version will convert the competition to
-	// a newer store format on its first start, after which the previous
-	// version cannot open it; a copy of the database is kept (1.10).
-	Converts bool `json:"converts"`
 	// Refused says why the package cannot be applied, when it cannot.
 	Refused string `json:"refused,omitempty"`
 	// Judging names the rings with a routine being judged (1.9).
@@ -167,12 +163,11 @@ func (g *Server) previewUpdate(r *http.Request, staged string) (*updatePreview, 
 	// This program opened the competition, so the store is in its format.
 	pv := &updatePreview{Digest: p.Digest, Size: p.Size, Plan: plan, StoreFormat: p.StoreFormat, CurrentFormat: store.FormatVersion, Judging: []string{}}
 	switch {
-	case p.StoreFormat != 0 && p.StoreFormat < store.FormatVersion:
+	case p.StoreFormat != 0 && p.StoreFormat != store.FormatVersion:
 		pv.Refused = fmt.Sprintf("version %s cannot open this competition: it reads store format %d and the competition is stored in format %d", p.Version, p.StoreFormat, store.FormatVersion)
 	case !plan.Changes():
 		pv.Refused = "the installation already has every file of this package"
 	}
-	pv.Converts = p.StoreFormat > store.FormatVersion
 	err = g.store.Read(r.Context(), func(tx *sql.Tx) error {
 		judging, err := domain.RingsJudging(tx)
 		if judging != nil {

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/shopspring/decimal"
@@ -218,7 +217,7 @@ func (c *checker) panel(path string, p *Panel) {
 			c.add(apath+".kind", "%s takes %s, but this step receives %s", a.Kind, spec.in, current)
 		}
 		current = spec.out
-		c.aggregation(apath, p, a, required)
+		c.aggregation(apath, a, required)
 	}
 	if known && current != "" && current != dataValue {
 		c.add(path+".aggregation", "the aggregation ends with %s; it must end with %s", current, dataValue)
@@ -239,7 +238,7 @@ func (c *checker) rangeOK(path string, r *Range) {
 	}
 }
 
-func (c *checker) aggregation(path string, p *Panel, a *Aggregation, required SizeSet) {
+func (c *checker) aggregation(path string, a *Aggregation, required SizeSet) {
 	allowed := aggregationFields[a.Kind]
 	for _, f := range a.setFields() {
 		if !slices.Contains(allowed, f) {
@@ -914,5 +913,3 @@ func dec(d decimal.Decimal) string {
 	}
 	return d.String()
 }
-
-var _ = sort.Strings

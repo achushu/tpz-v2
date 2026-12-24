@@ -319,7 +319,7 @@ func (c *DeviceStandby) prepare(p *prep) error {
 	if _, err := requireDevice(p, c.Device); err != nil {
 		return err
 	}
-	if err := requireActiveRing(p, c.Ring, "ring"); err != nil {
+	if err := requireActiveRing(p, c.Ring); err != nil {
 		return err
 	}
 	seat, err := SeatOfDevice(p.tx, c.Device)

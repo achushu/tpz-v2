@@ -25,18 +25,18 @@ type Place struct {
 }
 
 // resolveSiblings turns record-key hints into identifiers.
-func (pl *Place) resolve(p *prep, table, field string) error {
+func (pl *Place) resolve(p *prep, table string) error {
 	if pl == nil {
 		return nil
 	}
 	var err error
 	if pl.After == "" && pl.AfterKey != "" {
-		if pl.After, err = resolve(p, table, "", pl.AfterKey, field+".after_key"); err != nil {
+		if pl.After, err = resolve(p, table, "", pl.AfterKey, "place.after_key"); err != nil {
 			return err
 		}
 	}
 	if pl.Before == "" && pl.BeforeKey != "" {
-		if pl.Before, err = resolve(p, table, "", pl.BeforeKey, field+".before_key"); err != nil {
+		if pl.Before, err = resolve(p, table, "", pl.BeforeKey, "place.before_key"); err != nil {
 			return err
 		}
 	}
@@ -46,8 +46,8 @@ func (pl *Place) resolve(p *prep, table, field string) error {
 // placement computes the order key for a record among siblings. scope is a
 // WHERE clause selecting the siblings (with args); exclude is the record's
 // own id when it is being moved.
-func placement(p *prep, table, scope string, args []any, exclude string, place *Place, field string) (string, error) {
-	if err := place.resolve(p, table, field); err != nil {
+func placement(p *prep, table, scope string, args []any, exclude string, place *Place) (string, error) {
+	if err := place.resolve(p, table); err != nil {
 		return "", err
 	}
 	rows, err := p.tx.Query("SELECT id, ord FROM "+table+" WHERE "+scope+" ORDER BY ord", args...)
@@ -84,7 +84,7 @@ func placement(p *prep, table, scope string, args []any, exclude string, place *
 	case place.After != "":
 		i := find(place.After)
 		if i < 0 {
-			return "", reject(CodeNotFound, field+".after", "no such record to place after")
+			return "", reject(CodeNotFound, "place.after", "no such record to place after")
 		}
 		next := ""
 		if i+1 < len(sibs) {
@@ -94,7 +94,7 @@ func placement(p *prep, table, scope string, args []any, exclude string, place *
 	case place.Before != "":
 		i := find(place.Before)
 		if i < 0 {
-			return "", reject(CodeNotFound, field+".before", "no such record to place before")
+			return "", reject(CodeNotFound, "place.before", "no such record to place before")
 		}
 		prev := ""
 		if i > 0 {

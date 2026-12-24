@@ -27,9 +27,6 @@ type TimeAssessment struct {
 	Reason  string
 }
 
-// Within reports whether the duration is inside the limits.
-func (a *TimeAssessment) Within() bool { return a.Under == 0 && a.Over == 0 }
-
 // AssessTime applies the ruleset's time limits and time deductions for a
 // style to a duration. It returns nil when the ruleset has no limit for the
 // style.

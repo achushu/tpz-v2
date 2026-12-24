@@ -26,7 +26,7 @@ type fixture struct {
 func newFixture(t *testing.T, extra ...Executor) *fixture {
 	t.Helper()
 	f := &fixture{World: domaintest.New(t, nil), t: t}
-	f.h = New(f.Store, OrganizerPolicy(), append([]Executor{Management{Model: f.Model}}, extra...)...)
+	f.h = New(f.Store, DomainPolicy{}, append([]Executor{Management{Model: f.Model}}, extra...)...)
 	f.h.Logf = func(format string, args ...any) { f.logs = append(f.logs, fmt.Sprintf(format, args...)) }
 	return f
 }
@@ -94,7 +94,7 @@ func TestRepeatedIdentifierReturnsTheOriginalAnswer(t *testing.T) {
 	// A fresh identifier is evaluated afresh.
 	f.accept("c5", "event.create", `{"name": "E", "ring_key": "ring-1", "ruleset": {"id": "uswu-ten-point", "version": 1}}`)
 	// Answers survive a new handler over the same store for accepted commands.
-	h2 := New(f.Store, OrganizerPolicy(), Management{Model: f.Model})
+	h2 := New(f.Store, DomainPolicy{}, Management{Model: f.Model})
 	if ans := h2.Handle(ctx, env("c2", "competitor.create", organizer, `{"name": "X"}`)); !sameAnswer(ans, first) {
 		t.Errorf("new handler answered the old command %+v", ans)
 	}
@@ -163,20 +163,20 @@ func (x *failing) Execute(tx *store.Tx, env Envelope) (store.Entry, error) {
 }
 
 // allowAll lets every actor issue test commands alongside the policy.
-type allowAll struct{ Policy }
+type allowAll struct{ DomainPolicy }
 
 func (a allowAll) Allow(q domain.DB, env Envelope) error {
 	if strings.HasPrefix(env.Kind, "test.") {
 		return nil
 	}
-	return a.Policy.Allow(q, env)
+	return a.DomainPolicy.Allow(q, env)
 }
 
 func TestInternalFaultsAreHiddenAndNotRemembered(t *testing.T) {
 	f := newFixture(t)
 	f.accept("c1", "competition.create", `{"name": "Lakeside Open 2026"}`)
 	flaky := &failing{m: f.Model}
-	f.h = New(f.Store, allowAll{OrganizerPolicy()}, Management{Model: f.Model}, flaky)
+	f.h = New(f.Store, allowAll{}, Management{Model: f.Model}, flaky)
 	f.h.Logf = func(format string, args ...any) { f.logs = append(f.logs, fmt.Sprintf(format, args...)) }
 	ans := f.h.Handle(ctx, env("x1", "test.flaky", judge, `{}`))
 	if ans.Accepted || ans.Code != CodeInternal || strings.Contains(ans.Message, "disk") || strings.Contains(ans.Message, "/very") {
@@ -194,77 +194,6 @@ func TestInternalFaultsAreHiddenAndNotRemembered(t *testing.T) {
 	}
 	if flaky.attempts != 2 {
 		t.Errorf("%d attempts", flaky.attempts)
-	}
-}
-
-// expecting is an executor for a ring-style command that names its routine
-// and expected state and, optionally, the result being confirmed.
-type expecting struct{ m *domain.Model }
-
-func (expecting) Kinds() []string { return []string{"test.publish"} }
-func (x expecting) Execute(tx *store.Tx, env Envelope) (store.Entry, error) {
-	var body struct {
-		domain.Expect
-	}
-	if err := json.Unmarshal(env.Payload, &body); err != nil {
-		return store.Entry{}, &domain.Rejection{Code: CodeMalformed, Field: "payload", Message: "bad"}
-	}
-	if err := domain.CheckExpect(tx, body.Expect); err != nil {
-		return store.Entry{}, err
-	}
-	entries, err := x.m.SubmitTx(tx, domain.Request{ID: env.ID, Actor: organizer}, &domain.CompetitorCreate{Name: env.ID})
-	if err != nil {
-		return store.Entry{}, err
-	}
-	return entries[0], nil
-}
-
-func TestExpectedStateChecks(t *testing.T) {
-	f := newFixture(t)
-	f.h = New(f.Store, allowAll{OrganizerPolicy()}, Management{Model: f.Model}, expecting{m: f.Model})
-	f.accept("c1", "competition.create", `{"name": "Lakeside Open 2026"}`)
-	f.accept("c2", "ring.create", `{"key": "ring-1", "name": "Ring 1"}`)
-	f.accept("c3", "event.create", `{"key": "e", "name": "E", "ring_key": "ring-1", "ruleset": {"id": "uswu-ten-point", "version": 1}}`)
-	f.accept("c4", "competitor.create", `{"key": "c", "name": "Wei Zhang"}`)
-	f.accept("c5", "entry.create", `{"key": "e/c", "event_key": "e", "competitor_key": "c"}`)
-	var entry string
-	f.read(func(tx *sql.Tx) error {
-		entry, _ = domain.IDByKey(tx, "entries", "e/c")
-		return nil
-	})
-	saved := domain.CurrentResult
-	defer func() { domain.CurrentResult = saved }()
-	result := "8.70"
-	domain.CurrentResult = func(domain.DB, string) (string, error) { return result, nil }
-
-	publish := func(id, payload string) Answer {
-		return f.h.Handle(ctx, env(id, "test.publish", judge, payload))
-	}
-	// Wrong routine, wrong state, changed result, then the matching command.
-	if ans := publish("p1", `{"routine": "nope", "state": "scoring"}`); ans.Code != domain.CodeNotFound {
-		t.Errorf("unknown routine %+v", ans)
-	}
-	if ans := publish("p2", fmt.Sprintf(`{"routine": %q, "state": "published"}`, entry)); ans.Code != domain.CodeStale || !strings.Contains(ans.Message, "is scoring, not published") {
-		t.Errorf("wrong state %+v", ans)
-	}
-	if ans := publish("p3", fmt.Sprintf(`{"routine": %q, "state": "scoring", "result": "8.65"}`, entry)); ans.Code != domain.CodeStale || ans.Field != "result" || !strings.Contains(ans.Message, "8.70, was 8.65") {
-		t.Errorf("changed result %+v", ans)
-	}
-	if ans := publish("p4", `{"state": "scoring"}`); ans.Code != domain.CodeInvalid {
-		t.Errorf("no routine %+v", ans)
-	}
-	ok := publish("p5", fmt.Sprintf(`{"routine": %q, "state": "scoring", "result": "8.70"}`, entry))
-	if !ok.Accepted {
-		t.Fatalf("matching expectation rejected %+v", ok)
-	}
-	// Queued offline and sent again after the result moved: the identifier
-	// answers as before; a new identifier is stale.
-	result = "8.75"
-	if again := publish("p5", fmt.Sprintf(`{"routine": %q, "state": "scoring", "result": "8.70"}`, entry)); !sameAnswer(again, ok) {
-		t.Errorf("retry %+v", again)
-	}
-	if ans := publish("p6", fmt.Sprintf(`{"routine": %q, "state": "scoring", "result": "8.70"}`, entry)); ans.Code != domain.CodeStale {
-		t.Errorf("stale after change %+v", ans)
 	}
 }
 

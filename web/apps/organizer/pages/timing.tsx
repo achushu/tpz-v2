@@ -35,7 +35,7 @@ export function TimingPage() {
       <section class="card" data-testid="timing-stats">
         <div class="row-fields">
           <h2>{t('org.timing.statistics')}</h2>
-          <select value={group} onChange={(e) => setGroup((e.target as HTMLSelectElement).value)} data-testid="stats-group">{groups.map((g) => <option key={g} value={g}>{t('org.timing.group.' + g)}</option>)}</select>
+          <select value={group} onChange={(e) => setGroup(e.currentTarget.value)} data-testid="stats-group">{groups.map((g) => <option key={g} value={g}>{t('org.timing.group.' + g)}</option>)}</select>
           <span class="muted">{t('org.timing.excluded', { n: page.excluded })} · {t('org.timing.defaults', { cycle: secs(page.default_cycle), outlier: secs(page.outlier) })}</span>
           <span class="spacer" />
           <Button onClick={() => void download('/api/timing.csv', 'timing-routines.csv')} testid="timing-csv">{t('org.timing.csv.routines')}</Button>

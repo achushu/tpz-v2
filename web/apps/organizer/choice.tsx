@@ -30,9 +30,9 @@ export function CompetitorChoice(props: { competitors: CompetitorRecord[]; value
   return (
     <span class="choice">
       {props.competitors.length >= searchFrom ? (
-        <input type="search" value={search} placeholder={t('org.choice.search')} aria-label={t('org.choice.search')} onInput={(e) => type((e.target as HTMLInputElement).value)} data-testid={props.testid + '-search'} />
+        <input type="search" value={search} placeholder={t('org.choice.search')} aria-label={t('org.choice.search')} onInput={(e) => type(e.currentTarget.value)} data-testid={props.testid + '-search'} />
       ) : null}
-      <select value={props.value} onChange={(e) => props.onChange((e.target as HTMLSelectElement).value)} data-testid={props.testid}>
+      <select value={props.value} onChange={(e) => props.onChange(e.currentTarget.value)} data-testid={props.testid}>
         <option value="">{props.placeholder}{search.trim() ? ` (${shown.length})` : ''}</option>
         {shown.map((c) => <option key={c.id} value={c.id}>{competitorLabel(c)}</option>)}
       </select>

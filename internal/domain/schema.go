@@ -128,7 +128,6 @@ var schema = []string{
 		position   TEXT NOT NULL,
 		value      TEXT NOT NULL,
 		seat_id    TEXT NOT NULL,
-		device     TEXT NOT NULL,
 		judge_name TEXT NOT NULL,
 		on_behalf  TEXT NOT NULL,
 		reopened   INTEGER NOT NULL DEFAULT 0,
@@ -141,7 +140,6 @@ var schema = []string{
 		panel      TEXT NOT NULL,
 		position   TEXT NOT NULL,
 		seat_id    TEXT NOT NULL,
-		device     TEXT NOT NULL,
 		judge_name TEXT NOT NULL,
 		at_run     TEXT NOT NULL,
 		at_mono    INTEGER NOT NULL,
@@ -154,7 +152,6 @@ var schema = []string{
 		panel      TEXT NOT NULL,
 		position   TEXT NOT NULL,
 		seat_id    TEXT NOT NULL,
-		device     TEXT NOT NULL,
 		judge_name TEXT NOT NULL,
 		PRIMARY KEY (entry_id, panel, position)
 	)`,
@@ -164,7 +161,6 @@ var schema = []string{
 		panel      TEXT NOT NULL,
 		position   TEXT NOT NULL,
 		seat_id    TEXT NOT NULL,
-		device     TEXT NOT NULL,
 		judge_name TEXT NOT NULL,
 		outcomes   TEXT NOT NULL,
 		reopened   INTEGER NOT NULL DEFAULT 0,
@@ -192,8 +188,7 @@ var schema = []string{
 		removed  INTEGER NOT NULL DEFAULT 0
 	)`,
 	// A routine's adjustments are read with its other inputs for every view
-	// of its ring (22.3). An existing location gains the index when it is
-	// opened: the store creates what is missing of the schema.
+	// of its ring (22.3).
 	`CREATE INDEX IF NOT EXISTS adjustments_entry ON adjustments(entry_id)`,
 	`CREATE TABLE IF NOT EXISTS results (
 		id              TEXT PRIMARY KEY,

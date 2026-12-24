@@ -72,10 +72,10 @@ func installed(t *testing.T, install string) string {
 }
 
 // TestUpdateAndTheCompetition (1.10): what applying and going back do about
-// the competition's store. A program that reads an older format is refused
-// with nothing changed; before a program that converts the store, or does
-// not say, the database is copied; going back restores that copy while
-// nothing was accepted since, and is refused once something was.
+// the competition's store. A program that reads another format is refused
+// with nothing changed; before one whose package does not say its format the
+// database is copied; going back restores that copy while nothing was accepted
+// since, and is refused once something was.
 func TestUpdateAndTheCompetition(t *testing.T) {
 	setup := func(t *testing.T) (install, location string) {
 		install = filepath.Join(t.TempDir(), "install")
@@ -99,19 +99,21 @@ func TestUpdateAndTheCompetition(t *testing.T) {
 		return p
 	}
 
-	t.Run("older format refused", func(t *testing.T) {
-		install, location := setup(t)
-		_, err := applyUpdate(open(t, store.FormatVersion-1), install, location)
-		if err == nil || !strings.Contains(err.Error(), "cannot open the competition") {
-			t.Fatalf("applied: %v", err)
-		}
-		if installed(t, install) != "v1" {
-			t.Error("the installation changed")
-		}
-		if j, _ := update.Previous(install); j != nil {
-			t.Error("a previous version is kept after a refusal")
-		}
-	})
+	for name, format := range map[string]int{"older": store.FormatVersion - 1, "newer": store.FormatVersion + 1} {
+		t.Run(name+" format refused", func(t *testing.T) {
+			install, location := setup(t)
+			_, err := applyUpdate(open(t, format), install, location)
+			if err == nil || !strings.Contains(err.Error(), "cannot open the competition") {
+				t.Fatalf("applied: %v", err)
+			}
+			if installed(t, install) != "v1" {
+				t.Error("the installation changed")
+			}
+			if j, _ := update.Previous(install); j != nil {
+				t.Error("a previous version is kept after a refusal")
+			}
+		})
+	}
 
 	t.Run("same format", func(t *testing.T) {
 		install, location := setup(t)
@@ -132,48 +134,46 @@ func TestUpdateAndTheCompetition(t *testing.T) {
 		}
 	})
 
-	for name, format := range map[string]int{"converting format": store.FormatVersion + 1, "unknown format": 0} {
-		t.Run(name+", nothing accepted since", func(t *testing.T) {
-			install, location := setup(t)
-			j, err := applyUpdate(open(t, format), install, location)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if j.Database == nil || !j.Database.Copied {
-				t.Fatalf("no copy of the database: %+v", j.Database)
-			}
-			if again, _ := update.Previous(install); again == nil || again.Database == nil || !again.Database.Copied {
-				t.Error("the copy is not in the journal on disk")
-			}
-			// The new version converts the store and stops.
-			setFormat(t, location, store.FormatVersion+1)
-			if _, err := store.Open(location, domain.New(nil, nil), nil); err == nil {
-				t.Fatal("the converted store opens in this format")
-			}
-			_, restored, err := rollbackUpdate(install)
-			if err != nil || !restored {
-				t.Fatalf("rollback: restored %v, %v", restored, err)
-			}
-			if format, seq, _ := store.Peek(location); format != store.FormatVersion || seq != 3 {
-				t.Errorf("the restored store: format %d, %d entries", format, seq)
-			}
-			s, err := store.Open(location, domain.New(nil, nil), nil)
-			if err != nil {
-				t.Fatalf("the restored store does not open: %v", err)
-			}
-			if err := s.Verify(context.Background()); err != nil {
-				t.Error(err)
-			}
-			s.Close()
-			if installed(t, install) != "v1" {
-				t.Error("the previous version is not back")
-			}
-		})
-	}
-
-	t.Run("converting format, commands accepted since", func(t *testing.T) {
+	t.Run("unknown format, nothing accepted since", func(t *testing.T) {
 		install, location := setup(t)
-		if _, err := applyUpdate(open(t, store.FormatVersion+1), install, location); err != nil {
+		j, err := applyUpdate(open(t, 0), install, location)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if j.Database == nil || !j.Database.Copied {
+			t.Fatalf("no copy of the database: %+v", j.Database)
+		}
+		if again, _ := update.Previous(install); again == nil || again.Database == nil || !again.Database.Copied {
+			t.Error("the copy is not in the journal on disk")
+		}
+		// The new version changes the store's format and stops.
+		setFormat(t, location, store.FormatVersion+1)
+		if _, err := store.Open(location, domain.New(nil, nil), nil); err == nil {
+			t.Fatal("the changed store opens in this format")
+		}
+		_, restored, err := rollbackUpdate(install)
+		if err != nil || !restored {
+			t.Fatalf("rollback: restored %v, %v", restored, err)
+		}
+		if format, seq, _ := store.Peek(location); format != store.FormatVersion || seq != 3 {
+			t.Errorf("the restored store: format %d, %d entries", format, seq)
+		}
+		s, err := store.Open(location, domain.New(nil, nil), nil)
+		if err != nil {
+			t.Fatalf("the restored store does not open: %v", err)
+		}
+		if err := s.Verify(context.Background()); err != nil {
+			t.Error(err)
+		}
+		s.Close()
+		if installed(t, install) != "v1" {
+			t.Error("the previous version is not back")
+		}
+	})
+
+	t.Run("unknown format, commands accepted since", func(t *testing.T) {
+		install, location := setup(t)
+		if _, err := applyUpdate(open(t, 0), install, location); err != nil {
 			t.Fatal(err)
 		}
 		competitionIn(t, location, 2) // accepted under the new version

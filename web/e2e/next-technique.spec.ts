@@ -6,7 +6,7 @@
 // size on the way; and double taps and a corrected declaration.
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
-import { Server, joinInfo, root, scenario } from './server';
+import { Server, joinInfo, root, scenario, signIn } from './server';
 
 const laptop = { width: 1366, height: 768 };
 const shot = (page: Page, name: string) => page.screenshot({ path: resolve(root, 'web', 'test-results', `next-technique-${name}.png`) });
@@ -241,9 +241,7 @@ test('a double tap on the card is one press, and a corrected declaration starts 
     contexts.push(context);
     const org = await context.newPage();
     await org.goto(server.url + '/admin#events');
-    await org.getByTestId('signin-name').fill('organizer');
-    await org.getByTestId('signin-password').fill('correct horse battery');
-    await org.getByTestId('signin-submit').click();
+    await signIn(org);
     await org.getByTestId('event-adv-cq').getByTestId('event-open').click();
     const correct = async (sections: string[]) => {
       await org.getByTestId('entry-adv-cq/c1').getByTestId('entry-declare').click();

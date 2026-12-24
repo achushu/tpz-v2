@@ -20,6 +20,11 @@ export function Button(props: { onClick?: () => void; kind?: 'primary' | 'danger
   );
 }
 
+/** A form control under its label, or beside it when inline. */
+export function Field(props: { label: string; inline?: boolean; children: ComponentChildren }) {
+  return <label class={props.inline ? 'field inline' : 'field'}><span>{props.label}</span>{props.children}</label>;
+}
+
 /**
  * The warning triangle: beside a code that is not among the event's (8.11,
  * 11.16) and beside a score outside the guide (7.7). The words it stands for
@@ -198,7 +203,7 @@ export function Confirm(props: { title?: string; text: string; yes: string; no?:
 export function LanguageSwitch() {
   const l = useStore(language);
   return (
-    <select class="lang" value={l} onChange={(e) => void loadLanguage((e.target as HTMLSelectElement).value as 'en' | 'zh')} aria-label={t('language')} data-testid="language">
+    <select class="lang" value={l} onChange={(e) => void loadLanguage(e.currentTarget.value as 'en' | 'zh')} aria-label={t('language')} data-testid="language">
       {languages.map((x) => <option value={x} key={x}>{t('language.' + x)}</option>)}
     </select>
   );

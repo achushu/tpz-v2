@@ -40,29 +40,6 @@ func (m Mark) Before(o Mark) bool {
 	return m.ID < o.ID
 }
 
-// Uncoded counts a position's marks that still lack a code. Done is enabled
-// only when it is zero (8.8): every mark coded, or no marks at all.
-func Uncoded(marks []Mark) int {
-	n := 0
-	for _, m := range marks {
-		if !m.Coded() {
-			n++
-		}
-	}
-	return n
-}
-
-// DoneEnabled reports whether a position may give Done for these marks (8.8).
-func DoneEnabled(marks []Mark) bool { return Uncoded(marks) == 0 }
-
-// ValidateCode checks that a code exists in the panel's deduction table. Any
-// code in the table is accepted for any event (8.2), in either case of its
-// letters; CanonicalCode gives the code as the table writes it.
-func ValidateCode(table *ruleset.CodeTable, code ruleset.Code) error {
-	_, err := CanonicalCode(table, code)
-	return err
-}
-
 // CanonicalCode returns a deduction code as its table writes it, so that
 // "70a" and "70A" are recorded, compared and shown as one code.
 func CanonicalCode(table *ruleset.CodeTable, code ruleset.Code) (ruleset.Code, error) {

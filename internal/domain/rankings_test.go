@@ -590,12 +590,12 @@ func TestReadersOfManyAgreeWithTheReadersOfOne(t *testing.T) {
 					// Against a withdrawn entry, which is not ranked, nothing is listed.
 					var counted StandingDeductions
 					if en.Status == StatusActive {
-						counted.Deductions, counted.Adjustments = r.m.displayDeductions(tx, rec)
+						counted.Deductions, counted.Adjustments = countedAgainst(r.m.publishedCalculation(tx, rec))
 					}
 					if got := deductions[en.ID]; !reflect.DeepEqual(got, counted) {
 						t.Errorf("%s: against %s %+v, want %+v", when, en.Key, got, counted)
 					}
-					scores, err := CurrentScores(tx, en.ID)
+					scores, err := currentScores(tx, ofRoutine, en.ID)
 					check(err)
 					if want := slices.ContainsFunc(scores, func(s Score) bool { return s.OnBehalf != "" }); onBehalf[en.ID] != want {
 						t.Errorf("%s: %s scored on behalf %v, want %v", when, en.Key, onBehalf[en.ID], want)

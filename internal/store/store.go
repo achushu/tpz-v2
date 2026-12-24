@@ -21,10 +21,13 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// FormatVersion is the store format this program writes. A location written
-// by a newer version is refused on open without being modified (1.6); an
-// older one is upgraded on open.
-const FormatVersion = 2
+// FormatVersion is the store format this program reads and writes. A location
+// or a competition log file of any other is refused unmodified (1.6): there is
+// no upgrade. It is raised only for the first change to the state tables, or to
+// what a logged command replays to, after an official competition was run on it,
+// and not with each change (design §8.6). Version 3 is on no official
+// competition yet.
+const FormatVersion = 3
 
 // File names inside a competition location (1.2). The devices folder holds
 // health history, kept apart from the log (design §2.6).
@@ -136,10 +139,11 @@ func (s *Store) notify(entries []Entry) {
 	}
 }
 
-// Errors returned by Open and Restore. ErrNewerFormat is wrapped with the
-// version found.
+// Errors returned by Open and Restore. ErrNewerFormat and ErrOlderFormat are
+// wrapped with the version found.
 var (
 	ErrNewerFormat   = errors.New("the location was written by a newer version of this program")
+	ErrOlderFormat   = errors.New("the location was written by an older version of this program, whose format this version does not read")
 	ErrNotEmpty      = errors.New("the location already holds data")
 	ErrStateMismatch = errors.New("the stored state does not match the state rebuilt from the log")
 )
@@ -228,15 +232,16 @@ func openDB(path string, readOnly bool) (*sql.DB, error) {
 	return db, nil
 }
 
-// initialise checks the format version, upgrades an older store, and creates
-// the schema for a new one.
+// initialise checks the format version and creates the schema for a new store.
 func (s *Store) initialise(ctx context.Context) error {
 	version, err := formatVersion(ctx, s.db)
 	if err != nil {
 		return err
 	}
-	if version > FormatVersion {
-		return fmt.Errorf("%w (format %d; this program reads up to %d)", ErrNewerFormat, version, FormatVersion)
+	if version != 0 {
+		if err := checkFormat(version); err != nil {
+			return err
+		}
 	}
 	if _, err := s.db.ExecContext(ctx, "PRAGMA journal_mode=WAL"); err != nil {
 		return fmt.Errorf("setting journal mode: %w", err)
@@ -250,17 +255,6 @@ func (s *Store) initialise(ctx context.Context) error {
 		if err := createSchema(tx, s.model); err != nil {
 			return err
 		}
-	} else {
-		if err := upgrade(tx, version); err != nil {
-			return err
-		}
-		// Model tables are created if missing so that a model gaining a table
-		// in a later version still opens an older store.
-		for _, stmt := range s.model.Schema() {
-			if _, err := tx.Exec(stmt); err != nil {
-				return fmt.Errorf("model schema: %w", err)
-			}
-		}
 	}
 	if a, ok := s.model.(Aside); ok {
 		for _, t := range a.AsideSchema() {
@@ -270,6 +264,17 @@ func (s *Store) initialise(ctx context.Context) error {
 		}
 	}
 	return tx.Commit()
+}
+
+// checkFormat refuses a store format other than this program's (1.6).
+func checkFormat(version int) error {
+	switch {
+	case version > FormatVersion:
+		return fmt.Errorf("%w (format %d; this program reads format %d)", ErrNewerFormat, version, FormatVersion)
+	case version < FormatVersion:
+		return fmt.Errorf("%w (format %d; this program reads format %d)", ErrOlderFormat, version, FormatVersion)
+	}
+	return nil
 }
 
 // formatVersion reads the format version row; 0 means an empty database.
@@ -336,33 +341,6 @@ func createSchema(tx *sql.Tx, model Model) error {
 	}
 	_, err := tx.Exec("INSERT INTO meta(key, value) VALUES ('format_version', ?)", strconv.Itoa(FormatVersion))
 	return err
-}
-
-// upgrades holds one step per earlier format version, run in order on open
-// (1.6, design §8.6). Format 2 (Phase 7) stores each Result's tie-break
-// values beside it; the model's new tables are created by the schema pass
-// that follows an upgrade.
-var upgrades = map[int]func(tx *sql.Tx) error{
-	1: func(tx *sql.Tx) error {
-		_, err := tx.Exec("ALTER TABLE results ADD COLUMN tie_values TEXT NOT NULL DEFAULT ''")
-		return err
-	},
-}
-
-func upgrade(tx *sql.Tx, from int) error {
-	for v := from; v < FormatVersion; v++ {
-		step, ok := upgrades[v]
-		if !ok {
-			return fmt.Errorf("no upgrade from store format %d", v)
-		}
-		if err := step(tx); err != nil {
-			return fmt.Errorf("upgrading store format %d: %w", v, err)
-		}
-		if _, err := tx.Exec("UPDATE meta SET value=? WHERE key='format_version'", strconv.Itoa(v+1)); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // Location is the competition location the store was opened in.

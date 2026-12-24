@@ -655,16 +655,16 @@ func (c *Publish) apply(tx *sql.Tx) error {
 	if c.Record == nil {
 		return errors.New("publish without a record")
 	}
-	if err := publishRecord(tx, c.Entry, c.Record, c.At, c.RingID, 0); err != nil {
+	if err := publishRecord(tx, c.Entry, c.Record, c.At, c.RingID); err != nil {
 		return err
 	}
 	if c.Both != nil && c.BothRecord != nil {
-		return publishRecord(tx, c.Both.Entry, c.BothRecord, c.At, c.RingID, 1)
+		return publishRecord(tx, c.Both.Entry, c.BothRecord, c.At, c.RingID)
 	}
 	return nil
 }
 
-func publishRecord(tx *sql.Tx, entry string, rec *ResultRecord, at Instant, ringID string, offset int) error {
+func publishRecord(tx *sql.Tx, entry string, rec *ResultRecord, at Instant, ringID string) error {
 	comps, _ := json.Marshal(rec.Components)
 	expl, _ := json.Marshal(rec.Explanation)
 	ties := ""

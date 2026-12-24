@@ -7,7 +7,6 @@ import (
 	"fmt"
 
 	"tpz/internal/domain"
-	"tpz/internal/store"
 )
 
 // seats sets a ring's judge seats and timekeeper seat from the command line
@@ -28,8 +27,7 @@ func seats(args []string) int {
 		return 2
 	}
 	ctx := context.Background()
-	model := domain.New(nil, nil)
-	s, err := store.Open(*location, model, nil)
+	s, model, req, err := openForCommand(*location, fmt.Sprintf("seats/%s/%d/%v", *ringKey, *judges, *timekeeper))
 	if err != nil {
 		return fail(err)
 	}
@@ -47,9 +45,6 @@ func seats(args []string) int {
 	if ringID == "" {
 		return fail(fmt.Errorf("no ring with key %q", *ringKey))
 	}
-	// A fresh identifier each time: the same seats asked for again, or a
-	// return to an earlier count, is a new command and not a retry (16.6).
-	req := domain.Request{ID: fmt.Sprintf("seats/%s/%d/%v/%s", *ringKey, *judges, *timekeeper, model.NewID()), Actor: store.Actor{Kind: store.ActorUser, ID: "command-line"}}
 	if _, err := model.Do(ctx, s, req, &domain.RingSeats{Ring: ringID, Judges: *judges, Timekeeper: *timekeeper}); err != nil {
 		return fail(err)
 	}

@@ -27,7 +27,7 @@ import { codeFor, codeHint, codeName, definition, findDeduction, rulesetsLoaded,
 import { useStore } from '../../shared/store';
 import { formatDuration } from '../../shared/time';
 import { TimerPanel } from '../../shared/timer';
-import { Button, Confirm, Keypad, Modal, floorClass, floorLabel, formatScore, inRange, seatLabel } from '../../shared/ui';
+import { Button, Confirm, Field, Keypad, Modal, floorClass, floorLabel, formatScore, inRange, seatLabel } from '../../shared/ui';
 import type { Adjustment, Panel, RingView, Routine, Score, ViewSeat } from '../../shared/types';
 import { ChecklistMatrix } from './checkmatrix';
 import { askedClass, ReopenButton, SeatDot, SeatWho, seatWho } from './seat';
@@ -276,7 +276,7 @@ export function RoutineCard(props: { ring: RingView; routine: Routine; onPublish
       {reopen ? (
         <Confirm title={t('head.reopen.title')} text={t('head.reopen.text')} yes={t('head.reopen')} danger testid="reopen-confirm"
           onYes={() => { if (!reason.trim()) return; setReopen(false); void run('reopen', { entry: routine.entry, reason: reason.trim() }); }} onNo={() => setReopen(false)}>
-          <label class="field"><span>{t('head.reopen.reason')}</span><input type="text" value={reason} onInput={(e) => setReason((e.target as HTMLInputElement).value)} data-testid="reopen-reason" /></label>
+          <Field label={t('head.reopen.reason')}><input type="text" value={reason} onInput={(e) => setReason(e.currentTarget.value)} data-testid="reopen-reason" /></Field>
         </Confirm>
       ) : null}
     </div>
@@ -419,7 +419,7 @@ function AddDeduction(props: { routine: Routine }) {
         <span>{t('head.deduct')}</span>
         <input type="text" value={code} placeholder={t('marks.code')} data-testid="deduct-code"
           onFocus={() => setFocus({ kind: 'typing', entry: routine.entry, from: 'deduct', text: code })}
-          onInput={(e) => { const v = (e.target as HTMLInputElement).value; setCode(v); setError(''); typedInto(routine.entry, 'deduct', v); }}
+          onInput={(e) => { const v = e.currentTarget.value; setCode(v); setError(''); typedInto(routine.entry, 'deduct', v); }}
           onKeyDown={(e) => { if (e.key === 'Enter') void add(); }} />
       </label>
       <Button kind="primary" class="small" disabled={!found || busy} onClick={() => void add()} testid="deduct-add">{t('head.deduct.add')}</Button>
@@ -488,15 +488,15 @@ function TimeDeductionDialog(props: { routine: Routine; onClose: () => void }) {
       <h2>{t('head.time')}</h2>
       <p class="muted">{routine.competitor.name} · {routine.event.name}</p>
       <div class="td-fields">
-        <label class="field"><span>{t('head.adjust.amount')}</span>
-          <input type="text" inputMode="decimal" ref={first} value={amount} onInput={(e) => { setAmount((e.target as HTMLInputElement).value); setError(''); }} onKeyDown={onEnter} data-testid="time-amount" /></label>
-        <label class="field"><span>{t('head.time.which')}</span>
-          <select value={which} onChange={(e) => { setWhich((e.target as HTMLSelectElement).value as 'over' | 'under'); setByHand(true); }} data-testid="time-which">
+        <Field label={t('head.adjust.amount')}>
+          <input type="text" inputMode="decimal" ref={first} value={amount} onInput={(e) => { setAmount(e.currentTarget.value); setError(''); }} onKeyDown={onEnter} data-testid="time-amount" /></Field>
+        <Field label={t('head.time.which')}>
+          <select value={which} onChange={(e) => { setWhich(e.currentTarget.value as 'over' | 'under'); setByHand(true); }} data-testid="time-which">
             <option value="over">{t('head.time.over')}</option>
             <option value="under">{t('head.time.under')}</option>
-          </select></label>
-        <label class="field"><span>{t('head.time.seconds')}</span>
-          <input type="text" inputMode="decimal" value={seconds} onInput={(e) => { setSeconds((e.target as HTMLInputElement).value); setByHand(true); }} onKeyDown={onEnter} data-testid="time-seconds" /></label>
+          </select></Field>
+        <Field label={t('head.time.seconds')}>
+          <input type="text" inputMode="decimal" value={seconds} onInput={(e) => { setSeconds(e.currentTarget.value); setByHand(true); }} onKeyDown={onEnter} data-testid="time-seconds" /></Field>
       </div>
       {error ? <p class="error" data-testid="time-error">{error}</p> : null}
       <div class="actions">
@@ -571,10 +571,10 @@ function Adjustments(props: { ring: RingView; routine: Routine }) {
       ))}
       {open ? (
         <div class="adjust-form" data-testid="adjust-form">
-          <label class="field"><span>{t('head.adjust.amount')} ({ring.adjustment_increment})</span><input type="text" inputMode="decimal" value={amount} onInput={(e) => setAmount((e.target as HTMLInputElement).value)} data-testid="adjust-amount" /></label>
-          <label class="field"><span>{t('head.adjust.reason')}</span><input type="text" value={reason} onInput={(e) => { const v = (e.target as HTMLInputElement).value; onReason(v); typedInto(routine.entry, 'reason', v); }}
+          <Field label={`${t('head.adjust.amount')} (${ring.adjustment_increment})`}><input type="text" inputMode="decimal" value={amount} onInput={(e) => setAmount(e.currentTarget.value)} data-testid="adjust-amount" /></Field>
+          <Field label={t('head.adjust.reason')}><input type="text" value={reason} onInput={(e) => { const v = e.currentTarget.value; onReason(v); typedInto(routine.entry, 'reason', v); }}
             onFocus={() => setFocus({ kind: 'typing', entry: routine.entry, from: 'reason', text: reason })}
-            onKeyDown={(e) => { if (e.key === 'Enter' && amount.trim() && reason.trim()) submit(); }} data-testid="adjust-reason" /></label>
+            onKeyDown={(e) => { if (e.key === 'Enter' && amount.trim() && reason.trim()) submit(); }} data-testid="adjust-reason" /></Field>
           <Button kind="primary" disabled={!amount.trim() || !reason.trim()} onClick={submit} testid="adjust-add">{t('head.adjust.add')}</Button>
         </div>
       ) : null}

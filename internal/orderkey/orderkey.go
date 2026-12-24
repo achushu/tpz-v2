@@ -220,18 +220,6 @@ func Valid(s string) bool {
 	return s[len(s)-1] != '0' || n == len(s)
 }
 
-// Sequence returns n keys in increasing order, for laying out a list whose
-// order is given by position, such as a competition file's entries.
-func Sequence(n int) []string {
-	keys := make([]string, 0, n)
-	prev := ""
-	for i := 0; i < n; i++ {
-		prev = Between(prev, "")
-		keys = append(keys, prev)
-	}
-	return keys
-}
-
 // Sorted reports whether keys are in strictly increasing order.
 func Sorted(keys []string) bool {
 	if !sort.StringsAreSorted(keys) {

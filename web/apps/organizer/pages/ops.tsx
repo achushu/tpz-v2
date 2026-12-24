@@ -97,10 +97,10 @@ function RingCard(props: { ring: OpsRing; health: Map<string, HealthStatus>; est
       <RingTiming ring={r.ring.id} estimate={props.estimate} />
       <div class="row-fields">
         <span>{t('org.ops.display')}</span>
-        <select value={mode} onChange={(e) => setMode((e.target as HTMLSelectElement).value)} data-testid="display-mode">
+        <select value={mode} onChange={(e) => setMode(e.currentTarget.value)} data-testid="display-mode">
           {['live', 'last-result', 'standings', 'blank'].map((x) => <option key={x} value={x}>{t('org.ops.mode.' + x)}</option>)}
         </select>
-        {mode === 'blank' ? <input type="text" value={message} placeholder={t('org.ops.message')} onInput={(e) => setMessage((e.target as HTMLInputElement).value)} data-testid="display-message" /> : null}
+        {mode === 'blank' ? <input type="text" value={message} placeholder={t('org.ops.message')} onInput={(e) => setMessage(e.currentTarget.value)} data-testid="display-message" /> : null}
         <Button onClick={() => void command('display.mode', r.ring.id, { ring: r.ring.id, mode, message })} testid="display-mode-set">{t('org.ops.display.set')}</Button>
         <a href={'/display/' + r.ring.id} target="_blank" rel="noreferrer" class="muted">{t('org.ops.display.open')}</a>
       </div>
@@ -127,7 +127,7 @@ function DeviceList(props: { statuses: HealthStatus[]; devices: Device[]; rings:
       <h3>{deviceLabel(selected)}</h3>
       <div class="row-fields">
         <Button onClick={() => sync().sendNotice('identify', '', selected)} testid="act-identify">{t('org.ops.identify')}</Button>
-        <input type="text" value={message} onInput={(e) => setMessage((e.target as HTMLInputElement).value)} placeholder={t('org.ops.message')} data-testid="act-message-text" />
+        <input type="text" value={message} onInput={(e) => setMessage(e.currentTarget.value)} placeholder={t('org.ops.message')} data-testid="act-message-text" />
         <Button disabled={!message.trim()} onClick={() => { sync().sendNotice('message', message.trim(), selected); setMessage(''); }} testid="act-message">{t('org.ops.send')}</Button>
         <Button onClick={() => sync().sendNotice('reload', '', selected)} testid="act-reload">{t('org.ops.reload')}</Button>
         {seatOf(selected) ? <ReleaseSeat seat={seatOf(selected)!.seat.id} testid="act-release" /> : null}
@@ -214,9 +214,9 @@ function RingTiming(props: { ring: string; estimate?: RingEstimate }) {
       </div>
       {adding ? (
         <div class="row-fields" data-testid="break-form">
-          <input type="text" value={brk.label} aria-label={t('org.timing.break.label')} onInput={(ev) => setBrk({ ...brk, label: (ev.target as HTMLInputElement).value })} data-testid="break-label" />
-          <input type="datetime-local" value={brk.from} aria-label={t('org.timing.break.from')} onInput={(ev) => setBrk({ ...brk, from: (ev.target as HTMLInputElement).value })} data-testid="break-from" />
-          <label class="field inline"><input type="number" value={brk.minutes} min={1} onInput={(ev) => setBrk({ ...brk, minutes: Number((ev.target as HTMLInputElement).value) })} data-testid="break-minutes" /><span>min</span></label>
+          <input type="text" value={brk.label} aria-label={t('org.timing.break.label')} onInput={(ev) => setBrk({ ...brk, label: ev.currentTarget.value })} data-testid="break-label" />
+          <input type="datetime-local" value={brk.from} aria-label={t('org.timing.break.from')} onInput={(ev) => setBrk({ ...brk, from: ev.currentTarget.value })} data-testid="break-from" />
+          <label class="field inline"><input type="number" value={brk.minutes} min={1} onInput={(ev) => setBrk({ ...brk, minutes: Number(ev.currentTarget.value) })} data-testid="break-minutes" /><span>min</span></label>
           <Button kind="primary" disabled={!brk.from || !(brk.minutes > 0)} onClick={() => void add()} testid="break-add">{t('org.timing.add_break')}</Button>
           <Button onClick={() => setAdding(false)}>{t('head.cancel')}</Button>
         </div>
@@ -248,7 +248,7 @@ function MoveToRing(props: { device: string; rings: OpsRing[] }) {
   const [ring, setRing] = useState('');
   return (
     <span class="row-fields">
-      <select value={ring} onChange={(e) => setRing((e.target as HTMLSelectElement).value)} data-testid="act-ring">
+      <select value={ring} onChange={(e) => setRing(e.currentTarget.value)} data-testid="act-ring">
         <option value="">{t('org.ops.move_ring')}</option>
         {props.rings.map((r) => <option key={r.ring.id} value={r.ring.id}>{r.ring.name}</option>)}
       </select>
@@ -289,7 +289,7 @@ function ReadinessPanel(props: { rings: OpsRing[] }) {
     <section class="card" data-testid="readiness">
       <div class="row-fields">
         <h2>{t('org.ops.readiness')}</h2>
-        <select value={ring} onChange={(e) => setRing((e.target as HTMLSelectElement).value)} data-testid="readiness-ring">
+        <select value={ring} onChange={(e) => setRing(e.currentTarget.value)} data-testid="readiness-ring">
           <option value="">{t('org.ops.readiness.venue')}</option>
           {props.rings.map((r) => <option key={r.ring.id} value={r.ring.id}>{r.ring.name}</option>)}
         </select>

@@ -6,20 +6,10 @@
 // counts what stands confirmed and failed before it is submitted, once every
 // element is marked (9.3).
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { Server, confirmRest, joinInfo, scenario, when, type JoinInfo } from './server';
+import { Server, confirmRest, device, joinInfo, scenario, when, type Device, type JoinInfo } from './server';
 
 const tablet = { width: 1024, height: 768 };
 const laptop = { width: 1366, height: 768 };
-
-interface Device { context: BrowserContext; page: Page }
-
-async function device(browser: Browser, name: string, viewport: { width: number; height: number }, url: string): Promise<Device> {
-  const context = await browser.newContext({ viewport });
-  const page = await context.newPage();
-  page.on('pageerror', (e) => console.log(`[${name}] page error: ${e.message}`));
-  await page.goto(url);
-  return { context, page };
-}
 
 const rings = ['ring-1', 'ring-2', 'ring-3', 'ring-4', 'ring-5'].map((key) => ({ key, judges: 4, timekeeper: false })).concat([{ key: 'ring-6', judges: 10, timekeeper: false }]);
 

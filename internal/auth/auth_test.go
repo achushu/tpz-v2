@@ -118,10 +118,11 @@ func TestFirstStartLoginAndLogout(t *testing.T) {
 		t.Errorf("new password: %v", err)
 	}
 	s2.Read(ctx, func(tx *sql.Tx) error {
-		if n, _ := auth.Sessions(tx, "organizer"); n != 1 {
-			t.Errorf("%d sessions", n)
+		open, err := auth.OpenSessions(tx)
+		if len(open) != 1 {
+			t.Errorf("%d sessions", len(open))
 		}
-		return nil
+		return err
 	})
 	// Accounts are not derived from the log: replay still verifies, and an
 	// export carries them with the competition.

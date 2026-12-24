@@ -20,11 +20,11 @@ health history. It is not a competition file; it never passes through import.
 
 ## Scheduled and on-demand backups
 
-On the organizer's **System** page, under *Backups*:
+On the organizer's **System** page, under *Backups → Settings*, saved together with one **Save**:
 
 | Setting | Meaning | Default |
 |---|---|---|
-| Backup location | A folder the server can write to. Use another disk, a USB drive, or a network share — not the competition location itself. | none (backups off) |
+| Backup location | A folder the server can write to, typed or chosen with **Browse…**, which shows the folders of the server machine, not of the one the page is open on. Use another disk, a USB drive, or a network share — not the competition location itself. | none (backups off) |
 | Backup interval | Minutes between scheduled backups; 0 turns the schedule off. | 15 |
 | Scheduled backups to keep | The newest scheduled files kept; older ones are deleted. Manual backups are never deleted. | 96 |
 
@@ -45,14 +45,15 @@ From the command line, with or without the server running:
 tpz export competition backup.zip
 ```
 
-The organizer page's *Download competition log file* button writes the same file to the browser's
-downloads folder.
+The *Complete backup* button under *Backups → Export* on the System page writes the same file to the
+browser's downloads folder.
 
 ## Restoring
 
 A restore goes into an **empty** location only. It recreates the log exactly as exported, rebuilds the
 state from it and compares the result with the snapshot in the file; a mismatch, a damaged database
-or a file from a newer store format is refused and nothing is left behind. No command is issued
+or a file of another store format is refused and nothing is left behind: a backup is restored with the
+version that made it, or one of the same store format. No command is issued
 and nothing is re-dated: the audit trail (18.1) is the same before and after.
 
 Two ways:

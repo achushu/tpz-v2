@@ -4,7 +4,7 @@
 // runs, which signs out every device.
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { spawnSync } from 'node:child_process';
-import { Server, binary } from './server';
+import { Server, binary, signIn } from './server';
 
 const laptop = { width: 1366, height: 768 };
 
@@ -14,12 +14,6 @@ async function admin(browser: Browser, server: Server): Promise<Page> {
   page.on('pageerror', (e) => console.log(`page error: ${e.message}`));
   await page.goto(server.url + '/admin#system');
   return page;
-}
-
-async function signIn(page: Page, password: string): Promise<void> {
-  await page.getByTestId('signin-name').fill('organizer');
-  await page.getByTestId('signin-password').fill(password);
-  await page.getByTestId('signin-submit').click();
 }
 
 async function change(page: Page, current: string, password: string, repeat = password): Promise<void> {
@@ -38,13 +32,13 @@ test('organizer: the password is changed with the current one, and set again at 
     const office = await admin(browser, server);
     pages.push(office);
     await expect(office.getByTestId('first-start')).toBeVisible();
-    await signIn(office, 'correct horse battery');
+    await signIn(office);
     await expect(office.getByTestId('account')).toBeVisible();
     // A second device signed in with the same account.
     const other = await admin(browser, server);
     pages.push(other);
     await expect(other.getByTestId('sign-in')).toBeVisible();
-    await signIn(other, 'correct horse battery');
+    await signIn(other);
     await expect(other.getByTestId('connection')).toHaveAttribute('data-state', 'connected', { timeout: 15_000 });
 
     // ---- what changes nothing ----
@@ -65,7 +59,7 @@ test('organizer: the password is changed with the current one, and set again at 
     await expect(other.getByTestId('sign-in')).toBeVisible({ timeout: 15_000 });
     await expect(office.getByTestId('organizer')).toBeVisible();
     await expect(office.getByTestId('connection')).toHaveAttribute('data-state', 'connected', { timeout: 15_000 });
-    await signIn(other, 'correct horse battery');
+    await signIn(other);
     await expect(other.getByTestId('signin-error')).toBeVisible();
     await signIn(other, 'new password here');
     await expect(other.getByTestId('organizer')).toBeVisible();

@@ -17,18 +17,9 @@ var schemaJSON []byte
 // SchemaJSON returns the published JSON Schema for the definition format.
 func SchemaJSON() []byte { return bytes.Clone(schemaJSON) }
 
-var (
-	schemaOnce sync.Once
-	schema     *jsonschema.Schema
-	schemaErr  error
-)
-
-func compiledSchema() (*jsonschema.Schema, error) {
-	schemaOnce.Do(func() {
-		schema, schemaErr = yamldoc.CompileSchema("ruleset.schema.json", schemaJSON)
-	})
-	return schema, schemaErr
-}
+var compiledSchema = sync.OnceValues(func() (*jsonschema.Schema, error) {
+	return yamldoc.CompileSchema("ruleset.schema.json", schemaJSON)
+})
 
 // Problem is one thing wrong with a definition, with where it is
 // (yamldoc.Problem).
@@ -67,5 +58,3 @@ func Load(src []byte) (*Definition, error) {
 	}
 	return &def, nil
 }
-
-func splitPath(path string) []string { return yamldoc.SplitPath(path) }

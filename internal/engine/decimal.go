@@ -117,11 +117,6 @@ func OnIncrement(v, increment decimal.Decimal) bool {
 	return v.Mod(increment).IsZero()
 }
 
-// InRange reports whether lo <= v <= hi.
-func InRange(v, lo, hi decimal.Decimal) bool {
-	return v.Cmp(lo) >= 0 && v.Cmp(hi) <= 0
-}
-
 var ten = big.NewInt(10)
 
 func pow10(n int) *big.Int {

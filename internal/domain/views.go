@@ -858,15 +858,9 @@ func (m *Model) publishedCalculations(q DB, ev *Event) ([]*Calculation, error) {
 	return out, nil
 }
 
-// displayDeductions lists the deductions that counted on a panel's score of
-// a published result and, apart from them, the head judge's adjustments of
-// the result (14.3); none for a result publishedCalculation has nothing for.
-func (m *Model) displayDeductions(q DB, rec *ResultRecord) (deductions, adjustments []DisplayDeduction) {
-	return countedAgainst(m.publishedCalculation(q, rec))
-}
-
-// countedAgainst lists what displayDeductions does of a calculation, nil for
-// none.
+// countedAgainst lists the deductions that counted on a panel's score of a
+// published result and, apart from them, the head judge's adjustments of the
+// result (14.3); none without a calculation.
 func countedAgainst(calc *Calculation) (deductions, adjustments []DisplayDeduction) {
 	if calc == nil {
 		return nil, nil

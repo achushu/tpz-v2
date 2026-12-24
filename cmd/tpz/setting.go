@@ -7,7 +7,6 @@ import (
 	"fmt"
 
 	"tpz/internal/domain"
-	"tpz/internal/store"
 )
 
 // setting changes one competition setting from the command line (1.4): the
@@ -33,15 +32,11 @@ func setting(args []string) int {
 		value = raw
 	}
 	ctx := context.Background()
-	model := domain.New(nil, nil)
-	s, err := store.Open(*location, model, nil)
+	s, model, req, err := openForCommand(*location, fmt.Sprintf("setting/%s/%s", key, raw))
 	if err != nil {
 		return fail(err)
 	}
 	defer s.Close()
-	// A fresh identifier each time: setting a value back to an earlier one
-	// is a new command and not a retry of the first (16.6).
-	req := domain.Request{ID: fmt.Sprintf("setting/%s/%s/%s", key, raw, model.NewID()), Actor: store.Actor{Kind: store.ActorUser, ID: "command-line"}}
 	if _, err := model.Do(ctx, s, req, &domain.CompetitionUpdate{Settings: domain.Settings{key: value}}); err != nil {
 		return fail(err)
 	}

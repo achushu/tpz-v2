@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const root = resolve(here, '..', '..');
@@ -122,6 +122,38 @@ export interface JoinInfo { competition: string; join_code_required: boolean; ri
 export async function joinInfo(url: string): Promise<JoinInfo> {
   const r = await fetch(url + '/api/join');
   return (await r.json()) as JoinInfo;
+}
+
+export interface Device { name: string; context: BrowserContext; page: Page }
+
+/** Opens an address in a context of its own, as a device of its own (4.6); the page's errors are printed under the name. */
+export async function device(browser: Browser, name: string, viewport: { width: number; height: number }, url: string): Promise<Device> {
+  const context = await browser.newContext({ viewport });
+  const page = await context.newPage();
+  page.on('pageerror', (e) => console.log(`[${name}] page error: ${e.message}`));
+  await page.goto(url);
+  return { name, context, page };
+}
+
+/** Signs the organizer in, on the page the application asks it on. */
+export async function signIn(page: Page, password = 'correct horse battery'): Promise<void> {
+  await page.getByTestId('signin-name').fill('organizer');
+  await page.getByTestId('signin-password').fill(password);
+  await page.getByTestId('signin-submit').click();
+}
+
+/**
+ * Serves the sample competition, its first ring with ten judges, and signs in to the organizer
+ * application at an address of its own (`#setup`). What shows that the page is ready is the test's to wait for.
+ */
+export async function openAdmin(server: Server, context: BrowserContext, address = ''): Promise<Page> {
+  server.setup(resolve(root, 'examples', 'sample-competition.yaml'), [{ key: 'ring-1', judges: 10 }], {});
+  await server.start();
+  const page = await context.newPage();
+  page.on('pageerror', (e) => console.log(`page error: ${e.message}`));
+  await page.goto(server.url + '/admin' + address);
+  await signIn(page);
+  return page;
 }
 
 /** Confirms in the sheet every element of a checklist still open, so that it can be submitted (9.3). */

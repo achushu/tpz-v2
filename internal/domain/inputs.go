@@ -30,7 +30,6 @@ type Score struct {
 	Position  string `json:"position"`
 	Value     string `json:"value"`
 	SeatID    string `json:"seat,omitempty"`
-	Device    string `json:"device,omitempty"`
 	JudgeName string `json:"judge_name,omitempty"`
 	// OnBehalf names who entered the score for the position (11.9), "" when
 	// the position's own judge did.
@@ -46,7 +45,6 @@ type Mark struct {
 	Panel     string  `json:"panel"`
 	Position  string  `json:"position"`
 	SeatID    string  `json:"seat,omitempty"`
-	Device    string  `json:"device,omitempty"`
 	JudgeName string  `json:"judge_name,omitempty"`
 	At        Instant `json:"at"`
 	Code      string  `json:"code,omitempty"`
@@ -68,7 +66,6 @@ type ChecklistInput struct {
 	Panel      string           `json:"panel"`
 	Position   string           `json:"position"`
 	SeatID     string           `json:"seat,omitempty"`
-	Device     string           `json:"device,omitempty"`
 	JudgeName  string           `json:"judge_name,omitempty"`
 	Outcomes   []engine.Outcome `json:"outcomes"`
 	Reopened   bool             `json:"reopened,omitempty"`
@@ -107,19 +104,15 @@ const (
 	ofEvent   = "entry_id IN (SELECT id " + eventEntries + ")"
 )
 
-// CurrentScores returns a routine's current (not superseded) scores.
-func CurrentScores(q DB, entryID string) ([]Score, error) {
-	return currentScores(q, ofRoutine, entryID)
-}
-
+// currentScores returns the current (not superseded) scores.
 func currentScores(q DB, of, id string) ([]Score, error) {
 	return queryAll(q, func(row scanner) (Score, error) {
 		var s Score
-		if err := row.Scan(&s.ID, &s.EntryID, &s.Panel, &s.Position, &s.Value, &s.SeatID, &s.Device, &s.JudgeName, &s.OnBehalf, &s.Reopened, &s.Superseded); err != nil {
+		if err := row.Scan(&s.ID, &s.EntryID, &s.Panel, &s.Position, &s.Value, &s.SeatID, &s.JudgeName, &s.OnBehalf, &s.Reopened, &s.Superseded); err != nil {
 			return s, err
 		}
 		return s, nil
-	}, `SELECT id, entry_id, panel, position, value, seat_id, device, judge_name, on_behalf, reopened, superseded
+	}, `SELECT id, entry_id, panel, position, value, seat_id, judge_name, on_behalf, reopened, superseded
 		FROM scores WHERE `+of+` AND superseded='' ORDER BY panel, position`, id)
 }
 
@@ -127,12 +120,12 @@ func currentMarks(q DB, of, id string) ([]Mark, error) {
 	return queryAll(q, func(row scanner) (Mark, error) {
 		var m Mark
 		var wall int64
-		if err := row.Scan(&m.ID, &m.EntryID, &m.Panel, &m.Position, &m.SeatID, &m.Device, &m.JudgeName, &m.At.Run, &m.At.Mono, &wall, &m.Code); err != nil {
+		if err := row.Scan(&m.ID, &m.EntryID, &m.Panel, &m.Position, &m.SeatID, &m.JudgeName, &m.At.Run, &m.At.Mono, &wall, &m.Code); err != nil {
 			return m, err
 		}
 		m.At.Wall = time.Unix(0, wall).UTC()
 		return m, nil
-	}, `SELECT id, entry_id, panel, position, seat_id, device, judge_name, at_run, at_mono, at_wall, code
+	}, `SELECT id, entry_id, panel, position, seat_id, judge_name, at_run, at_mono, at_wall, code
 		FROM marks WHERE `+of+` ORDER BY at_wall, position, id`, id)
 }
 
@@ -152,14 +145,14 @@ func currentChecklists(q DB, of, id string) ([]ChecklistInput, error) {
 	return queryAll(q, func(row scanner) (ChecklistInput, error) {
 		var c ChecklistInput
 		var outcomes string
-		if err := row.Scan(&c.ID, &c.EntryID, &c.Panel, &c.Position, &c.SeatID, &c.Device, &c.JudgeName, &outcomes, &c.Reopened, &c.Superseded); err != nil {
+		if err := row.Scan(&c.ID, &c.EntryID, &c.Panel, &c.Position, &c.SeatID, &c.JudgeName, &outcomes, &c.Reopened, &c.Superseded); err != nil {
 			return c, err
 		}
 		if err := json.Unmarshal([]byte(outcomes), &c.Outcomes); err != nil {
 			return c, err
 		}
 		return c, nil
-	}, `SELECT id, entry_id, panel, position, seat_id, device, judge_name, outcomes, reopened, superseded
+	}, `SELECT id, entry_id, panel, position, seat_id, judge_name, outcomes, reopened, superseded
 		FROM checklists WHERE `+of+` AND superseded='' ORDER BY panel, position`, id)
 }
 
@@ -313,10 +306,10 @@ type inputContext struct {
 	assignment Assignment
 }
 
-// beginInput checks the routine is current and unpublished in a ring the
-// sender belongs to and resolves the sender's position (4.13).
-func beginInput(p *prep, entryID string) (*inputContext, error) {
-	ic := &inputContext{}
+// requireOnFloor checks that an entry is its ring's current routine and not
+// published, and returns it. The caller says what a routine that is not
+// current, or is published, is refused with.
+func requireOnFloor(p *prep, entryID, notCurrent, published string) (*Entry, error) {
 	current, entry, err := IsCurrent(p.tx, entryID)
 	if err != nil {
 		return nil, err
@@ -325,14 +318,27 @@ func beginInput(p *prep, entryID string) (*inputContext, error) {
 		return nil, reject(CodeNotFound, "entry", "no such routine")
 	}
 	if !current {
-		return nil, reject(CodeWrongState, "entry", "the routine is not the ring's current one; inputs are taken only for the competitor on the floor")
+		return nil, reject(CodeWrongState, "entry", "%s", notCurrent)
 	}
 	r, err := GetRoutine(p.tx, entryID)
 	if err != nil {
 		return nil, err
 	}
 	if r == nil || r.State == RoutinePublished {
-		return nil, reject(CodeWrongState, "entry", "the routine is published; inputs are refused until it is reopened")
+		return nil, reject(CodeWrongState, "entry", "%s", published)
+	}
+	return entry, nil
+}
+
+// beginInput checks the routine is current and unpublished in a ring the
+// sender belongs to and resolves the sender's position (4.13).
+func beginInput(p *prep, entryID string) (*inputContext, error) {
+	ic := &inputContext{}
+	entry, err := requireOnFloor(p, entryID,
+		"the routine is not the ring's current one; inputs are taken only for the competitor on the floor",
+		"the routine is published; inputs are refused until it is reopened")
+	if err != nil {
+		return nil, err
 	}
 	ic.entry = entry
 	if ic.event, err = GetEvent(p.tx, entry.EventID); err != nil {
@@ -511,8 +517,8 @@ func (c *ScoreSubmit) apply(tx *sql.Tx) error {
 			return err
 		}
 	}
-	return exec(tx, `INSERT INTO scores(id, entry_id, panel, position, value, seat_id, device, judge_name, on_behalf) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		c.ID, c.Entry, c.Panel, c.Position, c.Value, c.SeatID, "", c.JudgeName, c.OnBehalf)
+	return exec(tx, `INSERT INTO scores(id, entry_id, panel, position, value, seat_id, judge_name, on_behalf) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		c.ID, c.Entry, c.Panel, c.Position, c.Value, c.SeatID, c.JudgeName, c.OnBehalf)
 }
 
 // ---- marks ----
@@ -586,8 +592,8 @@ func markCode(ic *inputContext, panel, code string) (string, error) {
 func markRowID(entry, position, mark string) string { return entry + "/" + position + "/" + mark }
 
 func (c *MarkAdd) apply(tx *sql.Tx) error {
-	return exec(tx, `INSERT INTO marks(id, entry_id, panel, position, seat_id, device, judge_name, at_run, at_mono, at_wall, code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		markRowID(c.Entry, c.Position, c.Mark), c.Entry, c.Panel, c.Position, c.SeatID, "", c.JudgeName, c.At.Run, int64(c.At.Mono), c.At.Wall.UnixNano(), c.Code)
+	return exec(tx, `INSERT INTO marks(id, entry_id, panel, position, seat_id, judge_name, at_run, at_mono, at_wall, code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		markRowID(c.Entry, c.Position, c.Mark), c.Entry, c.Panel, c.Position, c.SeatID, c.JudgeName, c.At.Run, int64(c.At.Mono), c.At.Wall.UnixNano(), c.Code)
 }
 
 // doneGiven refuses a change to the marks of a position that has given Done
@@ -702,10 +708,8 @@ func (c *MarkRemove) apply(tx *sql.Tx) error {
 //
 // The timer holds it back because of the lock: a Done given in the middle of
 // a performance would leave the judge unable to mark the next error without
-// a reopen. Each routine of a pair has its own timer and they stop
-// separately (23.6), so each decides for itself. A routine that is not timed,
-// or whose timer was reset, takes Done at any moment, since marking does not
-// depend on the timer (8.1).
+// a reopen. A routine that is not timed, or whose timer was reset, takes Done
+// at any moment, since marking does not depend on the timer (8.1).
 type MarksDone struct {
 	Entry     string `json:"entry"`
 	Panel     string `json:"panel,omitempty"`
@@ -744,11 +748,37 @@ func (c *MarksDone) prepare(p *prep) error {
 }
 
 func (c *MarksDone) apply(tx *sql.Tx) error {
-	return exec(tx, `INSERT INTO dones(entry_id, panel, position, seat_id, device, judge_name) VALUES (?, ?, ?, ?, '', ?)
+	return exec(tx, `INSERT INTO dones(entry_id, panel, position, seat_id, judge_name) VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT(entry_id, panel, position) DO UPDATE SET seat_id=excluded.seat_id, judge_name=excluded.judge_name`, c.Entry, c.Panel, c.Position, c.SeatID, c.JudgeName)
 }
 
 // ---- checklists ----
+
+// declaration is the routine's declared content, whose elements a checklist
+// marks.
+func (ic *inputContext) declaration() (*engine.Declaration, error) {
+	decl, err := engine.ParseDeclaration(ic.def, ic.def.StyleGroupOf(ic.event.Style), ic.entry.Declared)
+	if err != nil {
+		return nil, reject(CodeRuleset, "entry", "the routine has no valid declaration (%v); the head judge proceeds with a difficulty of zero", err)
+	}
+	return decl, nil
+}
+
+// checklistDraft is a position's checklist as its judge has marked it so
+// far, or nil when nothing is marked.
+func checklistDraft(q DB, entry, panel, position string) ([]engine.Outcome, error) {
+	var draft string
+	err := q.QueryRow("SELECT outcomes FROM checklist_drafts WHERE entry_id=? AND panel=? AND position=?", entry, panel, position).Scan(&draft)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var marks []engine.Outcome
+	err = json.Unmarshal([]byte(draft), &marks)
+	return marks, err
+}
 
 // ChecklistMark sets one declared element of the sender's checklist to
 // confirmed or failed, or back to untouched with "" (9.2), as the judge
@@ -787,9 +817,9 @@ func (c *ChecklistMark) prepare(p *prep) error {
 		return err
 	}
 	c.SeatID, c.JudgeName = ic.seatFields()
-	decl, err := engine.ParseDeclaration(ic.def, ic.def.StyleGroupOf(ic.event.Style), ic.entry.Declared)
+	decl, err := ic.declaration()
 	if err != nil {
-		return reject(CodeRuleset, "entry", "the routine has no valid declaration (%v); the head judge proceeds with a difficulty of zero", err)
+		return err
 	}
 	if c.Element < 0 || c.Element >= len(decl.Elements) {
 		return reject(CodeInvalid, "element", "the declaration has elements 0 to %d", len(decl.Elements)-1)
@@ -804,16 +834,8 @@ func (c *ChecklistMark) prepare(p *prep) error {
 		return reject(CodeWrongState, "outcome", "position %s has already submitted; the head judge must reopen it to change it", positionLabel(c.Panel, c.Position))
 	}
 	// What the mark is made on: the judge's marks so far, or an untouched sheet.
-	var draft string
-	err = p.tx.QueryRow("SELECT outcomes FROM checklist_drafts WHERE entry_id=? AND panel=? AND position=?", c.Entry, c.Panel, c.Position).Scan(&draft)
-	if err != nil && err != sql.ErrNoRows {
+	if c.Outcomes, err = checklistDraft(p.tx, c.Entry, c.Panel, c.Position); err != nil {
 		return err
-	}
-	c.Outcomes = nil
-	if err == nil {
-		if err := json.Unmarshal([]byte(draft), &c.Outcomes); err != nil {
-			return err
-		}
 	}
 	if len(c.Outcomes) != len(decl.Elements) {
 		c.Outcomes = make([]engine.Outcome, len(decl.Elements))
@@ -873,20 +895,13 @@ func (c *ChecklistSubmit) prepare(p *prep) error {
 		return err
 	}
 	c.SeatID, c.JudgeName = ic.seatFields()
-	decl, err := engine.ParseDeclaration(ic.def, ic.def.StyleGroupOf(ic.event.Style), ic.entry.Declared)
+	decl, err := ic.declaration()
 	if err != nil {
-		return reject(CodeRuleset, "entry", "the routine has no valid declaration (%v); the head judge proceeds with a difficulty of zero", err)
+		return err
 	}
 	if c.Outcomes == nil {
-		var draft string
-		err := p.tx.QueryRow("SELECT outcomes FROM checklist_drafts WHERE entry_id=? AND panel=? AND position=?", c.Entry, c.Panel, c.Position).Scan(&draft)
-		if err != nil && err != sql.ErrNoRows {
+		if c.Outcomes, err = checklistDraft(p.tx, c.Entry, c.Panel, c.Position); err != nil {
 			return err
-		}
-		if err == nil {
-			if err := json.Unmarshal([]byte(draft), &c.Outcomes); err != nil {
-				return err
-			}
 		}
 		if c.Outcomes == nil {
 			c.Outcomes = make([]engine.Outcome, len(decl.Elements))
@@ -925,8 +940,7 @@ func (c *ChecklistSubmit) prepare(p *prep) error {
 
 // apply stores the outcomes of the payload as they are. The failures a failed
 // technique forces on its connections (9.2, D3) were written into the payload
-// by prepare, so a log written before that rule replays to the checklists it
-// held then: nothing is forced on replay.
+// by prepare: nothing is forced on replay.
 func (c *ChecklistSubmit) apply(tx *sql.Tx) error {
 	if c.Supersedes != "" {
 		if err := exec(tx, "UPDATE checklists SET superseded=? WHERE id=?", c.ID, c.Supersedes); err != nil {
@@ -941,7 +955,7 @@ func (c *ChecklistSubmit) apply(tx *sql.Tx) error {
 	if err != nil {
 		return err
 	}
-	return exec(tx, `INSERT INTO checklists(id, entry_id, panel, position, seat_id, device, judge_name, outcomes) VALUES (?, ?, ?, ?, ?, '', ?, ?)`,
+	return exec(tx, `INSERT INTO checklists(id, entry_id, panel, position, seat_id, judge_name, outcomes) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		c.ID, c.Entry, c.Panel, c.Position, c.SeatID, c.JudgeName, string(outcomes))
 }
 
@@ -1009,9 +1023,7 @@ func (c *PanelReopen) prepare(p *prep) error {
 // the panel takes, so it does all three things: a score and a checklist are
 // marked reopened, and a Done is withdrawn (8.8, 11.8). Each touches only the
 // rows of its own kind of panel: a score or checklist panel has no rows in
-// dones, and a timed-marks panel none in scores or checklists. Replay
-// reproduces the state of a log written before Done could be withdrawn this
-// way, because a panel.reopen of a timed-marks panel was never accepted then.
+// dones, and a timed-marks panel none in scores or checklists.
 func (c *PanelReopen) apply(tx *sql.Tx) error {
 	for _, stmt := range []string{
 		"UPDATE scores SET reopened=1 WHERE entry_id=? AND panel=? AND superseded=''",

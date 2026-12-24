@@ -9,8 +9,8 @@ import (
 )
 
 // Peek reads a location's store format and its last log sequence without
-// opening it as a store: nothing is created, upgraded or changed, and a
-// format newer than this program's is read like any other. A location with
+// opening it as a store: nothing is created or changed, and a
+// format other than this program's is read like any other. A location with
 // no database gives format 0. Updating the program uses it to tell whether
 // another version can open a competition and whether anything was accepted
 // since a point in time (1.10, design §14).

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -374,12 +375,21 @@ func TestReopenContinuesTheLogAcrossRuns(t *testing.T) {
 	}
 }
 
-func TestNewerFormatIsRefusedUnmodified(t *testing.T) {
+// A location of another store format, newer or older, is refused as it is
+// (1.6): there is no upgrade.
+func TestAnotherFormatIsRefusedUnmodified(t *testing.T) {
+	for format, want := range map[int]error{99: ErrNewerFormat, FormatVersion - 1: ErrOlderFormat} {
+		refusedUnmodified(t, format, want)
+	}
+}
+
+func refusedUnmodified(t *testing.T, format int, want error) {
+	t.Helper()
 	ctx := context.Background()
 	dir := t.TempDir()
 	s := open(t, dir, nil)
 	must(s.Append(ctx, set("c1", "one", "n1")))
-	if _, err := s.db.ExecContext(ctx, "UPDATE meta SET value='99' WHERE key='format_version'"); err != nil {
+	if _, err := s.db.ExecContext(ctx, "UPDATE meta SET value=? WHERE key='format_version'", strconv.Itoa(format)); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()
@@ -390,15 +400,15 @@ func TestNewerFormatIsRefusedUnmodified(t *testing.T) {
 	}
 
 	_, err = Open(dir, notes{}, nil)
-	if !errors.Is(err, ErrNewerFormat) || !strings.Contains(err.Error(), "99") {
-		t.Fatalf("Open of a newer store: %v", err)
+	if !errors.Is(err, want) || !strings.Contains(err.Error(), fmt.Sprintf("format %d;", format)) {
+		t.Fatalf("Open of a store of format %d: %v", format, err)
 	}
 	after, _, err := fileDigest(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if before != after {
-		t.Error("the newer store was modified")
+		t.Errorf("the store of format %d was modified", format)
 	}
 }
 

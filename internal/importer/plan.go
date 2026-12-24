@@ -516,7 +516,7 @@ func (pl *planner) events() error {
 	for _, e := range pl.f.Events {
 		rk := string(e.Ring)
 		if order[rk] == nil {
-			order[rk] = &orderWalk{}
+			order[rk] = &orderWalk{there: pl.inGroup("SELECT count(*) FROM events e JOIN rings g ON e.ring_id=g.id WHERE g.key=? AND e.key=?", rk)}
 		}
 		order[rk].keys = append(order[rk].keys, string(e.Key))
 	}
@@ -546,7 +546,7 @@ func (pl *planner) events() error {
 		}
 		ro := order[ringKey]
 		if id == "" {
-			place, err := pl.placeEvent(ro, key, ringKey)
+			place, err := ro.place(key)
 			if err != nil {
 				return err
 			}
@@ -578,15 +578,6 @@ func (pl *planner) events() error {
 		}
 		moving := curRing.Key != ringKey
 		stays := !moving && (ro.lastStay == "" || cur.Order > ro.lastStay)
-		// stayed records an event that is in its place in the file's ring,
-		// for the events after it to be placed against. One the import
-		// leaves where it was although the file has it elsewhere is passed
-		// over, like an event that is not in the file.
-		stayed := func() {
-			if stays {
-				ro.anchor, ro.lastStay = key, cur.Order
-			}
-		}
 		upd := &domain.EventUpdate{ID: id}
 		var changes []FieldChange
 		if cur.Name != e.Name {
@@ -605,7 +596,7 @@ func (pl *planner) events() error {
 			if has {
 				pl.add(Item{Kind: "event", Key: key, Name: e.Name, Action: Conflict, existing: id,
 					Reason: fmt.Sprintf("changes the ruleset from %s to %s, but routines in this event have inputs; change it in the organizer app", cur.Ruleset, e.Ruleset)})
-				stayed()
+				ro.left(key, cur.Order, stays)
 				continue
 			}
 			r := e.Ruleset
@@ -634,18 +625,10 @@ func (pl *planner) events() error {
 			changes = append(changes, FieldChange{"status", cur.Status, s})
 		}
 		if !stays {
-			if upd.Place, err = pl.placeEvent(ro, key, ringKey); err != nil {
+			if upd.Place, err = ro.place(key); err != nil {
 				return err
 			}
-			switch {
-			case upd.Place == nil:
-				// Moved to a ring that has none of the file's events yet: the
-				// ring change itself puts it at the end.
-			case upd.Place.AfterKey != "":
-				changes = append(changes, FieldChange{"order", "", "after " + upd.Place.AfterKey})
-			default:
-				changes = append(changes, FieldChange{"order", "", "before " + upd.Place.BeforeKey})
-			}
+			changes = append(changes, orderChange(upd.Place)...)
 			// Moving the event a ring is on needs the organizer's confirmation
 			// and tells its head judge (13.4), which a batch cannot do.
 			live, err := pl.onFloor(cur)
@@ -659,51 +642,10 @@ func (pl *planner) events() error {
 			}
 		}
 		pl.finishUpdate(Item{Kind: "event", Key: key, Name: e.Name, existing: id}, changes, upd)
-		if stays {
-			stayed()
-		} else {
-			ro.anchor = key
-		}
+		ro.left(key, cur.Order, stays)
+		ro.anchor = key
 	}
 	return nil
-}
-
-// placeEvent says where an event that is new to a ring, or out of order in
-// it, goes: after the event before it in the file, or before the first later
-// event of the file that is in the ring already, or (nil) at the end.
-func (pl *planner) placeEvent(ro *orderWalk, key, ringKey string) (*domain.Place, error) {
-	if ro.anchor != "" {
-		return &domain.Place{AfterKey: ro.anchor}, nil
-	}
-	ringID, err := domain.IDByKey(pl.q, "rings", ringKey)
-	if err != nil || ringID == "" {
-		return nil, err // a ring this import creates has no events yet
-	}
-	seen := false
-	for _, k := range ro.keys {
-		if k == key {
-			seen = true
-			continue
-		}
-		if !seen {
-			continue
-		}
-		id, err := domain.IDByKey(pl.q, "events", k)
-		if err != nil {
-			return nil, err
-		}
-		if id == "" {
-			continue
-		}
-		ev, err := domain.GetEvent(pl.q, id)
-		if err != nil {
-			return nil, err
-		}
-		if ev != nil && ev.RingID == ringID {
-			return &domain.Place{BeforeKey: k}, nil
-		}
-	}
-	return nil, nil
 }
 
 // onFloor reports whether one of the event's entries is its ring's current
@@ -752,14 +694,15 @@ func (pl *planner) entries() error {
 	// Running order (design §8.2): within each event the file's entries are in
 	// running order. Walking them, an existing entry stays where it is when
 	// it is after the last entry that stayed; otherwise it is moved after
-	// the entry before it in the file. A new entry goes after the entry
-	// before it in the file, or before the next existing one when it is
-	// first, or at the end. Entries not in the file keep their places.
+	// the entry before it in the file. A new entry, or one the file moves to
+	// this event, goes after the entry before it in the file, or before the
+	// event's next entry of the file when it is the first, or at the end.
+	// Entries not in the file keep their places.
 	order := map[string]*orderWalk{}
 	for _, en := range pl.f.Entries {
 		ek := string(en.Event)
 		if order[ek] == nil {
-			order[ek] = &orderWalk{}
+			order[ek] = &orderWalk{there: pl.inGroup("SELECT count(*) FROM entries e JOIN events g ON e.event_id=g.id WHERE g.key=? AND e.key=?", ek)}
 		}
 		order[ek].keys = append(order[ek].keys, string(en.Key))
 	}
@@ -785,7 +728,7 @@ func (pl *planner) entries() error {
 			if declared != nil {
 				changes = append(changes, FieldChange{Field: "declared", To: joinDeclared(declared)})
 			}
-			place, err := pl.placeNew(eo, key)
+			place, err := eo.place(key)
 			if err != nil {
 				return err
 			}
@@ -833,16 +776,10 @@ func (pl *planner) entries() error {
 		}
 		stays := !moving && (eo.lastStay == "" || cur.Order > eo.lastStay)
 		if !stays {
-			if eo.anchor != "" {
-				upd.Place = &domain.Place{AfterKey: eo.anchor}
-				changes = append(changes, FieldChange{"order", "", "after " + eo.anchor})
-			} else if !moving {
-				// First in the file but not first among the file's entries now.
-				if next := eo.nextExisting(pl, key); next != "" {
-					upd.Place = &domain.Place{BeforeKey: next}
-					changes = append(changes, FieldChange{"order", "", "before " + next})
-				}
+			if upd.Place, err = eo.place(key); err != nil {
+				return err
 			}
+			changes = append(changes, orderChange(upd.Place)...)
 		}
 		if len(changes) > 0 {
 			has, err := domain.RoutineHasInputs(pl.q, id)
@@ -857,20 +794,18 @@ func (pl *planner) entries() error {
 			case has && (moving || upd.Declared != nil):
 				pl.add(Item{Kind: "entry", Key: key, Name: key, Action: Conflict, existing: id, Changes: changes,
 					Reason: "the routine has inputs; changes to its event or declared content are not imported (2.6)"})
-				eo.anchor = key
+				eo.left(key, cur.Order, stays)
 				continue
 			case routine != nil && routine.State == domain.RoutinePublished && moving:
 				pl.add(Item{Kind: "entry", Key: key, Name: key, Action: Conflict, existing: id, Changes: changes,
 					Reason: "the routine has a published result; moving it changes rankings and needs confirmation in the organizer app (13.6)"})
-				eo.anchor = key
+				eo.left(key, cur.Order, stays)
 				continue
 			}
 		}
 		pl.finishUpdate(Item{Kind: "entry", Key: key, Name: key, existing: id}, changes, upd)
+		eo.left(key, cur.Order, stays)
 		eo.anchor = key
-		if stays {
-			eo.lastStay = cur.Order
-		}
 	}
 	return nil
 }
@@ -881,36 +816,58 @@ type orderWalk struct {
 	keys     []string // the group's records in file order
 	anchor   string   // the previous file record in its place (record key), "" at the start
 	lastStay string   // current order key of the last existing record that stays
+	// there reports whether a record is in the group now, before the import.
+	there func(key string) (bool, error)
 }
 
-// nextExisting finds the first entry after key in the file's order for this
-// event that already exists in the competition.
-func (eo *orderWalk) nextExisting(pl *planner, key string) string {
-	seen := false
-	for _, k := range eo.keys {
-		if k == key {
-			seen = true
-			continue
-		}
-		if !seen {
-			continue
-		}
-		if id, err := domain.IDByKey(pl.q, "entries", k); err == nil && id != "" {
-			return k
-		}
+// inGroup is an orderWalk's there for one group: query counts the records with
+// the group's key and the record's.
+func (pl *planner) inGroup(query, group string) func(key string) (bool, error) {
+	return func(key string) (bool, error) {
+		var n int
+		err := pl.q.QueryRow(query, group, key).Scan(&n)
+		return n > 0, err
 	}
-	return ""
 }
 
-// placeNew says where a new entry goes.
-func (pl *planner) placeNew(eo *orderWalk, key string) (*domain.Place, error) {
-	if eo.anchor != "" {
-		return &domain.Place{AfterKey: eo.anchor}, nil
+// left records a record that the import leaves where it is, for the records
+// after it to be placed against when it stays in its place in the file's order.
+// One that is left although the file has it elsewhere is passed over, like a
+// record that is not in the file.
+func (w *orderWalk) left(key, order string, stays bool) {
+	if stays {
+		w.anchor, w.lastStay = key, order
 	}
-	if next := eo.nextExisting(pl, key); next != "" {
-		return &domain.Place{BeforeKey: next}, nil
+}
+
+// place says where a record that is new to its group, or out of order in it,
+// goes: after the record before it in the file, or before the first later
+// record of the file that is in the group already, or (nil) at the end.
+func (w *orderWalk) place(key string) (*domain.Place, error) {
+	if w.anchor != "" {
+		return &domain.Place{AfterKey: w.anchor}, nil
+	}
+	for _, k := range w.keys[slices.Index(w.keys, key)+1:] {
+		if there, err := w.there(k); err != nil {
+			return nil, err
+		} else if there {
+			return &domain.Place{BeforeKey: k}, nil
+		}
 	}
 	return nil, nil
+}
+
+// orderChange is a move as the preview shows it. Without a place there is none
+// to show: the change of ring or event itself puts the record at the end.
+func orderChange(p *domain.Place) []FieldChange {
+	switch {
+	case p == nil:
+		return nil
+	case p.AfterKey != "":
+		return []FieldChange{{"order", "", "after " + p.AfterKey}}
+	default:
+		return []FieldChange{{"order", "", "before " + p.BeforeKey}}
+	}
 }
 
 // missingDependency says whether an entry's event or competitor will not be

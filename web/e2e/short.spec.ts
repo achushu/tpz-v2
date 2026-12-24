@@ -1,21 +1,13 @@
 // The short names of the codes (3.11): a deduction code's hint and its row on
 // a chart read the short name where the ruleset gives one, a family's own
 // where it has one, and the head judge's own codes stand under their heading.
-import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
-import { Server, joinInfo, root, scenario, type JoinInfo } from './server';
+import { Server, device, joinInfo, root, scenario, type JoinInfo } from './server';
 
 const tablet = { width: 1024, height: 768 };
 // Wide enough for the head judge's reference beside the cards (1480 px).
 const desk = { width: 1600, height: 900 };
-
-async function device(browser: Browser, name: string, viewport: { width: number; height: number }, url: string): Promise<{ context: BrowserContext; page: Page }> {
-  const context = await browser.newContext({ viewport });
-  const page = await context.newPage();
-  page.on('pageerror', (e) => console.log(`[${name}] page error: ${e.message}`));
-  await page.goto(url);
-  return { context, page };
-}
 
 const rings = ['ring-1', 'ring-2', 'ring-3', 'ring-4', 'ring-5'].map((key) => ({ key, judges: 4, timekeeper: false })).concat([{ key: 'ring-6', judges: 10, timekeeper: false }]);
 const shot = (page: Page, name: string) => page.screenshot({ path: resolve(root, 'web', 'test-results', `short-${name}.png`) });

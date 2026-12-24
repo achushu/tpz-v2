@@ -68,7 +68,7 @@ unresolved references when checked on its own.
 
 | Section | Fields | Rules |
 |---|---|---|
-| `format`, `version` | required | `tpz-competition`; the version this page describes is 1. The program reads every earlier version, upgrading it in memory, and refuses a later one (2.13). |
+| `format`, `version` | required | `tpz-competition`; the version this page describes is 1. The program refuses a file of any other version (2.13). |
 | `source` | text | Optional. Where the data came from. |
 | `competition` | `name`, `theme` | Optional. Used when the file sets up a new competition. |
 | `labels` | `gender`, `age-group`, `experience`: lists of text | The label values the competition uses (2.9). A category listed here must list every value the file uses for it; a category left out is collected from the records. Values the competition already defines are always accepted. |

@@ -143,7 +143,7 @@ func (c *RingBreak) Kind() string   { return "ring.break" }
 func (c *RingBreak) Target() string { return c.Ring }
 
 func (c *RingBreak) prepare(p *prep) error {
-	if err := requireActiveRing(p, c.Ring, "ring"); err != nil {
+	if err := requireActiveRing(p, c.Ring); err != nil {
 		return err
 	}
 	if c.From.IsZero() {
@@ -366,5 +366,3 @@ func (m *Model) ManageRulesets(q DB) []ManageRuleset {
 	}
 	return out
 }
-
-var _ = errors.New

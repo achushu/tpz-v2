@@ -83,8 +83,6 @@ type Executor interface {
 }
 
 // Entitlements answers "may this sender issue this command?" (4.13, 21.1).
-// The seat registry implements it for ring commands; Policy covers the
-// management commands.
 type Entitlements interface {
 	// Allow returns nil, or a *domain.Rejection with CodeNotEntitled.
 	Allow(q domain.DB, env Envelope) error
@@ -277,42 +275,4 @@ type DomainPolicy struct{}
 // Allow implements Entitlements.
 func (DomainPolicy) Allow(q domain.DB, env Envelope) error {
 	return domain.Entitled(q, domain.Request{ID: env.ID, Actor: env.Actor, Device: env.Device}, env.Kind)
-}
-
-// Policy is an Entitlements by actor kind and command kind prefix: the
-// management commands are the organizer's (a user). DomainPolicy is the
-// complete table; Policy remains for tests of the handler alone.
-type Policy struct {
-	// Allowed maps a command kind prefix ("competitor.", "ring.") to the actor
-	// kinds that may issue it.
-	Allowed map[string][]string
-}
-
-// OrganizerPolicy allows the management commands to users only.
-func OrganizerPolicy() Policy {
-	p := Policy{Allowed: map[string][]string{}}
-	for _, k := range domain.Kinds() {
-		prefix := k
-		if i := strings.IndexByte(k, '.'); i >= 0 {
-			prefix = k[:i+1]
-		}
-		p.Allowed[prefix] = []string{store.ActorUser}
-	}
-	return p
-}
-
-// Allow implements Entitlements.
-func (p Policy) Allow(_ domain.DB, env Envelope) error {
-	for prefix, actors := range p.Allowed {
-		if !strings.HasPrefix(env.Kind, prefix) {
-			continue
-		}
-		for _, a := range actors {
-			if a == env.Actor.Kind {
-				return nil
-			}
-		}
-		return &domain.Rejection{Code: CodeNotEntitled, Message: fmt.Sprintf("a %s may not %s", env.Actor.Kind, domain.DescribeKind(env.Kind))}
-	}
-	return &domain.Rejection{Code: CodeNotEntitled, Message: fmt.Sprintf("nobody may %s here", domain.DescribeKind(env.Kind))}
 }

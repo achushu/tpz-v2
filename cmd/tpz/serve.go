@@ -82,14 +82,7 @@ func serveOnce(args []string, next **handover) int {
 	if err := os.MkdirAll(filepath.Join(*location, store.DevicesFolder), 0o755); err != nil {
 		return fail(err)
 	}
-	mon, err := health.Open(*location, func(device string) (bool, string, string) {
-		var seat *domain.Seat
-		s.Read(ctx, func(tx *sql.Tx) error { seat, _ = domain.SeatOfDevice(tx, device); return nil })
-		if seat == nil {
-			return false, "", ""
-		}
-		return true, seat.Label(), seat.RingID
-	})
+	mon, err := health.Open(*location, domain.Seating(s))
 	if err != nil {
 		return fail(err)
 	}
@@ -190,7 +183,6 @@ func serveOnce(args []string, next **handover) int {
 
 	// The start-up address warning (1.3).
 	last, _ := s.Meta(ctx, "last_address")
-	last = withoutDefaultPort(last) // earlier versions recorded the port always
 	if last != "" && last != address {
 		fmt.Fprintf(os.Stderr, "WARNING: this competition was last served on %s and is now on %s; devices hold their identity per address and will need to be seated again\n", last, address)
 	}

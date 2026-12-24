@@ -14,6 +14,7 @@ import (
 	"tpz/internal/auth"
 	"tpz/internal/backup"
 	"tpz/internal/domain"
+	"tpz/internal/folder"
 	"tpz/internal/health"
 	"tpz/internal/store"
 )
@@ -40,7 +41,7 @@ func (g *Server) checkBackups() {
 	switch {
 	case failures > 0 && !open:
 		g.monitor.Raise(health.Alert{Kind: backupAlert, Message: fmt.Sprintf("the scheduled backup to %s failed: %s", g.Backups.Config().Location, reason),
-			Remedy: "check that the backup drive is connected and has room, or choose another location on the Setup page; the server tries again by itself"})
+			Remedy: "check that the backup drive is connected and has room, or choose another location on the System page; the server tries again by itself"})
 	case well && open:
 		g.monitor.Clear("", backupAlert)
 	}
@@ -106,6 +107,17 @@ func (g *Server) serveBackupNow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, rec)
+}
+
+// serveFolders lists the folders inside one of the server's, for the organizer
+// to choose the backup location from (17.5): a browser cannot see them.
+func (g *Server) serveFolders(w http.ResponseWriter, r *http.Request) {
+	l, err := folder.List(r.URL.Query().Get("path"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, l)
 }
 
 // serveRestore restores a competition log file into this server's

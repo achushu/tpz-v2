@@ -91,16 +91,6 @@ func judgedKey(entry, panel, position string) string {
 	return entry + "\x00" + panel + "\x00" + position
 }
 
-// BuildJudgedView builds the judged view of a judge's seat: ReadJudged, then
-// View. Whoever builds it for more than one seat of a ring reads once.
-func (m *Model) BuildJudgedView(q DB, ringID string, seat *Seat) (*JudgedView, error) {
-	s, err := m.ReadJudged(q, ringID)
-	if err != nil {
-		return nil, err
-	}
-	return s.View(seat), nil
-}
-
 // ReadJudged reads what the judged views of a ring are made from. What it
 // needs of an event's entries it asks for once for the event.
 func (m *Model) ReadJudged(q DB, ringID string) (*JudgedState, error) {

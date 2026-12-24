@@ -31,6 +31,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"tpz/internal/repo"
 )
 
 const outputName = "THIRD-PARTY-NOTICES.txt"
@@ -50,7 +52,7 @@ type noticeFile struct {
 func main() {
 	check := flag.Bool("check", false, "compare with the existing file instead of writing it")
 	flag.Parse()
-	root, err := repoRoot()
+	root, err := repo.Root()
 	if err != nil {
 		fail(err)
 	}
@@ -297,22 +299,4 @@ func goCommand(root string, env []string, args ...string) (string, error) {
 		return "", fmt.Errorf("go %s: %v%s", strings.Join(args, " "), err, detail)
 	}
 	return string(out), nil
-}
-
-// repoRoot is the folder holding go.mod, found from the working directory.
-func repoRoot() (string, error) {
-	dir, err := os.Getwd()
-	if err != nil {
-		return "", err
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			return dir, nil
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return "", fmt.Errorf("no go.mod above the working directory")
-		}
-		dir = parent
-	}
 }

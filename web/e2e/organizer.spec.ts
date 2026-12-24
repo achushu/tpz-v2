@@ -2,23 +2,14 @@
 // preview and confirmation, the CSV mapping, the boards with a guarded
 // live change and undo, seats and layouts, operations with device actions,
 // the audit trail and the timing page.
-import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { test, expect } from '@playwright/test';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { Server, joinInfo, scenario } from './server';
+import { Server, device, joinInfo, scenario, signIn, type Device } from './server';
 
 const laptop = { width: 1366, height: 768 };
 const tablet = { width: 1024, height: 768 };
-
-interface Device { context: BrowserContext; page: Page }
-async function device(browser: Browser, viewport: { width: number; height: number }, url: string): Promise<Device> {
-  const context = await browser.newContext({ viewport });
-  const page = await context.newPage();
-  page.on('pageerror', (e) => console.log(`page error: ${e.message}`));
-  await page.goto(url);
-  return { context, page };
-}
 
 test('organizer: first start, import, boards, seats, operations, audit, timing', async ({ browser }) => {
   test.setTimeout(300_000);
@@ -27,12 +18,10 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
   const devices: Device[] = [];
   try {
     // ---- first start sets the account; the organizer signs in (21.3) ----
-    const org = await device(browser, laptop, server.url + '/admin');
+    const org = await device(browser, 'organizer', laptop, server.url + '/admin');
     devices.push(org);
     await expect(org.page.getByTestId('first-start')).toBeVisible();
-    await org.page.getByTestId('signin-name').fill('organizer');
-    await org.page.getByTestId('signin-password').fill('correct horse battery');
-    await org.page.getByTestId('signin-submit').click();
+    await signIn(org.page);
     await expect(org.page.getByTestId('organizer')).toBeVisible();
     await expect(org.page.getByTestId('connection')).toHaveAttribute('data-state', 'connected', { timeout: 15_000 });
 
@@ -163,9 +152,9 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     const info = await joinInfo(server.url);
     const ring = info.rings.find((r) => r.name === 'Ring 1')!;
     const seatOf = (label: string) => ring.seats.find((s) => s.label === label)!;
-    const head = await device(browser, laptop, `${server.url}/head?ring=${ring.id}&seat=${seatOf('Head judge').id}`);
-    const judge = await device(browser, tablet, `${server.url}/?ring=${ring.id}&seat=${seatOf('Judge 1').id}`);
-    const spare = await device(browser, tablet, `${server.url}/?ring=${ring.id}`);
+    const head = await device(browser, 'head', laptop, `${server.url}/head?ring=${ring.id}&seat=${seatOf('Head judge').id}`);
+    const judge = await device(browser, 'judge', tablet, `${server.url}/?ring=${ring.id}&seat=${seatOf('Judge 1').id}`);
+    const spare = await device(browser, 'spare', tablet, `${server.url}/?ring=${ring.id}`);
     devices.push(head, judge, spare);
     await expect(head.page.getByTestId('head')).toBeVisible();
     // Seated or still at the join screen, a device keeps to the competition's theme (20.6).
@@ -184,7 +173,7 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     await opsRing.getByTestId('display-mode').selectOption('blank');
     await opsRing.getByTestId('display-message').fill('Lunch');
     await opsRing.getByTestId('display-mode-set').click();
-    const display = await device(browser, { width: 1920, height: 1080 }, `${server.url}/display/${ring.id}`);
+    const display = await device(browser, 'display', { width: 1920, height: 1080 }, `${server.url}/display/${ring.id}`);
     devices.push(display);
     await expect(display.page.getByTestId('blank')).toHaveText('Lunch');
     await opsRing.getByTestId('display-mode').selectOption('live');
@@ -337,7 +326,7 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     expect((await fetch(server.feedURL, { headers: { Authorization: 'Bearer nope' } })).status).toBe(401);
     // A relay serves the public page from its copy and says when it was updated (25.8, 25.11).
     await server.startRelay(relayKey);
-    const viewer = await device(browser, { width: 390, height: 844 }, server.relayURL + '/');
+    const viewer = await device(browser, 'viewer', { width: 390, height: 844 }, server.relayURL + '/');
     devices.push(viewer);
     await expect(viewer.page.getByTestId('results')).toHaveAttribute('data-mode', 'relay');
     await expect(viewer.page.getByTestId('results-title')).toHaveText('Scenario Cup', { timeout: 15_000 });
@@ -354,9 +343,41 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     await expect(org.page.getByTestId('address-url')).toHaveText(server.url);
     const backups = mkdtempSync(join(tmpdir(), 'tpz-e2e-backups-'));
     await org.page.getByTestId('nav-system').click();
-    await org.page.getByTestId('setting-backup-location').fill(backups);
-    await org.page.getByTestId('setting-backup-location-save').click();
+    mkdirSync(join(backups, 'usb'));
+    const location = org.page.getByTestId('setting-backup-location');
+    const saveBackup = org.page.getByTestId('setting-backup-save');
+    await expect(org.page.getByTestId('backup-now')).toBeDisabled();
+    await expect(saveBackup).toBeDisabled();
+    // The folder is chosen from the server's own; a folder that is not there opens the top.
+    await location.fill(join(backups, 'missing'));
+    await org.page.getByTestId('setting-backup-browse').click();
+    await expect(org.page.getByTestId('folder-up')).toBeDisabled();
+    await org.page.getByTestId('folder-cancel').click();
+    await expect(location).toHaveValue(join(backups, 'missing'));
+    await location.fill(backups);
+    await org.page.getByTestId('setting-backup-browse').click();
+    await expect(org.page.getByTestId('folder-path')).toHaveText(backups);
+    await org.page.getByTestId('folder-list').getByRole('button', { name: 'usb' }).click();
+    await expect(org.page.getByTestId('folder-path')).toHaveText(join(backups, 'usb'));
+    await org.page.getByTestId('folder-choose').click();
+    await expect(location).toHaveValue(join(backups, 'usb'));
+    await org.page.getByTestId('setting-backup-browse').click();
+    await org.page.getByTestId('folder-up').click();
+    await expect(org.page.getByTestId('folder-path')).toHaveText(backups);
+    await org.page.getByTestId('folder-choose').click();
+    await expect(location).toHaveValue(backups);
+    // One Save for the three settings, and none of them saved while one is no number.
+    await org.page.getByTestId('setting-backup-interval').fill('');
+    await expect(saveBackup).toBeDisabled();
+    await org.page.getByTestId('setting-backup-interval').fill('20');
+    await org.page.getByTestId('setting-backup-keep').fill('12');
+    await saveBackup.click();
+    await expect(saveBackup).toBeDisabled();
     await expect(org.page.getByTestId('backup-now')).toBeEnabled();
+    await org.page.reload();
+    await expect(location).toHaveValue(backups);
+    await expect(org.page.getByTestId('setting-backup-interval')).toHaveValue('20');
+    await expect(org.page.getByTestId('setting-backup-keep')).toHaveValue('12');
     await org.page.getByTestId('backup-now').click();
     await expect(org.page.getByTestId('backup-message')).toContainText('Backup written', { timeout: 15_000 });
     const files = readdirSync(backups).filter((f) => f.endsWith('.zip'));
@@ -367,7 +388,7 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     const spareServer = new Server(18093);
     await spareServer.start();
     try {
-      const org2 = await device(browser, laptop, spareServer.url + "/admin");
+      const org2 = await device(browser, 'organizer of the spare', laptop, spareServer.url + "/admin");
       devices.push(org2);
       await expect(org2.page.getByTestId('first-start')).toBeVisible();
       await org2.page.getByTestId('restore-file').setInputFiles(join(backups, files[0]));
@@ -375,9 +396,7 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
       await expect(org2.page.getByTestId('restore-message')).toContainText('restored "Scenario Cup"', { timeout: 15_000 });
       // The page reloads to the competition's own sign-in; the account came with it.
       await expect(org2.page.getByTestId('sign-in')).toBeVisible({ timeout: 15_000 });
-      await org2.page.getByTestId('signin-name').fill('organizer');
-      await org2.page.getByTestId('signin-password').fill('correct horse battery');
-      await org2.page.getByTestId('signin-submit').click();
+      await signIn(org2.page);
       await expect(org2.page.getByTestId('organizer')).toBeVisible();
       await org2.page.goto(spareServer.url + '/admin#roster');
       await expect(org2.page.getByTestId('competitors')).toContainText('Wei Zhang');

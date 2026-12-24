@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"tpz/internal/yamldoc"
 )
 
 func readFixture(t *testing.T, name string) string {
@@ -435,7 +437,7 @@ func TestProblemFormatting(t *testing.T) {
 	if got := (Problem{Message: "whole"}).Error(); got != "whole" {
 		t.Errorf("got %q", got)
 	}
-	if got := splitPath("code-tables.a-deductions.codes[0].descriptions.shaolin"); strings.Join(got, "|") != "code-tables|a-deductions|codes|0|descriptions|shaolin" {
-		t.Errorf("splitPath = %v", got)
+	if got := yamldoc.SplitPath("code-tables.a-deductions.codes[0].descriptions.shaolin"); strings.Join(got, "|") != "code-tables|a-deductions|codes|0|descriptions|shaolin" {
+		t.Errorf("SplitPath = %v", got)
 	}
 }

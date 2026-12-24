@@ -36,7 +36,7 @@ func (c *DisplayMode) Kind() string   { return "display.mode" }
 func (c *DisplayMode) Target() string { return c.Ring }
 
 func (c *DisplayMode) prepare(p *prep) error {
-	if err := requireActiveRing(p, c.Ring, "ring"); err != nil {
+	if err := requireActiveRing(p, c.Ring); err != nil {
 		return err
 	}
 	if err := oneOf(c.Mode, "mode", DisplayLive, DisplayLastResult, DisplayStandings, DisplayBlank); err != nil {

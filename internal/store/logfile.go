@@ -379,8 +379,7 @@ func readManifest(zr *zip.Reader) (*Manifest, error) {
 // (2.12). Nothing passes through import or commands: the database is placed
 // as exported, so every log entry keeps its sequence, time, actor and
 // device. Before the location is accepted the database is checked against
-// the manifest, its integrity is checked, an older format is upgraded, and
-// the state is rebuilt from the log and compared with the snapshot; any
+// the manifest, its format and integrity are checked, and the state is rebuilt from the log and compared with the snapshot; any
 // failure removes what was written and reports the reason. The archive is
 // never modified.
 func Restore(ctx context.Context, archive, location string, model Model) (*Manifest, error) {
@@ -400,8 +399,8 @@ func Restore(ctx context.Context, archive, location string, model Model) (*Manif
 	if err != nil {
 		return nil, err
 	}
-	if m.StoreVersion > FormatVersion {
-		return nil, fmt.Errorf("%w (the file is store format %d; this program reads up to %d)", ErrNewerFormat, m.StoreVersion, FormatVersion)
+	if err := checkFormat(m.StoreVersion); err != nil {
+		return nil, err
 	}
 
 	created := false
@@ -506,11 +505,11 @@ func checkRestored(ctx context.Context, dbPath string, model Model) error {
 	if err != nil {
 		return err
 	}
-	switch {
-	case version == 0:
+	if version == 0 {
 		return errors.New("the database in the file holds no store")
-	case version > FormatVersion:
-		return fmt.Errorf("%w (format %d)", ErrNewerFormat, version)
+	}
+	if err := checkFormat(version); err != nil {
+		return err
 	}
 	var check string
 	if err := db.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&check); err != nil {
@@ -519,21 +518,6 @@ func checkRestored(ctx context.Context, dbPath string, model Model) error {
 	if check != "ok" {
 		return fmt.Errorf("the database in the file is damaged: %s", check)
 	}
-	if version < FormatVersion {
-		tx, err := db.BeginTx(ctx, nil)
-		if err != nil {
-			return err
-		}
-		if err := upgrade(tx, version); err != nil {
-			tx.Rollback()
-			return err
-		}
-		if err := tx.Commit(); err != nil {
-			return err
-		}
-	}
-	// Triggers and model tables are created on the next Open; verification
-	// needs only the log and the state as they are.
 	return verify(ctx, db, model)
 }
 

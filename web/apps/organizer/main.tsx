@@ -4,7 +4,7 @@
 import { render } from 'preact';
 import { useState } from 'preact/hooks';
 import { language, loadLanguage, t } from '../../shared/i18n';
-import { Button, LanguageSwitch } from '../../shared/ui';
+import { Button, Field, LanguageSwitch } from '../../shared/ui';
 import { api, setToken, start, token } from './org';
 import { App } from './app';
 
@@ -32,8 +32,8 @@ function SignIn(props: { first: boolean; onDone: (user: string) => void }) {
     <main class="centered signin" data-testid={props.first ? 'first-start' : 'sign-in'}>
       <h1>{props.first ? t('org.first.title') : t('org.signin.title')}</h1>
       <p class="muted">{props.first ? t('org.first.text') : ''}</p>
-      <label class="field"><span>{t('org.signin.name')}</span><input type="text" value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} data-testid="signin-name" /></label>
-      <label class="field"><span>{t('org.signin.password')}</span><input type="password" value={password} onInput={(e) => setPassword((e.target as HTMLInputElement).value)} data-testid="signin-password" onKeyDown={(e) => { if (e.key === 'Enter') void submit(); }} /></label>
+      <Field label={t('org.signin.name')}><input type="text" value={name} onInput={(e) => setName(e.currentTarget.value)} data-testid="signin-name" /></Field>
+      <Field label={t('org.signin.password')}><input type="password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} data-testid="signin-password" onKeyDown={(e) => { if (e.key === 'Enter') void submit(); }} /></Field>
       {error ? <p class="error" data-testid="signin-error">{error}</p> : null}
       <Button kind="primary" disabled={busy || !name || !password} onClick={() => void submit()} testid="signin-submit">{props.first ? t('org.first.submit') : t('org.signin.submit')}</Button>
       {props.first ? <Restore /> : null}
@@ -65,7 +65,7 @@ function Restore() {
     <div class="restore" data-testid="restore">
       <h2>{t('org.restore.title')}</h2>
       <p class="muted small">{t('org.restore.text')}</p>
-      <input type="file" accept=".zip" onChange={(e) => { const f = (e.target as HTMLInputElement).files; setFile(f && f.length ? f[0] : null); }} data-testid="restore-file" />
+      <input type="file" accept=".zip" onChange={(e) => { const f = e.currentTarget.files; setFile(f && f.length ? f[0] : null); }} data-testid="restore-file" />
       <Button disabled={busy || !file} onClick={() => void restore()} testid="restore-submit">{t('org.restore.submit')}</Button>
       {message ? <p class="muted" data-testid="restore-message">{message}</p> : null}
     </div>

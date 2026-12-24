@@ -11,7 +11,7 @@
 // (4.10).
 import { useEffect, useState } from 'preact/hooks';
 import { t } from './i18n';
-import { Button, Confirm, ConnectionBadge, LanguageSwitch } from './ui';
+import { Button, Confirm, ConnectionBadge, Field, LanguageSwitch } from './ui';
 import { usePoll } from './store';
 import type { Connection } from '../sync/sync';
 import type { JoinInfo, JoinRing, JoinSeat } from './types';
@@ -116,11 +116,10 @@ export function Join(props: { info: JoinInfo | null; connection: Connection; uns
               <LanguageSwitch />
             </div>
             {info!.join_code_required ? (
-              <label class="field">
-                <span>{t('join.code')}</span>
-                <input type="text" value={code} onInput={(e) => setCode((e.target as HTMLInputElement).value)} inputMode="numeric" data-testid="join-code" />
+              <Field label={t('join.code')}>
+                <input type="text" value={code} onInput={(e) => setCode(e.currentTarget.value)} inputMode="numeric" data-testid="join-code" />
                 <small>{t('join.code.required')}</small>
-              </label>
+              </Field>
             ) : null}
             {!ring.seats.length ? <p data-testid="join-no-seats">{t('join.no-seats')}</p> : null}
             <div class="choices seats">

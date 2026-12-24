@@ -107,7 +107,7 @@ devices reconnect by themselves (17.2, 17.3). If the machine is lost, follow
 ### A fix arrives during the competition (1.9)
 
 A new version comes as a package, a small zip of the same kind the installation was made from. On the server machine, **System → Software
-update**: choose the zip, **Check package**, read what it will change, then **Update and restart**. The
+update**: choose the zip, read which version it is, then **Update and restart**. The
 server installs it and restarts by itself in under a minute; the devices reconnect and load the new
 version on their own, and every ring is where it was. Pick a moment between routines: the page names
 any ring where one is being judged and asks again. If the new version does not start, the one from
@@ -156,7 +156,7 @@ next time it connects (reload its page, or wait for it to reconnect).
 ## End of day
 
 1. Finish the last ring; export the results CSV (Results) and the competition log file (System →
-   Exports and backups).
+   Backups → Complete backup).
 2. Press **Finish** in the header, which asks once (or **Pause** for a multi-day event).
 3. Leave the server running until the last device has synced; then stop it with Ctrl-C.
 
@@ -168,5 +168,5 @@ running order, and the competition returns to setup. Rings, seats, layouts, the 
 the roster, events and entries stay, so the hall does not have to be set up again. It asks for your
 password before it acts, and does nothing until the server has found it right. The audit trail keeps
 what was discarded, but the application has no way back: download the competition log file first (System
-→ Exports and backups) if the results may be wanted. Press **Start** in the header when judging is to
+→ Backups → Complete backup) if the results may be wanted. Press **Start** in the header when judging is to
 start.

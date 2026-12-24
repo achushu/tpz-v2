@@ -108,24 +108,27 @@ func TestUpdateFromTheOrganizerApplication(t *testing.T) {
 		t.Errorf("apply with nothing waiting: %d", code)
 	}
 
-	// A program that reads an older store format than the competition's.
-	code, body = sendPackage(t, ts.http.URL, token, pack(func(m *update.Manifest, files map[string][]byte) { m.StoreFormat = store.FormatVersion - 1 }))
+	// A program that reads another store format than the competition's.
 	var pv updatePreview
-	json.Unmarshal(body, &pv)
-	if code != 200 || !strings.Contains(pv.Refused, "cannot open this competition") {
-		t.Errorf("an older store format: %d %s", code, body)
+	for _, format := range []int{store.FormatVersion - 1, store.FormatVersion + 1} {
+		code, body = sendPackage(t, ts.http.URL, token, pack(func(m *update.Manifest, files map[string][]byte) { m.StoreFormat = format }))
+		pv = updatePreview{}
+		json.Unmarshal(body, &pv)
+		if code != 200 || !strings.Contains(pv.Refused, "cannot open this competition") {
+			t.Errorf("store format %d: %d %s", format, code, body)
+		}
 	}
 	if code := org.postJSON("/api/update/apply", map[string]any{"digest": pv.Digest}, nil); code != 409 || len(handed) != 0 {
 		t.Errorf("applying a refused package: %d, handed %v", code, handed)
 	}
 
 	// A good package: the preview says what changes; nothing has changed.
-	code, body = sendPackage(t, ts.http.URL, token, pack(func(m *update.Manifest, files map[string][]byte) { m.StoreFormat = store.FormatVersion + 1 }))
+	code, body = sendPackage(t, ts.http.URL, token, pack(nil))
 	pv = updatePreview{}
 	if err := json.Unmarshal(body, &pv); err != nil || code != 200 {
 		t.Fatalf("preview %d %s", code, body)
 	}
-	if pv.From != "v1" || pv.To != "v2" || pv.Older || pv.Refused != "" || !pv.Converts || len(pv.Digest) != 64 ||
+	if pv.From != "v1" || pv.To != "v2" || pv.Older || pv.Refused != "" || len(pv.Digest) != 64 ||
 		strings.Join(pv.Replaced, " ") != "docs/guide.md "+updatetest.Program || strings.Join(pv.Added, " ") != "docs/added.md" || len(pv.Removed) != 0 || len(pv.Judging) != 0 {
 		t.Errorf("preview %+v %+v", pv, pv.Plan)
 	}
@@ -145,7 +148,7 @@ func TestUpdateFromTheOrganizerApplication(t *testing.T) {
 	code, body = sendPackage(t, ts.http.URL, token, pack(nil))
 	pv = updatePreview{}
 	json.Unmarshal(body, &pv)
-	if code != 200 || len(pv.Judging) != 0 || pv.Converts {
+	if code != 200 || len(pv.Judging) != 0 {
 		t.Errorf("an entry only called to the floor: %d %+v", code, pv)
 	}
 	ts.Do(organizer, &domain.ScoreSubmit{Entry: ts.entries[0], Panel: "score", Position: "1", Value: "8.50"})

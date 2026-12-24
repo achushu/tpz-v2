@@ -6,10 +6,8 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -37,6 +35,7 @@ func (g *Server) organizerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/export/log", g.auth(g.serveExportLog))
 	mux.HandleFunc("GET /api/backup", g.auth(g.serveBackupStatus))
 	mux.HandleFunc("POST /api/backup", g.auth(g.serveBackupNow))
+	mux.HandleFunc("GET /api/folders", g.auth(g.serveFolders))
 	mux.HandleFunc("GET /api/rulesets", g.auth(g.serveRulesets))
 	mux.HandleFunc("POST /api/rulesets", g.auth(g.serveRulesetAdd))
 	mux.HandleFunc("GET /api/ops/readiness", g.auth(g.serveReadiness))
@@ -98,9 +97,20 @@ func (g *Server) organizerRequest(r *http.Request, id string) domain.Request {
 	return domain.Request{ID: id, Actor: store.Actor{Kind: store.ActorUser, ID: user}}
 }
 
+// smallBody is the limit on a request that carries a name and passwords:
+// sign-in is open to every device on the network.
+const smallBody = 4096
+
+// readBody reads the body of a request from the organizer's pages.
 func readBody(w http.ResponseWriter, r *http.Request, v any) bool {
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<20)).Decode(v); err != nil {
-		writeError(w, http.StatusBadRequest, "the request body is not what this endpoint expects")
+	return readBodyUpTo(w, r, v, 32<<20, "the request body is not what this endpoint expects")
+}
+
+// readBodyUpTo reads a body of at most limit bytes into v, or answers the
+// request with what was expected.
+func readBodyUpTo(w http.ResponseWriter, r *http.Request, v any, limit int64, expected string) bool {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit)).Decode(v); err != nil {
+		writeError(w, http.StatusBadRequest, expected)
 		return false
 	}
 	return true
@@ -496,7 +506,7 @@ func (g *Server) serveResultReplay(w http.ResponseWriter, r *http.Request) {
 // ---- timing (Requirement 26) ----
 
 func (g *Server) timingPage(ctx context.Context) (*timing.Page, error) {
-	return timing.Build(ctx, g.store, g.model, time.Now())
+	return timing.Build(ctx, g.store, time.Now())
 }
 
 func (g *Server) serveTiming(w http.ResponseWriter, r *http.Request) {
@@ -523,6 +533,3 @@ func (g *Server) serveTimingCSV(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename=%q`, name))
 	page.WriteCSV(w, summary)
 }
-
-var _ = sort.Strings
-var _ = io.EOF

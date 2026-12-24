@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { t, textOr } from '../../../shared/i18n';
 import { useDraft, useStore } from '../../../shared/store';
-import { Button, Modal, seatLabel } from '../../../shared/ui';
+import { Button, Field, Modal, seatLabel } from '../../../shared/ui';
 import type { Layout, ManageRing } from '../../../shared/orgtypes';
 import type { Seat } from '../../../shared/types';
 import { command, deviceLabel, picture, saveSettings, state } from '../org';
@@ -134,7 +134,7 @@ function JoinCode(props: { value: string }) {
   const [v, setV] = useDraft(props.value);
   return (
     <div class="row-fields">
-      <input type="text" value={v} onInput={(e) => setV((e.target as HTMLInputElement).value)} data-testid="join-code" placeholder={t('org.rings.join_code.none')} />
+      <input type="text" value={v} onInput={(e) => setV(e.currentTarget.value)} data-testid="join-code" placeholder={t('org.rings.join_code.none')} />
       <Button disabled={v === props.value} onClick={() => void saveSettings({ join_code: v })} testid="join-code-save">{t('org.setup.save')}</Button>
     </div>
   );
@@ -147,8 +147,8 @@ function SeatCount(props: { ring: ManageRing }) {
   const [hasTK, setTK] = useDraft(tk);
   return (
     <span class="row-fields">
-      <label class="field inline"><span>{t('org.rings.judges')}</span><input type="number" min={0} max={20} value={n} onInput={(e) => setN(Number((e.target as HTMLInputElement).value))} data-testid="judge-count" /></label>
-      <label><input type="checkbox" checked={hasTK} onChange={(e) => setTK((e.target as HTMLInputElement).checked)} data-testid="timekeeper-seat" /> {t('org.rings.timekeeper')}</label>
+      <Field label={t('org.rings.judges')} inline><input type="number" min={0} max={20} value={n} onInput={(e) => setN(Number(e.currentTarget.value))} data-testid="judge-count" /></Field>
+      <label><input type="checkbox" checked={hasTK} onChange={(e) => setTK(e.currentTarget.checked)} data-testid="timekeeper-seat" /> {t('org.rings.timekeeper')}</label>
       <Button disabled={n === judges && hasTK === tk} onClick={() => void command('ring.seats', props.ring.id, { ring: props.ring.id, judges: n, timekeeper: hasTK })} testid="seats-save">{t('org.setup.save')}</Button>
     </span>
   );
@@ -158,7 +158,7 @@ function JudgeName(props: { seat: Seat }) {
   const [v, setV] = useDraft(props.seat.judge_name || '');
   return (
     <span class="row-fields">
-      <input type="text" value={v} onInput={(e) => setV((e.target as HTMLInputElement).value)} data-testid="judge-name" placeholder={t('org.rings.judge_name')} />
+      <input type="text" value={v} onInput={(e) => setV(e.currentTarget.value)} data-testid="judge-name" placeholder={t('org.rings.judge_name')} />
       {v !== (props.seat.judge_name || '') ? <Button onClick={() => void command('seat.name', props.seat.id, { seat: props.seat.id, name: v })} testid="judge-name-save">{t('org.setup.save')}</Button> : null}
     </span>
   );
@@ -195,7 +195,7 @@ function LayoutEditor(props: { ring: ManageRing; layout: Layout }) {
           <span key={j.id} class="assignment">
             {seatLabel(j)}:
             {edit ? (
-              <select value={edit[String(j.number)]} onChange={(e) => setEdit({ ...edit, [String(j.number)]: (e.target as HTMLSelectElement).value })} data-testid={'assign-' + j.number}>
+              <select value={edit[String(j.number)]} onChange={(e) => setEdit({ ...edit, [String(j.number)]: e.currentTarget.value })} data-testid={'assign-' + j.number}>
                 <option value="">{t('shell.standby')}</option>
                 {options.map((o) => <option key={o} value={o}>{o}</option>)}
               </select>

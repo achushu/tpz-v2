@@ -333,8 +333,7 @@ type credentials struct {
 
 func (g *Server) serveSetCredential(w http.ResponseWriter, r *http.Request) {
 	var c credentials
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&c); err != nil {
-		writeError(w, http.StatusBadRequest, "name and password expected")
+	if !readBodyUpTo(w, r, &c, smallBody, "name and password expected") {
 		return
 	}
 	err := g.store.Aside(r.Context(), func(tx *sql.Tx) error {
@@ -347,19 +346,27 @@ func (g *Server) serveSetCredential(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-func (g *Server) serveLogin(w http.ResponseWriter, r *http.Request) {
-	var c credentials
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&c); err != nil {
-		writeError(w, http.StatusBadRequest, "name and password expected")
-		return
-	}
-	// Sign-in is open to every device on the network, so a host that keeps
-	// getting it wrong is made to wait, before its password is looked at.
-	host, now := remoteHost(r.RemoteAddr), time.Now()
-	if ok, wait := g.signIns.Allow(host, now); !ok {
+// mayTryPassword says whether a host may have a password looked at now.
+// Sign-in is open to every device on the network, so a host that keeps
+// getting it wrong is made to wait: its request is answered here, with why.
+// Ask once for each request, since an attempt counts from when it is allowed.
+func (g *Server) mayTryPassword(w http.ResponseWriter, host string, now time.Time, why string) bool {
+	ok, wait := g.signIns.Allow(host, now)
+	if !ok {
 		seconds := int(wait/time.Second) + 1
 		w.Header().Set("Retry-After", strconv.Itoa(seconds))
-		writeError(w, http.StatusTooManyRequests, fmt.Sprintf("too many sign-ins from this device did not succeed; try again in %d seconds", seconds))
+		writeError(w, http.StatusTooManyRequests, fmt.Sprintf("%s; try again in %d seconds", why, seconds))
+	}
+	return ok
+}
+
+func (g *Server) serveLogin(w http.ResponseWriter, r *http.Request) {
+	var c credentials
+	if !readBodyUpTo(w, r, &c, smallBody, "name and password expected") {
+		return
+	}
+	host, now := remoteHost(r.RemoteAddr), time.Now()
+	if !g.mayTryPassword(w, host, now, "too many sign-ins from this device did not succeed") {
 		return
 	}
 	token, err := auth.Login(r.Context(), g.store, c.Name, c.Password, now)
@@ -400,15 +407,11 @@ type passwordChange struct {
 // ends, and their connections with them.
 func (g *Server) servePassword(w http.ResponseWriter, r *http.Request) {
 	var c passwordChange
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&c); err != nil {
-		writeError(w, http.StatusBadRequest, "the current and the new password expected")
+	if !readBodyUpTo(w, r, &c, smallBody, "the current and the new password expected") {
 		return
 	}
 	host := remoteHost(r.RemoteAddr)
-	if ok, wait := g.signIns.Allow(host, time.Now()); !ok {
-		seconds := int(wait/time.Second) + 1
-		w.Header().Set("Retry-After", strconv.Itoa(seconds))
-		writeError(w, http.StatusTooManyRequests, fmt.Sprintf("too many passwords from this device were wrong; try again in %d seconds", seconds))
+	if !g.mayTryPassword(w, host, time.Now(), "too many passwords from this device were wrong") {
 		return
 	}
 	user, _ := r.Context().Value(userKey{}).(string)

@@ -39,14 +39,6 @@ func TestDefaultPortIsNotShown(t *testing.T) {
 	if got := otherAddresses("http", "80", []string{"192.168.1.20", "10.0.0.5"}); strings.Join(got, " ") != "http://10.0.0.5" {
 		t.Errorf("other addresses: %v", got)
 	}
-	// The address an earlier version recorded is the same address, and a
-	// competition never served has none.
-	if got := withoutDefaultPort("http://192.168.1.20:80"); got != "http://192.168.1.20" {
-		t.Errorf("recorded address: %q", got)
-	}
-	if got := withoutDefaultPort(""); got != "" {
-		t.Errorf("no recorded address: %q", got)
-	}
 }
 
 // TestOtherAddresses (1.4): the addresses listed after the first one. A

@@ -2,9 +2,8 @@
 // chosen is saved when it is chosen, what is typed with Save, which waits
 // for a change. And what the server names (a status, a rating, an alert's
 // kind, a command's kind, a theme) shown in the organizer's language (20.5).
-import { test, expect, type Page } from '@playwright/test';
-import { resolve } from 'node:path';
-import { Server, joinInfo, root } from './server';
+import { test, expect } from '@playwright/test';
+import { Server, joinInfo, openAdmin } from './server';
 
 const laptop = { width: 1366, height: 768 };
 
@@ -14,14 +13,7 @@ test('organizer: settings saved one way, and the server\'s words in the language
   const context = await browser.newContext({ viewport: laptop });
   const tablet = await browser.newContext({ viewport: { width: 1024, height: 768 } });
   try {
-    server.setup(resolve(root, 'examples', 'sample-competition.yaml'), [{ key: 'ring-1', judges: 10 }], {});
-    await server.start();
-    const page: Page = await context.newPage();
-    page.on('pageerror', (e) => console.log(`page error: ${e.message}`));
-    await page.goto(server.url + '/admin');
-    await page.getByTestId('signin-name').fill('organizer');
-    await page.getByTestId('signin-password').fill('correct horse battery');
-    await page.getByTestId('signin-submit').click();
+    const page = await openAdmin(server, context);
     await expect(page.getByTestId('connection')).toHaveAttribute('data-state', 'connected', { timeout: 15_000 });
     const ring1 = (await joinInfo(server.url)).rings.find((r) => r.name === 'Ring 1')!;
 

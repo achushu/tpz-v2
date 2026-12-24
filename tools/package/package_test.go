@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"tpz/internal/repo"
 	"tpz/internal/store"
 	"tpz/internal/update"
 )
@@ -40,7 +41,7 @@ func TestPackageRunsWithNothingElse(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short")
 	}
-	root, err := repoRoot()
+	root, err := repo.Root()
 	if err != nil {
 		t.Fatal(err)
 	}

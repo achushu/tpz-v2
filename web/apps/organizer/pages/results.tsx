@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { t } from '../../../shared/i18n';
 import { useDraft, useStore } from '../../../shared/store';
-import { Button, Modal } from '../../../shared/ui';
+import { Button, Field, Modal } from '../../../shared/ui';
 import { ExportBar, ResultsBody } from '../../../shared/results';
 import type { AllAroundGroup, EventStandings, ResultsView, RoutineDetail, StandingDeductions } from '../../../shared/results';
 import type { RelayStatus } from '../../../shared/orgtypes';
@@ -126,7 +126,7 @@ function TieTools(props: { scope: string; pending: boolean; tied: { id: string; 
           <ol class="resolve-order">
             {ordered.map((id, i) => <li key={id} data-testid={'resolve-' + id}>{group.find((x) => x.id === id)!.label} <Button disabled={i === 0} onClick={() => move(i, -1)} testid="resolve-up">↑</Button><Button disabled={i === ordered.length - 1} onClick={() => move(i, 1)} testid="resolve-down">↓</Button></li>)}
           </ol>
-          <label class="field"><span>{t('results.resolve.reason')}</span><input type="text" value={reason} onInput={(e) => setReason((e.target as HTMLInputElement).value)} data-testid="resolve-reason" /></label>
+          <Field label={t('results.resolve.reason')}><input type="text" value={reason} onInput={(e) => setReason(e.currentTarget.value)} data-testid="resolve-reason" /></Field>
           <div class="row-fields">
             <Button kind="primary" disabled={!reason.trim()} onClick={() => void save()} testid="resolve-save">{t('results.resolve.save')}</Button>
             <Button onClick={() => setOpen(false)}>{t('join.confirm.no')}</Button>
@@ -153,19 +153,19 @@ function AllAroundTab(props: { data: ResultsView; settings: Record<string, unkno
       <section class="card" data-testid="aa-config">
         <h2>{t('results.all_around')}</h2>
         <div class="row-fields">
-          <label><input type="checkbox" checked={enabled} onChange={(e) => props.setSetting({ all_around: (e.target as HTMLInputElement).checked })} data-testid="aa-enabled" /> {t('results.aa.enabled')}</label>
-          <label class="field inline"><span>{t('results.aa.count')}</span><input type="number" min={1} value={c} onInput={(e) => setC((e.target as HTMLInputElement).value)} data-testid="aa-count" /></label>
-          <label class="field inline"><span>{t('results.aa.minimum')}</span><input type="number" min={1} value={mn} onInput={(e) => setMn((e.target as HTMLInputElement).value)} data-testid="aa-minimum" /></label>
+          <label><input type="checkbox" checked={enabled} onChange={(e) => props.setSetting({ all_around: e.currentTarget.checked })} data-testid="aa-enabled" /> {t('results.aa.enabled')}</label>
+          <Field label={t('results.aa.count')} inline><input type="number" min={1} value={c} onInput={(e) => setC(e.currentTarget.value)} data-testid="aa-count" /></Field>
+          <Field label={t('results.aa.minimum')} inline><input type="number" min={1} value={mn} onInput={(e) => setMn(e.currentTarget.value)} data-testid="aa-minimum" /></Field>
           <Button disabled={(c === String(count) && mn === String(minimum)) || !numberFrom(c, 1) || !numberFrom(mn, 1)} onClick={() => props.setSetting({ all_around_count: Number(c), all_around_minimum: Number(mn) })} testid="aa-save">{t('org.setup.save')}</Button>
         </div>
         <div class="row-fields">
           <span>{t('results.aa.group_by')}:</span>
-          {labelCategories.map(({ key: cat, field }) => <label key={cat}><input type="checkbox" checked={groupBy.includes(cat)} onChange={(e) => { const on = (e.target as HTMLInputElement).checked; props.setSetting({ all_around_group_by: on ? groupBy.concat(cat) : groupBy.filter((x) => x !== cat) }); }} data-testid={'aa-group-' + cat} /> {t('org.label.' + field)}</label>)}
+          {labelCategories.map(({ key: cat, field }) => <label key={cat}><input type="checkbox" checked={groupBy.includes(cat)} onChange={(e) => { const on = e.currentTarget.checked; props.setSetting({ all_around_group_by: on ? groupBy.concat(cat) : groupBy.filter((x) => x !== cat) }); }} data-testid={'aa-group-' + cat} /> {t('org.label.' + field)}</label>)}
         </div>
         <div class="row-fields">
           <span>{t('results.aa.events')}:</span>
-          <label><input type="checkbox" checked={!listed.length} onChange={(e) => { if ((e.target as HTMLInputElement).checked) props.setSetting({ all_around_events: null }); }} data-testid="aa-events-all" /> {t('results.aa.events_all')}</label>
-          {props.events.map((es) => <label key={es.event.id}><input type="checkbox" checked={counted.includes(es.event.id)} disabled={counted.length === 1 && counted[0] === es.event.id} onChange={(e) => { const on = (e.target as HTMLInputElement).checked; props.setSetting({ all_around_events: on ? counted.concat(es.event.id) : counted.filter((x) => x !== es.event.id) }); }} data-testid={'aa-event-' + es.key} /> {es.event.name}</label>)}
+          <label><input type="checkbox" checked={!listed.length} onChange={(e) => { if (e.currentTarget.checked) props.setSetting({ all_around_events: null }); }} data-testid="aa-events-all" /> {t('results.aa.events_all')}</label>
+          {props.events.map((es) => <label key={es.event.id}><input type="checkbox" checked={counted.includes(es.event.id)} disabled={counted.length === 1 && counted[0] === es.event.id} onChange={(e) => { const on = e.currentTarget.checked; props.setSetting({ all_around_events: on ? counted.concat(es.event.id) : counted.filter((x) => x !== es.event.id) }); }} data-testid={'aa-event-' + es.key} /> {es.event.name}</label>)}
           {counted.length === 1 ? <span class="muted small" data-testid="aa-events-one">{t('results.aa.events_one')}</span> : null}
         </div>
       </section>
@@ -193,17 +193,17 @@ function PublicTab(props: { data: ResultsView; settings: Record<string, unknown>
       <section class="card" data-testid="public-settings">
         <h2>{t('results.public')}</h2>
         <div class="row-fields">
-          <label><input type="checkbox" checked={st.public_results === true} onChange={(e) => props.setSetting({ public_results: (e.target as HTMLInputElement).checked })} data-testid="public-results" /> {t('results.public.results')}</label>
+          <label><input type="checkbox" checked={st.public_results === true} onChange={(e) => props.setSetting({ public_results: e.currentTarget.checked })} data-testid="public-results" /> {t('results.public.results')}</label>
           <span class="muted small">{t('results.public.results.text')}</span>
         </div>
         <div class="row-fields">
-          <label><input type="checkbox" checked={st.public_feed === true} onChange={(e) => props.setSetting({ public_feed: (e.target as HTMLInputElement).checked })} data-testid="public-feed" /> {t('results.public.feed')}</label>
+          <label><input type="checkbox" checked={st.public_feed === true} onChange={(e) => props.setSetting({ public_feed: e.currentTarget.checked })} data-testid="public-feed" /> {t('results.public.feed')}</label>
           <span class="muted small">{t('results.public.feed.text')}</span>
         </div>
         <div class="row-fields">
-          <label class="field inline"><span>{t('results.public.names')}</span>
-            <select value={String(st.public_name_format || 'full')} onChange={(e) => props.setSetting({ public_name_format: (e.target as HTMLSelectElement).value })} data-testid="public-names">{nameFormats.map((f) => <option key={f} value={f}>{t('results.public.names.' + f)}</option>)}</select></label>
-          <label><input type="checkbox" checked={st.public_show_inputs === true} onChange={(e) => props.setSetting({ public_show_inputs: (e.target as HTMLInputElement).checked })} data-testid="public-inputs" /> {t('results.public.inputs')}</label>
+          <Field label={t('results.public.names')} inline>
+            <select value={String(st.public_name_format || 'full')} onChange={(e) => props.setSetting({ public_name_format: e.currentTarget.value })} data-testid="public-names">{nameFormats.map((f) => <option key={f} value={f}>{t('results.public.names.' + f)}</option>)}</select></Field>
+          <label><input type="checkbox" checked={st.public_show_inputs === true} onChange={(e) => props.setSetting({ public_show_inputs: e.currentTarget.checked })} data-testid="public-inputs" /> {t('results.public.inputs')}</label>
         </div>
         <p class="muted small">{t('results.public.bib_only')}</p>
       </section>
@@ -211,7 +211,7 @@ function PublicTab(props: { data: ResultsView; settings: Record<string, unknown>
         <h2>{t('results.relays')}</h2>
         <p class="muted small">{t('results.relays.text')}</p>
         <div class="row-fields">
-          <input type="text" placeholder={t('results.relays.name')} value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} data-testid="key-name" />
+          <input type="text" placeholder={t('results.relays.name')} value={name} onInput={(e) => setName(e.currentTarget.value)} data-testid="key-name" />
           <Button kind="primary" disabled={!name.trim()} onClick={() => void issue()} testid="key-issue">{t('results.relays.issue')}</Button>
         </div>
         {issued ? <p class="issued" data-testid="key-issued">{t('results.relays.issued', { name: issued.name })} <code data-testid="key-value">{issued.key}</code></p> : null}

@@ -179,6 +179,18 @@ func verify(args []string) int {
 	return 0
 }
 
+// openForCommand opens a location for a subcommand that issues a command,
+// with the request to issue it as. What names the command in the request's
+// identifier, which is fresh each time: a corrected file imported from the
+// same path, or a value set back to an earlier one, is a new command and not
+// a retry of the first (2.6, 16.6). The caller closes the store.
+func openForCommand(location, what string) (*store.Store, *domain.Model, domain.Request, error) {
+	model := domain.New(nil, nil)
+	s, err := store.Open(location, model, nil)
+	req := domain.Request{ID: what + "/" + model.NewID(), Actor: store.Actor{Kind: store.ActorUser, ID: "command-line"}}
+	return s, model, req, err
+}
+
 func competitionName(ctx context.Context, s *store.Store) (string, error) {
 	var name string
 	err := s.Read(ctx, func(tx *sql.Tx) error {

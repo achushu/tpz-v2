@@ -226,6 +226,17 @@ func TestRestoreRefusesTamperedAndNewerFiles(t *testing.T) {
 			wantText: "format 7",
 		},
 		{
+			name:         "older store format",
+			editManifest: func(m *Manifest) { m.StoreVersion = FormatVersion - 1 },
+			wantErr:      ErrOlderFormat,
+		},
+		{
+			name:     "database of an older format",
+			editDB:   editSQL(t, "UPDATE meta SET value='1' WHERE key='format_version'"),
+			wantErr:  ErrOlderFormat,
+			wantText: "format 1",
+		},
+		{
 			name:         "not a competition log file",
 			editManifest: func(m *Manifest) { m.Format = "tpz-competition" },
 			wantText:     "not a competition log file",

@@ -22,11 +22,11 @@ export function SeatAssign(props: { seat?: string; device?: string; options: { v
   const device = props.device || choice;
   return (
     <span class="row-fields">
-      <select value={choice} onChange={(e) => setChoice((e.target as HTMLSelectElement).value)} data-testid={props.testids.choice}>
+      <select value={choice} onChange={(e) => setChoice(e.currentTarget.value)} data-testid={props.testids.choice}>
         <option value="">{props.placeholder}</option>
         {props.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
-      <select value={when} onChange={(e) => setWhen((e.target as HTMLSelectElement).value as When)} data-testid={props.testids.when}>
+      <select value={when} onChange={(e) => setWhen(e.currentTarget.value as When)} data-testid={props.testids.when}>
         <option value="now">{t('org.rings.now')}</option><option value="next-event">{t('org.rings.next_event')}</option>
       </select>
       <Button disabled={!choice} onClick={() => { void command('seat.assign', seat, { seat, device, when }); setChoice(''); }} testid={props.testids.go}>{t('org.rings.move')}</Button>

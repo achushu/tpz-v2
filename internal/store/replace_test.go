@@ -80,20 +80,20 @@ func TestReplaceSwapsAnEmptyStoreForARestoredOne(t *testing.T) {
 
 // meanwhile is the notes model with something happening while a restore
 // checks the file: during runs once, at the first entry it replays. After
-// that the model's schema is the one given, when it is.
+// that the model's aside tables are the ones given, when they are.
 type meanwhile struct {
 	notes
 	during func()
-	then   []string
+	then   []AsideTable
 
 	begun atomic.Bool
 }
 
-func (m *meanwhile) Schema() []string {
-	if m.then != nil && m.begun.Load() {
+func (m *meanwhile) AsideSchema() []AsideTable {
+	if m.begun.Load() {
 		return m.then
 	}
-	return m.notes.Schema()
+	return nil
 }
 
 func (m *meanwhile) Apply(tx *sql.Tx, e Entry) error {
@@ -247,7 +247,7 @@ func TestReplaceWaitsForNoListener(t *testing.T) {
 // database is in place and cannot be opened, the empty one is put back.
 func TestReplaceThatFailsLeavesTheStoreWorking(t *testing.T) {
 	archive, _ := backupOf(t)
-	m := &meanwhile{during: func() {}, then: []string{"CREATE NONSENSE"}}
+	m := &meanwhile{during: func() {}, then: []AsideTable{{Name: "nonsense", Create: "CREATE NONSENSE"}}}
 	s := must(Open(t.TempDir(), m, nil))
 	defer s.Close()
 	if _, _, err := s.Replace(context.Background(), archive); err == nil || !strings.Contains(err.Error(), "NONSENSE") {

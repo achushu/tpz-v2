@@ -6,7 +6,7 @@
 // the server is away.
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
-import { Server, joinInfo, root, when } from './server';
+import { Server, joinInfo, root, signIn, when } from './server';
 
 const tablet = { width: 1024, height: 768 };
 const laptop = { width: 1366, height: 768 };
@@ -84,9 +84,7 @@ test('a pair published in turn, a typed adjustment, devices changed over, age gr
 
     // ---- the age groups are listed and kept wherever they are edited (2.9, 13.1) ----
     const org = await open(browser, laptop, '/admin');
-    await org.getByTestId('signin-name').fill('organizer');
-    await org.getByTestId('signin-password').fill('correct horse battery');
-    await org.getByTestId('signin-submit').click();
+    await signIn(org);
     await expect(org.getByTestId('labels-age_group')).toHaveValue('Youth, Adult');
     await org.getByTestId('labels-age_group').fill('Youth, Adult, Senior');
     await org.getByTestId('labels-save-age_group').click();
@@ -157,9 +155,7 @@ test('a pair published in turn, a typed adjustment, devices changed over, age gr
     await org.getByTestId('resolve-dialog').getByRole('button', { name: 'Cancel' }).click();
     // One of the tied leaves and another comes: as many as before, but not the same.
     const admin = await open(browser, laptop, '/admin');
-    await admin.getByTestId('signin-name').fill('organizer');
-    await admin.getByTestId('signin-password').fill('correct horse battery');
-    await admin.getByTestId('signin-submit').click();
+    await signIn(admin);
     await admin.getByTestId('nav-events').click();
     await admin.getByTestId('event-beg-cq-y').getByTestId('event-open').click();
     await admin.locator('[data-testid^="entry-beg-cq-y"][data-state="published"]').first().getByTestId('entry-withdraw').click();
@@ -255,9 +251,7 @@ test('undo, merging events, entry keys, failed checks, empty settings, an outage
 
     // ---- undoing the move of a published entry asks first, and can be left (13.4, 13.9) ----
     const org = await open(server.url + '/admin');
-    await org.getByTestId('signin-name').fill('organizer');
-    await org.getByTestId('signin-password').fill('correct horse battery');
-    await org.getByTestId('signin-submit').click();
+    await signIn(org);
     await org.getByTestId('nav-events').click();
     const card = async (key: string) => {
       if (!(await org.getByTestId('event-detail-' + key).count())) await org.getByTestId('event-' + key).getByTestId('event-open').click();
@@ -339,9 +333,7 @@ test('undo, merging events, entry keys, failed checks, empty settings, an outage
     await home.waitForTimeout(6000);
     await expect(home.getByTestId('notices').getByText('create the competition first')).toHaveCount(1);
     const setup = await open(empty.url + '/admin');
-    await setup.getByTestId('signin-name').fill('organizer');
-    await setup.getByTestId('signin-password').fill('correct horse battery');
-    await setup.getByTestId('signin-submit').click();
+    await signIn(setup);
     await setup.getByTestId('comp-name').fill('New Cup');
     await setup.getByTestId('comp-create').click();
     await expect(home.getByTestId('home-no-rings')).toHaveText('This competition has no rings yet.', { timeout: 15_000 });
@@ -417,9 +409,7 @@ test('a pair timed and audited apart, a rename undone, the last all-around event
     await head.getByTestId('publish-confirm').click();
     await expect(head.getByTestId('order-' + second)).toHaveAttribute('data-state', 'published');
     const org = await open('/admin');
-    await org.getByTestId('signin-name').fill('organizer');
-    await org.getByTestId('signin-password').fill('correct horse battery');
-    await org.getByTestId('signin-submit').click();
+    await signIn(org);
     await org.getByTestId('nav-audit').click();
     await org.getByTestId('audit-kind').selectOption('routine');
     await org.getByTestId('audit-id').selectOption(second);
@@ -581,9 +571,7 @@ test('an address changed while the organizer page opens is followed', async ({ b
       drawn.observe(document, { childList: true, subtree: true });
     });
     await page.goto(server.url + '/admin');
-    await page.getByTestId('signin-name').fill('organizer');
-    await page.getByTestId('signin-password').fill('correct horse battery');
-    await page.getByTestId('signin-submit').click();
+    await signIn(page);
     await expect(page).toHaveURL(/#roster$/);
     await expect(page.getByTestId('competitors')).toBeVisible();
   } finally {

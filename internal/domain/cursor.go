@@ -214,7 +214,7 @@ type cursorCommon struct {
 // navigate checks the common conditions and returns the ring's order, the
 // cursor and the index of the cursor's entry (-1 at the start).
 func (c *cursorCommon) begin(p *prep) ([]OrderedEntry, *Cursor, int, error) {
-	if err := requireActiveRing(p, c.Ring, "ring"); err != nil {
+	if err := requireActiveRing(p, c.Ring); err != nil {
 		return nil, nil, 0, err
 	}
 	if err := requireRingSeat(p, c.Ring); err != nil {

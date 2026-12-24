@@ -27,11 +27,11 @@ export interface Event { id: string; name: string; ruleset: RulesetRef; style?: 
 
 export interface Score {
   id: string; entry: string; panel: string; position: string; value: string;
-  seat?: string; device?: string; judge_name?: string; on_behalf?: string; reopened?: boolean; superseded?: string;
+  seat?: string; judge_name?: string; on_behalf?: string; reopened?: boolean; superseded?: string;
 }
 
 export interface Mark {
-  id: string; entry: string; panel: string; position: string; seat?: string; device?: string; judge_name?: string;
+  id: string; entry: string; panel: string; position: string; seat?: string; judge_name?: string;
   at: Instant; code?: string;
 }
 

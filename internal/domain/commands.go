@@ -223,7 +223,7 @@ func (c *RingCreate) prepare(p *prep) error {
 	if c.Key, err = assignKey(p, "rings", c.Key, ""); err != nil {
 		return err
 	}
-	if c.Order, err = placement(p, "rings", "1=1", nil, "", c.Place, "place"); err != nil {
+	if c.Order, err = placement(p, "rings", "1=1", nil, "", c.Place); err != nil {
 		return err
 	}
 	c.ID = p.newID()
@@ -281,7 +281,7 @@ func (c *RingUpdate) prepare(p *prep) error {
 		}
 	}
 	if c.Place != nil {
-		if c.Order, err = placement(p, "rings", "1=1", nil, c.ID, c.Place, "place"); err != nil {
+		if c.Order, err = placement(p, "rings", "1=1", nil, c.ID, c.Place); err != nil {
 			return err
 		}
 	}
@@ -462,7 +462,7 @@ func (c *EventCreate) prepare(p *prep) error {
 	if c.Ring, err = resolve(p, "rings", c.Ring, c.RingKey, "ring"); err != nil {
 		return err
 	}
-	if err := requireActiveRing(p, c.Ring, "ring"); err != nil {
+	if err := requireActiveRing(p, c.Ring); err != nil {
 		return err
 	}
 	def, err := p.model.rulesets.require(p.tx, c.Ruleset, "ruleset")
@@ -486,23 +486,23 @@ func (c *EventCreate) prepare(p *prep) error {
 	if c.Key, err = assignKey(p, "events", c.Key, ""); err != nil {
 		return err
 	}
-	if c.Order, err = placement(p, "events", "ring_id=?", []any{c.Ring}, "", c.Place, "place"); err != nil {
+	if c.Order, err = placement(p, "events", "ring_id=?", []any{c.Ring}, "", c.Place); err != nil {
 		return err
 	}
 	c.ID = p.newID()
 	return nil
 }
 
-func requireActiveRing(p *prep, id, field string) error {
+func requireActiveRing(p *prep, id string) error {
 	ring, err := GetRing(p.tx, id)
 	if err != nil {
 		return err
 	}
 	if ring == nil {
-		return reject(CodeNotFound, field, "no such ring")
+		return reject(CodeNotFound, "ring", "no such ring")
 	}
 	if ring.Status != StatusActive {
-		return reject(CodeWrongState, field, "ring %q is retired", ring.Name)
+		return reject(CodeWrongState, "ring", "ring %q is retired", ring.Name)
 	}
 	return nil
 }
@@ -653,7 +653,7 @@ func (c *EventUpdate) prepare(p *prep) error {
 	}
 	ring := cur.RingID
 	if c.Ring != nil && *c.Ring != cur.RingID {
-		if err := requireActiveRing(p, *c.Ring, "ring"); err != nil {
+		if err := requireActiveRing(p, *c.Ring); err != nil {
 			return err
 		}
 		if err := checkDestinationLayout(p, *c.Ring, ref, c.Confirm); err != nil {
@@ -662,7 +662,7 @@ func (c *EventUpdate) prepare(p *prep) error {
 		ring = *c.Ring
 	}
 	if c.Place != nil || ring != cur.RingID {
-		if c.Order, err = placement(p, "events", "ring_id=?", []any{ring}, c.ID, c.Place, "place"); err != nil {
+		if c.Order, err = placement(p, "events", "ring_id=?", []any{ring}, c.ID, c.Place); err != nil {
 			return err
 		}
 	}
@@ -775,7 +775,7 @@ func (c *EntryCreate) prepare(p *prep) error {
 	if c.Key, err = assignKey(p, "entries", c.Key, ""); err != nil {
 		return err
 	}
-	if c.Order, err = placement(p, "entries", "event_id=?", []any{c.Event}, "", c.Place, "place"); err != nil {
+	if c.Order, err = placement(p, "entries", "event_id=?", []any{c.Event}, "", c.Place); err != nil {
 		return err
 	}
 	c.ID = p.newID()
@@ -942,7 +942,7 @@ func (c *EntryUpdate) prepare(p *prep) error {
 		}
 	}
 	if c.Place != nil || moving {
-		if c.Order, err = placement(p, "entries", "event_id=?", []any{eventID}, c.ID, c.Place, "place"); err != nil {
+		if c.Order, err = placement(p, "entries", "event_id=?", []any{eventID}, c.ID, c.Place); err != nil {
 			return err
 		}
 	}

@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"tpz/internal/domain"
-	"tpz/internal/store"
 )
 
 // What the Phase 5 applications rely on beyond the Phase 4 protocol: the
@@ -269,8 +268,6 @@ func TestHeadJudgeCannotChangeEntries(t *testing.T) {
 		}
 	}
 }
-
-var _ = store.ActorSeat
 
 // The head judge's ring view carries the ring's pending auto-advance, and
 // only while that advance will move the ring (5.12): not for a judge, not

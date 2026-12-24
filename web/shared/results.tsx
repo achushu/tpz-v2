@@ -250,7 +250,7 @@ export function ExportBar(props: { token: string; events: EventStandings[]; allA
   const path = (event ? '/api/results.csv?event=' + encodeURIComponent(event) : '/api/results.csv') + (props.detail ? (event ? '&' : '?') + 'detail=1' : '');
   return (
     <div class="row-fields export-bar no-print" data-testid="export-bar">
-      <select value={event} onChange={(e) => setEvent((e.target as HTMLSelectElement).value)} data-testid="export-event">
+      <select value={event} onChange={(e) => setEvent(e.currentTarget.value)} data-testid="export-event">
         <option value="">{t('results.export.all')}</option>
         {props.events.map((es) => <option key={es.event.id} value={es.event.id}>{es.event.name}</option>)}
       </select>

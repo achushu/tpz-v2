@@ -3,9 +3,8 @@
 // setting on the page its effect shows on, the competition's status and its
 // commands in the header (19.10), the page the application opens on, and the
 // product's name as the way back to the home page (20.12).
-import { test, expect, type Page } from '@playwright/test';
-import { resolve } from 'node:path';
-import { Server, root } from './server';
+import { test, expect } from '@playwright/test';
+import { Server, openAdmin } from './server';
 
 const laptop = { width: 1366, height: 768 };
 
@@ -14,14 +13,7 @@ test('organizer: grouped pages, the System page, the status in the header and th
   const server = new Server(18200);
   const context = await browser.newContext({ viewport: laptop });
   try {
-    server.setup(resolve(root, 'examples', 'sample-competition.yaml'), [{ key: 'ring-1', judges: 10 }], {});
-    await server.start();
-    const page: Page = await context.newPage();
-    page.on('pageerror', (e) => console.log(`page error: ${e.message}`));
-    await page.goto(server.url + '/admin');
-    await page.getByTestId('signin-name').fill('organizer');
-    await page.getByTestId('signin-password').fill('correct horse battery');
-    await page.getByTestId('signin-submit').click();
+    const page = await openAdmin(server, context);
     const org = page.getByTestId('organizer');
     await expect(page.getByTestId('connection')).toHaveAttribute('data-state', 'connected', { timeout: 15_000 });
 
@@ -49,9 +41,16 @@ test('organizer: grouped pages, the System page, the status in the header and th
     // ---- System: backups, exports, compression, device health, the account, the update ----
     await page.getByTestId('nav-system').click();
     const system = page.getByTestId('system');
-    for (const card of ['backups', 'exports', 'compression', 'thresholds', 'account', 'update']) {
+    for (const card of ['backups', 'compression', 'thresholds', 'account', 'update']) {
       await expect(system.getByTestId(card), card).toBeVisible();
     }
+    // One card for the backups: a backup now, then the exports, then the settings.
+    const backups = system.getByTestId('backups');
+    await expect(backups.getByTestId('backup-now')).toHaveText('Back up now');
+    await expect(backups.getByRole('heading')).toHaveText(['Backups', 'Export', 'Settings']);
+    await expect(backups.getByTestId('export-file')).toHaveText('Competition setup');
+    await expect(backups.getByTestId('export-log')).toHaveText('Complete backup');
+    await expect(backups.getByRole('button', { name: 'Save' })).toHaveCount(1);
     await system.getByTestId('threshold-latency_degraded').fill('0.8');
     await system.getByTestId('thresholds-save').click();
     await expect(system.getByTestId('thresholds')).toContainText('Saved');

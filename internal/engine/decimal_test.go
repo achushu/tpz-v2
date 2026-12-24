@@ -103,7 +103,7 @@ func TestSumMeanExact(t *testing.T) {
 	}
 }
 
-func TestIncrementAndRange(t *testing.T) {
+func TestIncrement(t *testing.T) {
 	inc := d("0.05")
 	for v, want := range map[string]bool{"8.55": true, "8.50": true, "0": true, "8.52": false, "8.525": false, "10": true} {
 		if got := OnIncrement(d(v), inc); got != want {
@@ -112,12 +112,6 @@ func TestIncrementAndRange(t *testing.T) {
 	}
 	if OnIncrement(d("1"), decimal.Zero) {
 		t.Error("zero increment accepted")
-	}
-	lo, hi := d("0.00"), d("10.00")
-	for v, want := range map[string]bool{"0": true, "10": true, "5.55": true, "-0.01": false, "10.01": false} {
-		if got := InRange(d(v), lo, hi); got != want {
-			t.Errorf("InRange(%s) = %v", v, got)
-		}
 	}
 }
 

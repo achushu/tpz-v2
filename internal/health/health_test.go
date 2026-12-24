@@ -220,9 +220,6 @@ func TestUnseatedDevicesRaiseNoAlertsAndPauseSuppressesThem(t *testing.T) {
 	if len(m.Alerts()) != 0 || m.Status("seated").Rating != Good {
 		t.Errorf("paused: alerts %v rating %s", m.Alerts(), m.Status("seated").Rating)
 	}
-	if off, known := m.Offline("seated"); !known || off != 10*time.Hour {
-		t.Errorf("offline %v %v", off, known)
-	}
 	// Resume: the still-disconnected device now alerts.
 	m.SetPaused(false)
 	m.Tick()

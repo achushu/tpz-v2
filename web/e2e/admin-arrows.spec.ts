@@ -1,23 +1,15 @@
 // Rows that can be reordered (13.1, 13.2, 20.21): every one has both arrows,
 // and the one with nowhere to go, up on the first row and down on the last,
 // is disabled.
-import { test, expect, type Locator, type Page } from '@playwright/test';
-import { resolve } from 'node:path';
-import { Server, root } from './server';
+import { test, expect, type Locator } from '@playwright/test';
+import { Server, openAdmin } from './server';
 
 test('organizer: the first and last rows keep both arrows, one of them disabled', async ({ browser }) => {
   test.setTimeout(120_000);
   const server = new Server(18219);
   const context = await browser.newContext({ viewport: { width: 1366, height: 768 } });
   try {
-    server.setup(resolve(root, 'examples', 'sample-competition.yaml'), [{ key: 'ring-1', judges: 10 }], {});
-    await server.start();
-    const page: Page = await context.newPage();
-    page.on('pageerror', (e) => console.log(`page error: ${e.message}`));
-    await page.goto(server.url + '/admin#events/int-ds');
-    await page.getByTestId('signin-name').fill('organizer');
-    await page.getByTestId('signin-password').fill('correct horse battery');
-    await page.getByTestId('signin-submit').click();
+    const page = await openAdmin(server, context, '#events/int-ds');
     await expect(page.getByTestId('events')).toBeVisible();
 
     // Each row of a list has both arrows; only the first's up and the last's down are disabled.

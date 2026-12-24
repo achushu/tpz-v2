@@ -12,7 +12,7 @@ import { nameOf, t } from '../../shared/i18n';
 import { agreementWindow, codeHint, definition, findCode, findDeductionIn, headJudgeTables, nearMarks, rulesetsLoaded, styleGroupOf } from '../../shared/ruleset';
 import { CodeCard, CodeChart, ElementCard } from '../../shared/reference';
 import { Store, useStore } from '../../shared/store';
-import { Button, floorLabel } from '../../shared/ui';
+import { Button } from '../../shared/ui';
 import type { Definition, MarkTimeline, RingView, Routine } from '../../shared/types';
 
 export type Focus =
@@ -161,7 +161,6 @@ export function Reference(props: { ring: RingView }) {
   return (
     <div class="ref-head-judge" data-testid="reference">
       <div class="ref-head">
-        <b data-testid="ref-routine">{current.length > 1 && routine.floor ? floorLabel(routine.floor) : ''}</b>
         {body ? <Button class="small" onClick={() => setFocus(null)} testid="ref-clear">{t('ref.clear')}</Button> : null}
       </div>
       <div class="ref-scroll">

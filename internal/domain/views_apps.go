@@ -1,7 +1,6 @@
 package domain
 
 import (
-	"encoding/json"
 	"time"
 
 	"tpz/internal/engine"
@@ -374,5 +373,3 @@ func displayStandings(es *EventStandings) []DisplayStanding {
 	}
 	return out
 }
-
-var _ = json.Marshal

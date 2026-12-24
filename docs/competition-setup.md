@@ -148,10 +148,9 @@ competition's data. There are two ways to apply it, and they do the same thing.
 browser the program opened:
 
 1. Open **System** and find **Software update**.
-2. Choose the zip and press **Check package**. The server verifies every file in it and shows the
-   version, when it was built, and how many files it replaces, adds and removes. A damaged package, one
-   for another kind of machine, or one whose program could not open this competition is refused here,
-   with the reason, and nothing has changed.
+2. Choose the zip. The server verifies every file in it at once and shows the version and when it was
+   built. A damaged package, one for another kind of machine, or one whose program could not open this
+   competition is refused here, with the reason, and nothing has changed.
 3. Press **Update and restart** and confirm. The server stops, installs the package and starts again in
    the same terminal window, on the same address. Every device shows *disconnected* for a short time,
    reconnects by itself and loads the new version; the rings are where they were (17.2, 17.3).
@@ -179,10 +178,10 @@ folder `.update`. To put it back, stop the server and run in the installation's 
 
     tpz.exe update -rollback
 
-If the newer version converted the competition's database to a newer format, the copy of the database
-from before the update is restored with it — but only while nothing was accepted since. Once the
-competition has taken a command under the newer version, going back is refused and the newer version
-stays, because the older one could not open the competition without losing that work.
+**A new version may not open the competitions of an older one.** Each version reads one database format,
+and an update that reads another than the installation's competition is stored in is refused. To start a new
+competition with it, stop the server, move the folder `competition` somewhere safe and run `update.bat`. Keep
+the zip of the old version with that folder: the old competition and its backups open with that version.
 
 Do not copy an update over the installation by hand any more, and never replace or mirror the
 installation folder: the competition's data lives inside it.

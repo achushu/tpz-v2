@@ -351,13 +351,6 @@ func Logout(q DB, token string) error {
 	return nil
 }
 
-// Sessions counts a user's open sessions.
-func Sessions(q DB, user string) (int, error) {
-	var n int
-	err := q.QueryRow("SELECT count(*) FROM sessions WHERE user=?", user).Scan(&n)
-	return n, err
-}
-
 // credential reads the account a name signs in to and its password hash;
 // both are empty, with no error, when no account has the name.
 func credential(q DB, name string) (user, hash string, err error) {

@@ -20,10 +20,11 @@ func (r *ringFixture) judged(n int) string {
 	seat := r.seats[fmt.Sprintf("Judge %d", n)]
 	var out []string
 	r.read(func(tx *sql.Tx) error {
-		v, err := r.m.BuildJudgedView(tx, r.ring, &seat)
+		s, err := r.m.ReadJudged(tx, r.ring)
 		if err != nil {
 			return err
 		}
+		v := s.View(&seat)
 		if v.Events == nil {
 			r.t.Error("the events are null, not an empty list")
 		}

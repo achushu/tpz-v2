@@ -70,10 +70,10 @@ export function AuditPage(props: { part?: string }) {
       <section class="card">
         <div class="row-fields">
           <h2>{t('org.audit.title')}</h2>
-          <select value={kind} onChange={(e) => choose((e.target as HTMLSelectElement).value as Kind, '')} data-testid="audit-kind">
+          <select value={kind} onChange={(e) => choose(e.currentTarget.value as Kind, '')} data-testid="audit-kind">
             {kinds.map((k) => <option key={k} value={k}>{t('org.audit.' + k)}</option>)}
           </select>
-          <select value={id} onChange={(e) => choose(kind, (e.target as HTMLSelectElement).value)} data-testid="audit-id">
+          <select value={id} onChange={(e) => choose(kind, e.currentTarget.value)} data-testid="audit-id">
             <option value="">—</option>
             {flat.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
             {grouped.filter((g) => g.options.length).map((g) => <optgroup key={g.label} label={g.label}>{g.options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</optgroup>)}

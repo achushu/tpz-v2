@@ -130,10 +130,9 @@ Do this on the server machine's own browser. Other devices are refused, so that 
 the venue's network cannot replace the program.
 
 1. In the organizer application, open **System** and find **Software update**.
-2. Choose the package's zip and press **Check package**. The server verifies every file and shows the
-   version, when it was built and how many files it replaces, adds and removes. A damaged package, one
-   for another kind of machine, or one whose program could not open this competition is refused here,
-   and nothing has changed.
+2. Choose the package's zip. The server verifies every file at once and shows the version and when it was
+   built. A damaged package, one for another kind of machine, or one whose program could not open this
+   competition is refused here, and nothing has changed.
 3. Press **Update and restart** and confirm. The server installs the package and starts again in the
    same terminal window, on the same address. The devices show *disconnected* for a moment, reconnect
    and load the new version by themselves, and every ring is where it was.
@@ -169,7 +168,7 @@ tpz.exe update -rollback
 ```
 
 [docs/competition-setup.md](docs/competition-setup.md#updating-the-program) has the rest, including what
-happens to the competition's database when a new version changes its format.
+to do when a new version cannot open the competitions of the old one.
 
 ## Building from source
 

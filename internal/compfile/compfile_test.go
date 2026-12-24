@@ -167,38 +167,6 @@ func TestWriteThenReadRoundTrips(t *testing.T) {
 	}
 }
 
-func TestEarlierVersionIsUpgradedInMemory(t *testing.T) {
-	// Pretend version 1 is old: a version-0 file gains a field on the way in.
-	saved := upgrades[0]
-	upgrades[0] = func(m map[string]any) error {
-		if _, ok := m["source"]; !ok {
-			m["source"] = "upgraded from version 0"
-		}
-		return nil
-	}
-	defer func() {
-		if saved == nil {
-			delete(upgrades, 0)
-		} else {
-			upgrades[0] = saved
-		}
-	}()
-	// Version 0 is below the schema's minimum, so the upgrade must run first.
-	doc, ps := parseVersion(t, 0)
-	if len(ps) > 0 {
-		t.Fatalf("upgrade: %v", ps)
-	}
-	if doc.ReadVersion != 0 || doc.File.Version != Version || doc.File.Source != "upgraded from version 0" {
-		t.Errorf("upgraded %+v", doc.File)
-	}
-}
-
-func parseVersion(t *testing.T, v int) (*Document, Problems) {
-	// The parse hook sees the version before the schema's minimum applies.
-	src := fmt.Sprintf("format: tpz-competition\nversion: %d\nrings: [{key: r, name: R}]\n", v)
-	return Parse([]byte(src))
-}
-
 func TestStoreContextSeesTheCompetition(t *testing.T) {
 	ctx := context.Background()
 	w := domaintest.New(t, nil)

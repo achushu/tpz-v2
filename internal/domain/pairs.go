@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"time"
-
-	"tpz/internal/store"
 )
 
 // Floor positions of a pair (23.4).
@@ -95,7 +93,7 @@ func (c *PairForm) Kind() string   { return "pair.form" }
 func (c *PairForm) Target() string { return c.Ring }
 
 func (c *PairForm) prepare(p *prep) error {
-	if err := requireActiveRing(p, c.Ring, "ring"); err != nil {
+	if err := requireActiveRing(p, c.Ring); err != nil {
 		return err
 	}
 	if err := requireRingSeat(p, c.Ring); err != nil {
@@ -328,5 +326,3 @@ func StillToShow(queue []QueuedResult, resultTime time.Duration) []QueuedResult 
 func ClearDisplayQueue(tx *sql.Tx, ringID string) error {
 	return exec(tx, "DELETE FROM display_queue WHERE ring_id=?", ringID)
 }
-
-var _ = store.ActorSeat

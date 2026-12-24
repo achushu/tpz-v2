@@ -3,9 +3,7 @@ package gateway
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
-	"strconv"
 	"time"
 
 	"tpz/internal/auth"
@@ -33,15 +31,16 @@ type resetRequest struct {
 // (16.6) and the audit trail names who did it (18.1).
 func (g *Server) serveReset(w http.ResponseWriter, r *http.Request) {
 	var c resetRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&c); err != nil || c.ID == "" {
-		writeError(w, http.StatusBadRequest, "an identifier and the password expected")
+	const expected = "an identifier and the password expected"
+	if !readBodyUpTo(w, r, &c, smallBody, expected) {
+		return
+	}
+	if c.ID == "" {
+		writeError(w, http.StatusBadRequest, expected)
 		return
 	}
 	host := remoteHost(r.RemoteAddr)
-	if ok, wait := g.signIns.Allow(host, time.Now()); !ok {
-		seconds := int(wait/time.Second) + 1
-		w.Header().Set("Retry-After", strconv.Itoa(seconds))
-		writeError(w, http.StatusTooManyRequests, fmt.Sprintf("too many passwords from this device were wrong; try again in %d seconds", seconds))
+	if !g.mayTryPassword(w, host, time.Now(), "too many passwords from this device were wrong") {
 		return
 	}
 	user, _ := r.Context().Value(userKey{}).(string)

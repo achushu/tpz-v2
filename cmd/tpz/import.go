@@ -6,9 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"tpz/internal/domain"
 	"tpz/internal/importer"
-	"tpz/internal/store"
 )
 
 // importFile imports a competition file into a location through the task 11
@@ -32,15 +30,11 @@ func importFile(args []string) int {
 		return fail(err)
 	}
 	ctx := context.Background()
-	model := domain.New(nil, nil)
-	s, err := store.Open(*location, model, nil)
+	s, model, req, err := openForCommand(*location, "import/"+fs.Arg(0))
 	if err != nil {
 		return fail(err)
 	}
 	defer s.Close()
-	// A fresh identifier each time: a corrected file imported from the same
-	// path is a new import, not a retry of the first (2.6, 16.6).
-	req := domain.Request{ID: "import/" + fs.Arg(0) + "/" + model.NewID(), Actor: store.Actor{Kind: store.ActorUser, ID: "command-line"}}
 	preview, _, err := importer.Apply(ctx, s, model, req, src, importer.Options{ContinueWithErrors: *cont})
 	if preview != nil {
 		for _, p := range preview.Problems {

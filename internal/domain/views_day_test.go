@@ -211,7 +211,7 @@ func resultAlone(q DB, m *Model, opts DisplayOptions, qr QueuedResult) DisplayRe
 		if calc == nil {
 			continue
 		}
-		dr.Deductions, dr.Adjustments = m.displayDeductions(q, &rec)
+		dr.Deductions, dr.Adjustments = countedAgainst(calc)
 		if opts.ShowScores {
 			dr.Scores = displayScores(calc, rec.ID, opts.RandomizeScores)
 		}

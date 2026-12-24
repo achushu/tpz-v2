@@ -103,10 +103,10 @@ func TestRingSeatsAndLayoutProposal(t *testing.T) {
 }
 
 func TestLayoutEditsAndPositionResolution(t *testing.T) {
-	f, seats, iw, us := seated(t, 6)
+	f, _, iw, us := seated(t, 6)
 	c := f.competitor("c", "Wei Zhang")
-	iwEntry := f.do(&EntryCreate{Event: iw, Competitor: c})
-	usEntry := f.do(&EntryCreate{Event: us, Competitor: c})
+	f.do(&EntryCreate{Event: iw, Competitor: c})
+	f.do(&EntryCreate{Event: us, Competitor: c})
 
 	// An edit giving panel A two positions is refused with minimum and sizes.
 	bad := map[int]Assignment{1: {"A", 1}, 2: {"A", 2}, 3: {"B", 1}, 4: {"C", 1}, 5: {"C", 2}, 6: {"C", 3}}
@@ -127,37 +127,16 @@ func TestLayoutEditsAndPositionResolution(t *testing.T) {
 	edit[7] = Assignment{"B", 1}
 	f.do(&LayoutSet{Ring: f.ring, Ruleset: iwuf, Assignments: edit})
 
-	j1, j4, j7 := seats["Judge 1"], seats["Judge 4"], Seat{}
 	f.read(func(tx *sql.Tx) error {
-		for _, s := range mustList(ListSeats(tx, f.ring)) {
-			if s.Label() == "Judge 7" {
-				j7 = s
-			}
-		}
 		l, _ := LayoutFor(tx, f.m.Rulesets(), f.ring, iwuf)
 		if !l.Edited || !l.Valid || l.Assignments[1].String() != "C1" || l.Assignments[4].String() != "A1" {
 			t.Errorf("edited layout %+v", l)
 		}
-		// Resolution per routine: the same seat is C1 for the IWUF entry and
-		// score1 for the USWU entry (4.4 needs no command).
-		a, ev, err := PositionFor(tx, f.m.Rulesets(), j1, iwEntry)
-		if err != nil || a.String() != "C1" || ev.ID != iw {
-			t.Errorf("Judge 1 on IWUF: %v %v %v", a, ev, err)
-		}
-		a, _, _ = PositionFor(tx, f.m.Rulesets(), j1, usEntry)
-		if a.String() != "score1" {
-			t.Errorf("Judge 1 on USWU: %v", a)
-		}
-		a, _, _ = PositionFor(tx, f.m.Rulesets(), j7, usEntry)
-		if !a.Standby() {
-			t.Errorf("Judge 7 on USWU: %v", a)
-		}
-		a, _, _ = PositionFor(tx, f.m.Rulesets(), seats["Head judge"], iwEntry)
-		if !a.Standby() {
-			t.Errorf("head judge has a panel position %v", a)
-		}
-		if _, _, err := PositionFor(tx, f.m.Rulesets(), j4, "nope"); err == nil {
-			t.Error("unknown routine resolved")
+		// The same seats under the other ruleset of the ring, whose layout is
+		// the proposed one (4.4 needs no command).
+		l, _ = LayoutFor(tx, f.m.Rulesets(), f.ring, uswu)
+		if l.Assignments[1].String() != "score1" || !l.Assignments[7].Standby() {
+			t.Errorf("layout under the other ruleset %+v", l)
 		}
 		// The join screen names each judge seat's position under the layout
 		// of the event the ring starts with (4.7); other seats have none.

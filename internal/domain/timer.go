@@ -96,22 +96,11 @@ func init() {
 // requireTimable checks that an entry is a current, unpublished routine
 // whose ring the sender's seat is in. It returns the entry.
 func requireTimable(p *prep, entryID string) (*Entry, error) {
-	current, entry, err := IsCurrent(p.tx, entryID)
+	entry, err := requireOnFloor(p, entryID,
+		"the routine is not the ring's current one",
+		"the routine is published; reopen it first")
 	if err != nil {
 		return nil, err
-	}
-	if entry == nil {
-		return nil, reject(CodeNotFound, "entry", "no such routine")
-	}
-	if !current {
-		return nil, reject(CodeWrongState, "entry", "the routine is not the ring's current one")
-	}
-	r, err := GetRoutine(p.tx, entryID)
-	if err != nil {
-		return nil, err
-	}
-	if r == nil || r.State == RoutinePublished {
-		return nil, reject(CodeWrongState, "entry", "the routine is published; reopen it first")
 	}
 	event, err := GetEvent(p.tx, entry.EventID)
 	if err != nil {

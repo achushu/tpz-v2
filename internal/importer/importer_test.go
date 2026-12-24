@@ -330,6 +330,81 @@ func eventsFile(events ...string) string {
 	return b.String()
 }
 
+// entriesFile is a competition file of ring 1 with events a and b and the given
+// entries, each written "<event key>/<entry key>", in that order. Every entry
+// has a competitor of its own.
+func entriesFile(entries ...string) string {
+	var competitors, records strings.Builder
+	for _, e := range entries {
+		event, key, _ := strings.Cut(e, "/")
+		fmt.Fprintf(&competitors, "  - { key: c-%s, name: \"Competitor %s\" }\n", key, key)
+		fmt.Fprintf(&records, "  - { key: %s, event: %s, competitor: c-%s }\n", key, event, key)
+	}
+	return strings.Replace(eventsFile("ring-1/a", "ring-1/b"), "competitors:\n", "competitors:\n"+competitors.String(), 1) + "entries:\n" + records.String()
+}
+
+// eventEntries is an event's entries in running order, by record key.
+func (f *fixture) eventEntries(eventKey string) string {
+	f.t.Helper()
+	var out string
+	f.read(func(tx *sql.Tx) error {
+		ev, err := domain.IDByKey(tx, "events", eventKey)
+		if err != nil {
+			return err
+		}
+		list, err := domain.ListEntries(tx, ev)
+		out = keys(list)
+		return err
+	})
+	return out
+}
+
+// An entry's place is found among the entries that are in its event now, not
+// among those the file moves there later or leaves where they are.
+func TestEntryMovedToAnotherEventTakesItsPlaceInTheFile(t *testing.T) {
+	for _, c := range []struct {
+		name          string
+		before, after []string
+		a, b          string
+	}{
+		{"a new entry before one moving in", []string{"b/x"}, []string{"a/n", "a/x"}, "n x", ""},
+		{"one moving in before one that is there", []string{"a/y", "b/x"}, []string{"a/x", "a/y"}, "x y", ""},
+		{"a new entry, one moving in and one that is there", []string{"a/y", "b/x"}, []string{"a/n", "a/x", "a/y"}, "n x y", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.apply(entriesFile(c.before...), Options{})
+			f.apply(entriesFile(c.after...), Options{})
+			if a, b := f.eventEntries("a"), f.eventEntries("b"); a != c.a || b != c.b {
+				t.Errorf("event a %q, event b %q; want %q and %q", a, b, c.a, c.b)
+			}
+			if p, entries := f.apply(entriesFile(c.after...), Options{}); len(entries) != 0 {
+				t.Errorf("second import changed %d things:\n%s", len(entries), summary(p))
+			}
+		})
+	}
+}
+
+// An entry that a conflict leaves in its old event is passed over when the
+// entries after it are placed.
+func TestEntryAfterOneThatIsNotMoved(t *testing.T) {
+	f := newFixture(t)
+	f.apply(entriesFile("a/y", "b/x"), Options{})
+	saved := domain.RoutineHasInputs
+	defer func() { domain.RoutineHasInputs = saved }()
+	domain.RoutineHasInputs = func(q domain.DB, entryID string) (bool, error) {
+		e, err := domain.GetEntry(q, entryID)
+		return e != nil && e.Key == "x", err
+	}
+	p, _ := f.apply(entriesFile("a/x", "a/n", "a/y"), Options{})
+	if p.Counts[Conflict] != 1 {
+		t.Errorf("preview:\n%s", summary(p))
+	}
+	if a, b := f.eventEntries("a"), f.eventEntries("b"); a != "n y" || b != "x" {
+		t.Errorf("event a %q, event b %q", a, b)
+	}
+}
+
 // seat gives a ring its seats, five judges, and returns the ring's server
 // identifier and its head judge's seat.
 func (f *fixture) seat(ringKey string) (ring, head string) {

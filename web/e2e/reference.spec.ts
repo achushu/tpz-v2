@@ -2,25 +2,15 @@
 // judge's chart of the codes that apply to the routine's event style (8.11),
 // in a sidebar the judge shows and hides, on a tablet in landscape and on one
 // in portrait, where it takes the whole screen.
-import { test, expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
-import { Server, joinInfo, root, scenario, type JoinInfo } from './server';
+import { Server, device, joinInfo, root, scenario, type Device, type JoinInfo } from './server';
 
 const tablet = { width: 1024, height: 768 };
 const portrait = { width: 768, height: 1024 };
 const laptop = { width: 1366, height: 768 };
 // Wide enough for the head judge's reference beside the cards (1480 px).
 const desk = { width: 1600, height: 900 };
-
-interface Device { context: BrowserContext; page: Page }
-
-async function device(browser: Browser, name: string, viewport: { width: number; height: number }, url: string): Promise<Device> {
-  const context = await browser.newContext({ viewport });
-  const page = await context.newPage();
-  page.on('pageerror', (e) => console.log(`[${name}] page error: ${e.message}`));
-  await page.goto(url);
-  return { context, page };
-}
 
 const rings = ['ring-1', 'ring-2', 'ring-3', 'ring-4', 'ring-5'].map((key) => ({ key, judges: 4, timekeeper: false })).concat([{ key: 'ring-6', judges: 10, timekeeper: false }]);
 

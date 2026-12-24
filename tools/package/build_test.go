@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"tpz/internal/repo"
 )
 
 // counter makes a folder with the build number's file in it.
@@ -52,7 +54,7 @@ func TestNextBuild(t *testing.T) {
 
 // TestBuildNumberInTheRepository: the committed file holds a number.
 func TestBuildNumberInTheRepository(t *testing.T) {
-	root, err := repoRoot()
+	root, err := repo.Root()
 	if err != nil {
 		t.Fatal(err)
 	}

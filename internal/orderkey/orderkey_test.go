@@ -57,11 +57,7 @@ func TestValid(t *testing.T) {
 	}
 }
 
-func TestSequence(t *testing.T) {
-	keys := Sequence(100)
-	if len(keys) != 100 || !Sorted(keys) {
-		t.Errorf("Sequence(100) not sorted: %v", keys)
-	}
+func TestSorted(t *testing.T) {
 	if !Sorted([]string{"a0", "a1"}) || Sorted([]string{"a1", "a0"}) || Sorted([]string{"a0", "a0"}) {
 		t.Error("Sorted")
 	}
@@ -104,11 +100,14 @@ func TestInsertionOrderIsPreserved(t *testing.T) {
 // Appending, prepending and inserting at the same spot over and over keep
 // keys short enough to be practical.
 func TestKeysStayShort(t *testing.T) {
-	keys := Sequence(5000)
-	if l := len(keys[len(keys)-1]); l > 4 {
-		t.Errorf("after 5000 appends the key is %d bytes: %s", l, keys[len(keys)-1])
-	}
 	k := ""
+	for i := 0; i < 5000; i++ {
+		k = Between(k, "")
+	}
+	if len(k) > 4 {
+		t.Errorf("after 5000 appends the key is %d bytes: %s", len(k), k)
+	}
+	k = ""
 	for i := 0; i < 5000; i++ {
 		k = Between("", k)
 	}

@@ -5,11 +5,11 @@
 // soon as it is chosen (18.1), a competitor found by a search and entered
 // from the roster, an entry moved straight to its place (13.1, 13.2), and a
 // device's actions in the row under its own (19.7).
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { Server, joinInfo, root } from './server';
+import { join } from 'node:path';
+import { Server, joinInfo, openAdmin } from './server';
 
 const laptop = { width: 1366, height: 768 };
 
@@ -19,14 +19,7 @@ test('organizer: getting ready, import in steps, badges, links between records, 
   const context = await browser.newContext({ viewport: laptop });
   const tablet = await browser.newContext({ viewport: { width: 1024, height: 768 } });
   try {
-    server.setup(resolve(root, 'examples', 'sample-competition.yaml'), [{ key: 'ring-1', judges: 10 }], {});
-    await server.start();
-    const page: Page = await context.newPage();
-    page.on('pageerror', (e) => console.log(`page error: ${e.message}`));
-    await page.goto(server.url + '/admin');
-    await page.getByTestId('signin-name').fill('organizer');
-    await page.getByTestId('signin-password').fill('correct horse battery');
-    await page.getByTestId('signin-submit').click();
+    const page = await openAdmin(server, context);
     const org = page.getByTestId('organizer');
     await expect(page.getByTestId('connection')).toHaveAttribute('data-state', 'connected', { timeout: 15_000 });
     const ring1 = (await joinInfo(server.url)).rings.find((r) => r.name === 'Ring 1')!;

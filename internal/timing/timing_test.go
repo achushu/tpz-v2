@@ -111,7 +111,7 @@ func (f *fixture) publish(entries []string, timed time.Duration) {
 
 func (f *fixture) page() *Page {
 	f.t.Helper()
-	p, err := Build(ctx, f.Store, f.Model, f.clock.now)
+	p, err := Build(ctx, f.Store, f.clock.now)
 	if err != nil {
 		f.t.Fatal(err)
 	}

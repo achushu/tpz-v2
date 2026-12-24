@@ -195,7 +195,7 @@ export function MarkGraph(props: {
               {r.marks.map((m) => (
                 <span key={m.id} class={`mg-mark ${m.code ? 'coded' : 'uncoded'} ${props.onFocus ? 'clickable' : ''} ${props.focused && props.focused.mark === m.id ? 'focused' : ''}`} style={{ left: x(m.offset) }} title={markClock(m.offset, !tl.timed)}
                   onClick={props.onFocus ? () => props.onFocus!({ mark: m.id }) : undefined}
-                  data-testid="mark-point" data-code={m.code || ''} data-offset-ms={Math.round(m.offset / 1e6)}>
+                  data-testid="mark-point" data-code={m.code || ''} data-offset-ms={Math.trunc(m.offset / 1e6)}>
                   {m.code ? <b style={r.row[m.id] ? { bottom: (26 + r.row[m.id] * ROW) + 'px' } : undefined} data-row={r.row[m.id]}>{m.code}</b> : null}<i />
                 </span>
               ))}

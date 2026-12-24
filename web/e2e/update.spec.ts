@@ -13,7 +13,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { binary } from './server';
+import { binary, signIn } from './server';
 
 const program = process.platform === 'win32' ? 'tpz.exe' : 'tpz';
 const goos = process.platform === 'win32' ? 'windows' : process.platform;
@@ -119,9 +119,7 @@ test('organizer: update the program from the System page', async ({ browser }) =
     page.on('pageerror', (e) => console.log(`page error: ${e.message}`));
     await page.goto(url + '/admin#system');
     await expect(page.getByTestId('first-start')).toBeVisible();
-    await page.getByTestId('signin-name').fill('organizer');
-    await page.getByTestId('signin-password').fill('correct horse battery');
-    await page.getByTestId('signin-submit').click();
+    await signIn(page);
     await expect(page.getByTestId('organizer')).toBeVisible();
     await expect(page.getByTestId('connection')).toHaveAttribute('data-state', 'connected', { timeout: 15_000 });
 
@@ -129,20 +127,18 @@ test('organizer: update the program from the System page', async ({ browser }) =
     const card = page.getByTestId('update');
     await expect(card).toBeVisible();
     await expect(card.getByTestId('update-last')).toHaveCount(0);
-    await expect(card.getByTestId('update-check')).toBeDisabled();
+    await expect(card.getByTestId('update-preview')).toHaveCount(0);
 
-    // ---- a damaged package is refused with the reason (1.8) ----
+    // ---- a package is checked as soon as it is chosen; a damaged one is refused with the reason (1.8) ----
     await card.getByTestId('update-file').setInputFiles(damaged);
-    await card.getByTestId('update-check').click();
     await expect(card.getByTestId('update-message')).toContainText('does not match its checksum');
     await expect(card.getByTestId('update-preview')).toHaveCount(0);
 
-    // ---- the good package: what it is and what it changes (1.9) ----
+    // ---- the good package: its version beside the installed one (1.9) ----
     await card.getByTestId('update-file').setInputFiles(good);
-    await card.getByTestId('update-check').click();
     await expect(card.getByTestId('update-version')).toContainText('v-e2e-2');
     await expect(card.getByTestId('update-version')).toContainText('v-e2e-1');
-    await expect(card.getByTestId('update-changes')).toContainText('Files replaced: 1, added: 1, removed: 1');
+    await expect(card.getByTestId('update-message')).toHaveText('');
     // The package says nothing of its store format: a copy of the database is promised (1.10).
     await expect(card.getByTestId('update-unknown-format')).toBeVisible();
     await expect(card.getByTestId('update-older')).toHaveCount(0);
@@ -156,8 +152,7 @@ test('organizer: update the program from the System page', async ({ browser }) =
     // The page asks until the server is back, shows the outcome and loads
     // the applications again; the session and the connection come through.
     await expect(page.getByTestId('update-last')).toHaveAttribute('data-outcome', 'updated', { timeout: 120_000 });
-    await expect(page.getByTestId('update-last')).toContainText('from version v-e2e-1 to v-e2e-2');
-    await expect(page.getByTestId('update-previous')).toContainText('v-e2e-1');
+    await expect(page.getByTestId('update-last')).toHaveText(/^Last update \(.+\): v-e2e-1 -> v-e2e-2\. To go back to v-e2e-1, stop the server and run: tpz update -rollback$/);
     await expect(page.getByTestId('connection')).toHaveAttribute('data-state', 'connected', { timeout: 30_000 });
     await expect(page.getByTestId('organizer')).toBeVisible();
 

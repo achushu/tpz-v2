@@ -313,15 +313,6 @@ func (e *CodeEntry) LimitFor(styleGroup string) *decimal.Decimal {
 	return e.Limit
 }
 
-// TechniqueFor returns the technique names for a style group, falling back
-// to the general entry's; empty where the rules name no technique.
-func (e *CodeEntry) TechniqueFor(styleGroup string) map[string]string {
-	if v, ok := e.ByStyle[styleGroup]; ok && len(v.Technique) > 0 {
-		return v.Technique
-	}
-	return e.Technique
-}
-
 // ShortFor returns the code's short name for a style group, language by
 // language: the group's own before the general one. It is empty where the
 // table gives none, and holds only the languages the table wrote: a screen

@@ -32,6 +32,7 @@ import (
 	"strings"
 	"time"
 
+	"tpz/internal/repo"
 	"tpz/internal/store"
 )
 
@@ -72,7 +73,7 @@ func main() {
 	flag.StringVar(&o.version, "version", "", "the version stamped into the binary (default "+release+"-b<the next build number>)")
 	flag.BoolVar(&o.zip, "zip", false, "also write <out>.zip")
 	flag.Parse()
-	root, err := repoRoot()
+	root, err := repo.Root()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -93,28 +94,9 @@ func main() {
 	}
 }
 
-// repoRoot finds the repository: the folder holding go.mod.
-func repoRoot() (string, error) {
-	dir, err := os.Getwd()
-	if err != nil {
-		return "", err
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			return dir, nil
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return "", fmt.Errorf("go.mod not found above %s", dir)
-		}
-		dir = parent
-	}
-}
-
 // manifest describes the package. StoreFormat is the store format the
 // packaged program writes: updating an installation (internal/update) reads
-// it to tell whether the program can open a competition and whether it will
-// convert one (1.10). Build is the build number, absent when -version named
+// it to tell whether the program can open a competition (1.10). Build is the build number, absent when -version named
 // the version. Commit is the commit checked out when the package was built and
 // Modified says that the tree held changes beyond it; both are absent when the
 // source is not a git checkout.
