@@ -385,3 +385,252 @@ test('the head judge\'s reference: what was last clicked, and the codes beside a
     await server.stop();
   }
 });
+
+test('the card of a mark on the head judge\'s time graph: what is near it, and a deduction added from it', async ({ browser }) => {
+  test.setTimeout(240_000);
+  const server = new Server(18166);
+  server.setup(scenario('reference.yaml'), rings);
+  await server.start();
+  const devices: Device[] = [];
+  try {
+    const info: JoinInfo = await joinInfo(server.url);
+    const ring = info.rings.find((r) => r.name === 'Ring 1')!;
+    const url = (seat: { id: string }, path = '/') => `${server.url}${path}?ring=${ring.id}&seat=${seat.id}`;
+    const head = await device(browser, 'head', laptop, url(ring.seats.find((s) => s.kind === 'head')!, '/head'));
+    devices.push(head);
+    const h = head.page;
+    await expect(h.getByTestId('head')).toBeVisible();
+    const judges: Page[] = [];
+    for (const position of ['A1', 'A2', 'A3']) {
+      const d = await device(browser, position, tablet, url(ring.seats.find((s) => s.position === position)!));
+      devices.push(d);
+      await expect(d.page.getByTestId('marks')).toBeVisible({ timeout: 15_000 });
+      judges.push(d.page);
+    }
+    const [a1, a2, a3] = judges;
+    const mark = async (j: Page, code?: string) => {
+      await j.getByTestId('mark').click();
+      if (code) await j.locator('[data-testid="mark-row"][data-coded="false"]').getByTestId('mark-code').fill(code);
+    };
+    // A3's mark has no code and nothing near it; A1's 72 and A2's 70A are within the window of each
+    // other; A1's 68 is the last.
+    await mark(a3);
+    await h.waitForTimeout(3_500);
+    await mark(a1, '72');
+    await mark(a2, '70A');
+    await h.waitForTimeout(3_500);
+    await mark(a1, '68');
+
+    const graph = h.getByTestId('mark-graph-A');
+    const card = h.getByTestId('mark-card');
+    const add = card.getByTestId('mark-card-add');
+    const remove = card.getByTestId('mark-card-remove');
+    const badges = graph.getByTestId('head-deduction');
+    const point = (position: string, code: string) => h.getByTestId('mark-lane-' + position).locator(`[data-testid="mark-point"][data-code="${code}"]`);
+    const open = async (position: string, code: string) => { await point(position, code).locator('i').click(); await expect(card).toBeVisible(); };
+    // The card is inside the graph and clear of its mark's circle.
+    const placed = async (position: string, code: string) => {
+      const box = (await graph.locator('.mg-body').boundingBox())!;
+      const c = (await card.boundingBox())!;
+      const m = (await point(position, code).locator('i').boundingBox())!;
+      expect(c.x).toBeGreaterThanOrEqual(box.x - 1);
+      expect(c.x + c.width).toBeLessThanOrEqual(box.x + box.width + 1);
+      expect(c.x + c.width <= m.x || c.x >= m.x + m.width).toBe(true);
+    };
+    await expect(graph.getByTestId('mark-point')).toHaveCount(4);
+    await expect(point('A1', '68')).toHaveCount(1);
+    await expect(h.getByTestId('components')).toContainText('A: 7B');
+    await expect(graph.locator('.mg-legend')).toContainText('Added by you');
+    await expect(graph.locator('.mg-legend')).not.toContainText('timer');
+    // The judge's own graph has nothing of the head judge's.
+    await expect(a1.locator('.mg-legend')).toBeVisible();
+    await expect(a1.locator('.mg-legend')).not.toContainText('Added by you');
+    await expect(a1.locator('.mg-mark.clickable')).toHaveCount(0);
+
+    // ---- opened, and closed in each way ----
+    await expect(card).toHaveCount(0);
+    await open('A1', '72');
+    await expect(card.getByTestId('mark-card-code')).toHaveText('72');
+    await expect(card).toContainText('Fall');
+    await expect(card).toContainText('Marks within 3 s');
+    expect(await card.getByTestId('ref-mark').evaluateAll((els) => els.map((e) => e.getAttribute('data-position') + ':' + e.getAttribute('data-code')).join(' '))).toBe('A2:70A');
+    await expect(card.getByTestId('mark-card-waiting')).toHaveText('Not done yet: A1, A2, A3');
+    await expect(card.getByTestId('mark-card-already')).toHaveCount(0);
+    await expect(add).toHaveText('Add deduction');
+    await expect(point('A1', '72')).toHaveClass(/focused/);
+    await placed('A1', '72');
+    await shot(h, 'card');
+    await h.keyboard.press('Escape');
+    await expect(card).toHaveCount(0);
+    await expect(point('A1', '72')).not.toHaveClass(/focused/);
+    await open('A1', '72');
+    await point('A1', '72').locator('i').click();
+    await expect(card).toHaveCount(0);
+    // The reference is hidden, so nothing is left on the mark.
+    await expect(point('A1', '72')).not.toHaveClass(/focused/);
+    await open('A1', '72');
+    await card.getByTestId('mark-card-close').click();
+    await expect(card).toHaveCount(0);
+    await open('A1', '72');
+    await h.getByTestId('result-title').click();
+    await expect(card).toHaveCount(0);
+    // From one mark to another it moves. It is inside the graph beside the first mark and the last.
+    await open('A1', '72');
+    await open('A2', '70A');
+    await expect(card.getByTestId('mark-card-code')).toHaveText('70A');
+    await h.keyboard.press('Escape');
+    await open('A1', '68');
+    await expect(card.getByTestId('mark-card-code')).toHaveText('68');
+    await expect(card).toContainText('None');
+    await placed('A1', '68');
+    await h.keyboard.press('Escape');
+    await open('A3', '');
+    await expect(card).toContainText('This mark has no code yet');
+    await expect(add).toHaveCount(0);
+    await placed('A3', '');
+    // A mark is taken beside its circle too, and its code is part of it.
+    await h.keyboard.press('Escape');
+    const circle = (await point('A1', '72').locator('i').boundingBox())!;
+    await h.mouse.click(circle.x - 5, circle.y + 8);
+    await expect(card.getByTestId('mark-card-code')).toHaveText('72');
+
+    // ---- added: the badge, the ring and the score; kept over a reload; taken off either way ----
+    await add.click();
+    await expect(card).toHaveCount(0);
+    await expect(badges).toHaveCount(1);
+    await expect(badges).toHaveAttribute('data-code', '72');
+    await expect(point('A1', '72')).toHaveClass(/added/);
+    await expect(point('A1', '72')).not.toHaveClass(/twice/);
+    await expect(h.getByTestId('components')).toContainText(/A: 6\.\d/);
+    await h.reload();
+    await expect(point('A1', '72')).toHaveClass(/added/);
+    await shot(h, 'card-added');
+    await open('A1', '72');
+    await expect(card.getByTestId('mark-card-state')).toHaveText('Added by you');
+    await expect(add).toHaveCount(0);
+    await remove.click();
+    await expect(badges).toHaveCount(0);
+    await expect(point('A1', '72')).not.toHaveClass(/added/);
+    await expect(h.getByTestId('components')).toContainText('A: 7B');
+    await open('A1', '72');
+    await add.click();
+    await expect(point('A1', '72')).toHaveClass(/added/);
+    await graph.getByTestId('head-deduction-remove').click();
+    await expect(point('A1', '72')).not.toHaveClass(/added/);
+
+    // A typed code rings no mark; the mark's card says that the code was added, and does not refuse it.
+    await h.getByTestId('deduct-code').fill('72');
+    await h.getByTestId('deduct-add').click();
+    await expect(badges).toHaveCount(1);
+    await expect(graph.locator('.mg-mark.added')).toHaveCount(0);
+    await open('A1', '72');
+    await expect(card.getByTestId('mark-card-already')).toHaveText('You have already added 72');
+    await expect(add).toBeEnabled();
+    await graph.getByTestId('head-deduction-remove').click();
+    await expect(badges).toHaveCount(0);
+    await expect(card).toHaveCount(0);
+
+    // ---- the card follows the view ----
+    // A2 gives the same code while the card is open: it has matched, and there is nothing to add.
+    const near = a2.getByTestId('mark-code').first();
+    await open('A1', '72');
+    await near.fill('72');
+    await expect(card.getByTestId('mark-card-state')).toHaveText('Matched');
+    await expect(add).toHaveCount(0);
+    await expect(remove).toHaveCount(0);
+    await near.fill('70A');
+    await expect(add).toBeVisible();
+    // The code of the mark itself changed: the card closes. So it does when the mark is removed.
+    await open('A2', '70A');
+    await near.fill('68');
+    await expect(point('A2', '68')).toHaveCount(1);
+    await expect(card).toHaveCount(0);
+    await near.fill('70A');
+    await expect(point('A2', '70A')).toHaveCount(1);
+    await expect(card).toHaveCount(0);
+    await open('A3', '');
+    await a3.getByTestId('mark-remove').click();
+    await expect(point('A3', '')).toHaveCount(0);
+    await expect(card).toHaveCount(0);
+    await a3.getByTestId('done').click();
+    await open('A1', '72');
+    await expect(card.getByTestId('mark-card-waiting')).toHaveText('Not done yet: A1, A2');
+
+    // ---- deducted twice: added, and then matched ----
+    await add.click();
+    await expect(point('A1', '72')).toHaveClass(/added/);
+    await near.fill('72');
+    await expect(point('A1', '72')).toHaveClass(/added twice/);
+    await expect(point('A2', '72')).not.toHaveClass(/twice/);
+    await expect(graph.getByTestId('mark-deduction')).toHaveClass(/twice/);
+    await open('A1', '72');
+    await expect(card.getByTestId('mark-card-state')).toHaveText('Matched, and added by you: deducted twice');
+    await placed('A1', '72');
+    await shot(h, 'card-twice');
+    // The publish confirmation lists it with the problems (11.5), while it is so.
+    await h.keyboard.press('Escape');
+    await h.getByTestId('behalf-B1').click();
+    for (const key of ['2', '5', '0']) await h.getByTestId('behalf-dialog').locator(`[data-key="${key}"]`).click();
+    await h.getByTestId('behalf-dialog').getByTestId('submit').click();
+    await expect(h.getByTestId('behalf-dialog')).toHaveCount(0);
+    await h.getByTestId('publish').click();
+    await expect(h.getByTestId('publish-problems')).toContainText('A: 72 is deducted twice, by the panel and by the head judge');
+    await shot(h, 'card-publish');
+    await h.getByTestId('publish-cancel').click();
+    await open('A1', '72');
+    await remove.click();
+    await expect(graph.locator('.twice')).toHaveCount(0);
+    await expect(graph.getByTestId('mark-deduction')).toHaveCount(1);
+
+    // ---- beside the reference on a wide screen: a click fills both ----
+    await near.fill('70A');
+    await expect(graph.getByTestId('mark-deduction')).toHaveCount(0);
+    await h.setViewportSize({ width: 1480, height: 900 });
+    const ref = h.getByTestId('reference');
+    const kind = () => ref.getByTestId('ref-focus').getAttribute('data-kind');
+    await expect(h.getByTestId('sidebar')).toHaveAttribute('data-shown', 'true');
+    await open('A1', '72');
+    await expect.poll(kind).toBe('mark');
+    await placed('A1', '72');
+    await shot(h, 'card-reference');
+    // The column hidden and shown again, with the card open: it keeps its place by its mark.
+    for (const shown of ['false', 'true']) {
+      await h.getByTestId('sidebar-toggle').click();
+      await expect(h.getByTestId('sidebar')).toHaveAttribute('data-shown', shown);
+      await expect(card).toBeVisible();
+      await expect(async () => placed('A1', '72')).toPass({ timeout: 5_000 });
+    }
+    // × and Add deduction leave the reference on the mark, and the mark its halo; Escape clears both.
+    await card.getByTestId('mark-card-close').click();
+    await expect(card).toHaveCount(0);
+    expect(await kind()).toBe('mark');
+    await expect(point('A1', '72')).toHaveClass(/focused/);
+    await open('A1', '72');
+    await add.click();
+    await expect(point('A1', '72')).toHaveClass(/added/);
+    expect(await kind()).toBe('mark');
+    await open('A1', '72');
+    await h.keyboard.press('Escape');
+    await expect(card).toHaveCount(0);
+    await expect.poll(kind).toBe('none');
+    await expect(point('A1', '72')).not.toHaveClass(/focused/);
+
+    // ---- published: the card is read, and has no button ----
+    await open('A1', '72');
+    await h.keyboard.press('Escape');
+    await h.getByTestId('publish').click();
+    await h.getByTestId('publish-confirm').click();
+    await expect(h.getByTestId('published-value')).toBeVisible();
+    await expect(card).toHaveCount(0);
+    await open('A1', '72');
+    await expect(card.getByTestId('mark-card-state')).toHaveText('Added by you');
+    await expect(card.getByRole('button')).toHaveCount(1);
+    await h.keyboard.press('Escape');
+    await open('A1', '68');
+    await expect(add).toHaveCount(0);
+    await expect(card.getByTestId('mark-card-waiting')).toHaveCount(0);
+  } finally {
+    for (const d of devices) await d.context.close().catch(() => undefined);
+    await server.stop();
+  }
+});

@@ -37,6 +37,8 @@ itself after ten seconds; a message from the organizer, a warning and an error s
    (5.10): you sit down to the first competitor. **Next** calls the next unpublished entry in running
    order (5.3), crossing into the next event when this one is done (5.7). Every device follows.
    **Previous** and the running order let you go to any entry, including one already published.
+   Leaving a routine that is not published asks once if anything was given for it or its timer was
+   started, and keeps all of it; a competitor who did not appear is passed without a question (5.4).
 2. **Timing.** The timekeeper starts and stops the timer; you can too, and so can both at once (6.1).
    In the **Timer** panel the button at the right is **Start**, and **Stop** from the start on. It
    stays **Stop** once the timer is stopped: press it again and the time is taken again, from the
@@ -59,7 +61,8 @@ itself after ten seconds; a message from the organizer, a warning and an error s
    and *Done* when the judge has finished (8.8). On the line an empty
    circle is a mark without a code yet and a filled circle carries its code above it, stepped upwards
    where marks crowd together; a pair of thin, faint vertical bars stands at the first and last matched marks of
-   each deduction the panel agreed on. Time runs from the timer's start, or from the first mark when
+   each deduction the panel agreed on. Click a mark to deduct its code yourself (step 6); a mark you
+   added is a ring with a dot in it. Time runs from the timer's start, or from the first mark when
    the routine is not being timed. Above the graph, under the panel's title, the codes of the matched deductions are listed in order.
    A judge who has given *Done* has **Reopen** on the line, and **Reopen panel A** beside the title
    does the same for every judge of the panel: *Done* is withdrawn, the marks and codes stay and can
@@ -90,6 +93,14 @@ itself after ten seconds; a message from the organizer, a warning and an error s
      still type the code, a click on a row fills nothing. **Hide reference** puts it away, and on a
      narrow screen it is hidden until you open it and then takes the whole screen. The A judges have
      the same sidebar, **Codes**, with the codes for the event.
+   - **A mark's card**. Click a mark on the time graph: its card names the code and the other judges'
+     marks within three seconds of it, and **Add deduction** deducts the code on your authority, exactly as if you had
+     typed it. The mark is then a ring with a dot in it, and clicking it again offers **Remove
+     deduction**. A mark the judges agreed on reads *Matched* and has nothing to add. The card warns you,
+     and lets you go on, when a judge has not given *Done* or you have already added the same code: if
+     another judge marks the same error after you have added it, it is **deducted twice**, once by the
+     panel and once by you. The graph then shows the ring and the range in orange, and the publish confirmation lists it;
+     remove yours. **×**, Escape or a click elsewhere closes the card.
    - **Add deduction**, under the A panel's title and above its list of matched deductions: type a deduction code (`70A` or `70a`: codes
      are taken in either case), read its name beside the box, and press **Add** or Enter.
      In IWUF events an A-panel code added this way counts as a deduction of the **A score**, as if
@@ -120,8 +131,8 @@ itself after ten seconds; a message from the organizer, a warning and an error s
    The result is the same whether a deduction counts on the A score or on the result. Something
    typed into **Add deduction** or the adjustment's form and not added is pointed out beside it.
 7. **Publish** (11.5, 11.6). The confirmation shows the result and the components, and names every
-   problem: a position without input, a judge not *Done*, a declaration issue. The list keeps up
-   while the confirmation is open, so a judge who finishes coding or gives *Done* leaves it as you
+   problem: a position without a score or a checklist, an A judge with marks not yet coded, a deduction taken twice, a declaration issue. The list keeps up
+   while the confirmation is open, so a judge who finishes coding leaves it as you
    watch; if a judge is still coding, wait for them to leave it. Read it; it is the one
    confirmation in the system built to be re-read rather than tapped through (20.8). Confirming
    publishes: the display shows the result for the configured time (14.3), the result goes into the

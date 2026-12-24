@@ -181,6 +181,7 @@ var schema = []string{
 		id       TEXT PRIMARY KEY,
 		entry_id TEXT NOT NULL REFERENCES entries(id),
 		code     TEXT NOT NULL,
+		mark     TEXT NOT NULL DEFAULT '',
 		value    TEXT NOT NULL,
 		reason   TEXT NOT NULL,
 		by_kind  TEXT NOT NULL,

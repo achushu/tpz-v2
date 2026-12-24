@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"tpz/internal/engine"
 	"tpz/internal/store"
 )
 
@@ -100,7 +101,8 @@ func TestCursorNavigation(t *testing.T) {
 	if r.letterOf(c.EntryID) != "a" {
 		t.Fatalf("cursor at %s", r.letterOf(c.EntryID))
 	}
-	// Moving off an unpublished routine needs confirmation (5.4); a judge may not navigate.
+	// Moving off an unpublished routine that has begun needs confirmation (5.4); a judge may not navigate.
+	r.must(r.as(r.judge(1), "", &MarkAdd{Entry: c.EntryID, Mark: "m1", At: at(5)}))
 	err := r.as(r.head, "", &RingNext{cursorCommon: cursorCommon{Ring: r.ring, Expect: c.EntryID}})
 	rejectedWith(t, err, CodeConfirmation, "not published")
 	if err := r.as(seatActor(r.seats["Judge 1"]), "", &RingNext{cursorCommon: cursorCommon{Ring: r.ring, Expect: c.EntryID, Confirm: Confirmed}}); err == nil {
@@ -183,6 +185,63 @@ func TestCursorNavigation(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+// TestLeavingARoutineAsksOnlyOnceItHasBegun (5.4): an unpublished routine with
+// nothing given and no timing is left without a confirmation, and one with
+// anything given, by a judge or by the head judge, or with its timer started,
+// is not. What was taken back again leaves nothing to ask about.
+func TestLeavingARoutineAsksOnlyOnceItHasBegun(t *testing.T) {
+	r := newRing(t)
+	a, b := r.entries["a"], r.entries["b"]
+	leave := func() error {
+		return r.as(r.head, "", &RingNext{cursorCommon: cursorCommon{Ring: r.ring, Expect: a}})
+	}
+	untouched := func(when string) {
+		t.Helper()
+		if err := leave(); err != nil {
+			t.Fatalf("%s: %v", when, err)
+		}
+		if at := r.cursor().EntryID; at != b {
+			t.Fatalf("%s: next went to %s", when, r.letterOf(at))
+		}
+		r.goTo(a)
+	}
+	r.goTo(a)
+	untouched("nothing given")
+
+	// Each of these alone is asked about; undone, it is not.
+	r.must(r.as(r.tk, "", &TimerStart{Entry: a, At: at(1)}))
+	rejectedWith(t, leave(), CodeConfirmation, "not published")
+	r.must(r.as(r.tk, "", &TimerReset{Entry: a, Confirm: Confirmed}))
+	untouched("the timer reset")
+
+	r.must(r.as(r.judge(1), "", &MarkAdd{Entry: a, Mark: "m1", At: at(5)}))
+	rejectedWith(t, leave(), CodeConfirmation, "not published")
+	r.must(r.as(r.judge(1), "", &MarkRemove{Entry: a, Mark: "m1"}))
+	untouched("the mark removed")
+
+	r.must(r.as(r.head, "", &AdjustmentAdd{Entry: a, Value: "0.1", Reason: "uniform"}))
+	rejectedWith(t, leave(), CodeConfirmation, "not published")
+	r.must(r.as(r.head, "", &AdjustmentRemove{Entry: a, Adjustment: r.calc(a).Inputs.Adjustments[0].ID}))
+	untouched("the adjustment removed")
+
+	// Done with no marks: the judge saw nothing to deduct.
+	r.must(r.as(r.judge(1), "", &MarksDone{Entry: a}))
+	rejectedWith(t, leave(), CodeConfirmation, "not published")
+	r.must(r.as(r.head, "", &PanelReopen{Entry: a, Panel: "A", Position: "1"}))
+	untouched("Done withdrawn")
+
+	r.must(r.as(r.judge(8), "", &ChecklistMark{Entry: a, Element: 1, Outcome: engine.Failed}))
+	rejectedWith(t, leave(), CodeConfirmation, "not published")
+
+	// Of a pair, either routine's input is asked about.
+	d, e := r.entries["d"], r.entries["e"]
+	r.goTo(d)
+	r.must(r.as(r.head, "", &PairForm{Ring: r.ring, Partner: e, Expect: d}))
+	r.must(r.as(r.judge(1), "", &ScoreSubmit{Entry: e, Value: "8.5"}))
+	err := r.as(r.head, "", &RingGoto{cursorCommon: cursorCommon{Ring: r.ring, Expect: d}, Entry: b})
+	rejectedWith(t, err, CodeConfirmation, "not published")
 }
 
 // "Next" asks no more of the store however many published routines it passes:

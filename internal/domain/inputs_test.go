@@ -362,9 +362,10 @@ func TestIWUFMarksChecklistsAndPublish(t *testing.T) {
 	if len(c.Inputs.Marks) != 0 || len(c.Inputs.Dones) != 0 || c.Result.Components["A"].Value.String() != "5" || len(c.Inputs.Adjustments) != 2 {
 		t.Errorf("after clearing A: %d marks %d dones A=%s", len(c.Inputs.Marks), len(c.Inputs.Dones), c.Result.Components["A"].Value)
 	}
-	// Publish: problems name the three A seats (not Done, every mark coded) and nothing else.
+	// Publish: of the three A seats, none of them Done, only the one with a mark without a code is a problem (8.5).
+	r.must(r.as(r.judge(1), "", &MarkAdd{Entry: a, Mark: "late", At: at(199)}))
 	conf := r.publish(a)
-	if len(conf.Problems) != 3 || !strings.Contains(conf.Problems[0].Message, "Judge 1 (A1) has not given Done") {
+	if len(conf.Problems) != 1 || conf.Problems[0].Message != "Judge 1 (A1) has not given Done; 1 mark(s) without a code" {
 		t.Errorf("problems %+v", conf.Problems)
 	}
 	if conf.Result != "7.800" { // 5 + 2.55 + 0.65 - 0.4
@@ -527,9 +528,9 @@ func TestReopenTimedMarksWithdrawsDone(t *testing.T) {
 
 	head := r.seats["Head judge"]
 	// check compares the positions that gave Done with what every reader of
-	// them says: the routine's inputs, the head judge's seats (11.2), the
-	// publish confirmation's problems (11.5) and each A judge's own view. The
-	// marks are there throughout.
+	// them says: the routine's inputs, the head judge's seats (11.2) and each A
+	// judge's own view. The marks are there throughout, all with a code, so that
+	// no position is a problem of the publish confirmation (8.5).
 	check := func(step, want string) {
 		t.Helper()
 		r.read(func(tx *sql.Tx) error {
@@ -548,27 +549,19 @@ func TestReopenTimedMarksWithdrawsDone(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			submitted, problems := "", ""
+			submitted := ""
 			for _, s := range view.Seats {
 				if s.Submitted && strings.HasPrefix(s.Position, "A") {
 					submitted += s.Position + " "
 				}
 			}
 			for _, p := range view.Current[0].Problems {
-				if strings.Contains(p.Message, "has not given Done") {
-					if !strings.Contains(p.Message, "every mark has a code") {
-						t.Errorf("%s: problem %q", step, p.Message)
-					}
-					problems += p.Position + " "
+				if strings.HasPrefix(p.Position, "A") {
+					t.Errorf("%s: problem %q", step, p.Message)
 				}
 			}
 			if submitted != want {
 				t.Errorf("%s: seats submitted %q, want %q", step, submitted, want)
-			}
-			for _, pos := range []string{"A1", "A2", "A3"} {
-				if strings.Contains(want, pos) == strings.Contains(problems, pos) {
-					t.Errorf("%s: problems name %q, with Done given by %q", step, problems, want)
-				}
 			}
 			for n := 1; n <= 3; n++ {
 				seat := r.seats[fmt.Sprintf("Judge %d", n)]

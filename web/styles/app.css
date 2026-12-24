@@ -5,7 +5,7 @@
    across a gym on the display (14.8). */
 :root {
   --bg: #f6f6f4; --fg: #1b1b1b; --muted: #666; --line: #d8d8d4; --panel: #fff;
-  --accent: #b3261e; --accent-fg: #fff; --ok: #1f7a3a; --warn: #b26b00; --bad: #b3261e;
+  --accent: #b3261e; --accent-fg: #fff; --ok: #1f7a3a; --warn: #b26b00; --bad: #b3261e; --halo: rgba(0, 0, 0, .18);
   --front: #1f5fbf; --back: #c27a00; --front-bg: #e6eefb; --back-bg: #fbf1e0;
   --radius: 10px; --tap: 56px;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans CJK SC", sans-serif;
@@ -14,7 +14,7 @@
 [data-theme="blue"] { --accent: #1f5fbf; }
 [data-theme="green"] { --accent: #1f7a3a; }
 /* color-scheme gives links and the browser's own controls their dark colours. */
-[data-theme="dark"], body.display { --bg: #0d0f12; --fg: #f4f4f2; --muted: #a8a8a8; --line: #2c3038; --panel: #171a1f; color-scheme: dark; }
+[data-theme="dark"], body.display { --bg: #0d0f12; --fg: #f4f4f2; --muted: #a8a8a8; --line: #2c3038; --panel: #171a1f; --halo: rgba(255, 255, 255, .28); color-scheme: dark; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: var(--bg); color: var(--fg); min-height: 100%; }
 body { touch-action: manipulation; }
@@ -344,7 +344,11 @@ select.lang { font: inherit; padding: 6px 10px; border-radius: var(--radius); bo
 .ref-marks li { display: grid; grid-template-columns: 2.4em 4.2em minmax(0, 1fr); gap: 6px; padding: 4px 6px; border-radius: 6px; align-items: baseline; font-size: .9rem; }
 /* what was clicked is outlined where it was clicked */
 .mark-graph .mg-mark.clickable { cursor: pointer; }
-.mark-graph .mg-mark.focused i { box-shadow: 0 0 0 3px var(--accent); }
+/* a mark is taken in a column around it, from its code to under its circle (20.1), under the circles and codes of its neighbours */
+.mark-graph .mg-mark.clickable::before { content: ""; position: absolute; left: -16px; width: 32px; top: 0; bottom: 0; }
+.mark-graph .mg-mark.clickable i, .mark-graph .mg-mark.clickable b { z-index: 1; }
+/* a halo and no ring, which would read as a mark that was added */
+.mark-graph .mg-mark.focused i { box-shadow: 0 0 0 7px var(--halo); }
 .mg-badge.focused, th.focused { outline: 2px solid var(--accent); outline-offset: 2px; }
 .mg-code, .cm-combo { font: inherit; color: inherit; background: none; border: 0; padding: 0 2px; border-radius: 4px; cursor: pointer; text-decoration: underline dotted; }
 .mg-code.focused, .cm-combo.focused { outline: 2px solid var(--accent); }
@@ -541,9 +545,15 @@ body.head { font-size: 16px; }
 .mark-graph .mg-mark i { position: absolute; left: -8px; bottom: 7px; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--fg); background: var(--bg); }
 .mark-graph .mg-mark.coded i { background: var(--fg); }
 .mark-graph .mg-mark b { position: absolute; bottom: 26px; left: 0; transform: translateX(-50%); font-size: .8rem; line-height: 18px; white-space: nowrap; }
+/* a mark the head judge added as a deduction: a ring with a dot at its centre */
+.mark-graph .mg-mark.added i { left: -10px; bottom: 5px; width: 20px; height: 20px; border: 3px solid var(--fg); background: radial-gradient(circle, var(--fg) 0 4px, var(--panel) 4.7px); }
+.mark-graph .mg-mark.added.twice i { border-color: var(--warn); }
 /* a deduction's range: hairline bars and a faint wash, so that the marks are what is read */
 .mark-graph .mg-bar { position: absolute; top: 0; bottom: 26px; width: 0; border-left: 1px solid var(--accent); opacity: .45; }
 .mark-graph .mg-span { position: absolute; top: 0; bottom: 26px; background: var(--accent); opacity: .05; }
+/* one the head judge has added too, from one of its marks: taken twice */
+.mark-graph .twice .mg-bar { border-left: 2px solid var(--warn); opacity: 1; }
+.mark-graph .twice .mg-span { background: var(--warn); opacity: .22; }
 .mark-graph .mg-axis { position: relative; height: 26px; border-top: 1px solid var(--line); font-size: .8rem; color: var(--muted); }
 .mark-graph .mg-axis span { position: absolute; top: 4px; transform: translateX(-50%); white-space: nowrap; }
 .mark-graph .mg-axis span::before { content: ""; position: absolute; left: 50%; top: -4px; height: 4px; border-left: 1px solid var(--muted); }
@@ -557,7 +567,16 @@ body.head { font-size: 16px; }
 .mg-badge-x:hover, .mg-badge-x:focus { background: var(--line); color: var(--fg); }
 .mark-graph .mg-key { display: inline-block; vertical-align: -2px; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--fg); }
 .mark-graph .mg-key.coded { background: var(--fg); }
+.mark-graph .mg-key.added { width: 16px; height: 16px; border: 3px solid var(--fg); background: radial-gradient(circle, var(--fg) 0 2.6px, var(--panel) 3.2px); }
 .mark-graph .mg-key.bar { width: 0; border-radius: 0; border: 0; border-left: 1px solid var(--accent); opacity: .45; margin: 0 6px; }
+/* the card of the mark that was clicked (11.14), beside it and over the graph; its width is CARD of markgraph.tsx */
+.mark-card { position: absolute; top: 0; z-index: 10; width: 320px; padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 4px; background: var(--panel); border: 2px solid var(--line); border-radius: var(--radius); box-shadow: 0 6px 24px rgba(0, 0, 0, .18); }
+.mark-card .mc-head { display: flex; align-items: flex-start; gap: 10px; }
+.mark-card .mc-code { font-size: 1.6rem; line-height: 1.1; }
+.mark-card .mc-name { flex: 1; font-weight: 600; font-size: .9rem; padding-top: 5px; }
+.mark-card h4 { margin: 4px 0 0; font-size: .75rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.mark-card p { margin: 0; font-size: .9rem; }
+.mark-card .btn { min-height: 48px; margin-top: 6px; }
 /* matrix of a checklist panel's confirmed and failed elements (11.15) */
 .check-matrix { margin: 14px 0; }
 .check-matrix .cm-declared { margin: 0 0 6px; overflow-wrap: anywhere; }

@@ -55,7 +55,10 @@ and its `details` carry the timer as it stands. `timer.stop` with `again: true` 
 a timer the device showed as stopped: it replaces the stop instant where its own is the later, and is
 `stale` where it is not. `adjustment.add` takes `value` with a `reason`, or a `code` alone, or — for
 a time deduction (6.7) — `value` with `time`, `{"which":"over"|"under","seconds":"3.2"}`, from which
-the server writes the reason, "Time: over by 3.2 s".
+the server writes the reason, "Time: over by 3.2 s". A `code` added from a judge's mark on the time
+graph comes with `mark`, the mark's `id` in `mark_timelines` (11.3): it is refused with `not-found` where the
+routine has no such mark, `stale` where the mark has another code by now, and `wrong-state` where it
+was added already.
 
 ## Views
 
@@ -128,7 +131,9 @@ since which deductions stand depends on the other positions' marks. The head jud
 every panel and every position's checklist in progress (11.15), each timed-marks panel's time line
 with every position's marks and the deductions that stand (11.14), each with its `code`, its `value`
 and `marks`, the ids of the marks that matched for it, in time order: a deduction is drawn from its
-first and its last, and which marks they are is never worked out by a client. It also carries the adjustment increment and
+first and its last, and which marks they are is never worked out by a client. Under `head_judge` are the
+panel's deductions the head judge made by code (11.3), each with its `id`, `code`, `value` and, while the
+mark it was added from is there with that code, `mark`. It also carries the adjustment increment and
 whether pairing is open; the head judge's `panel.reopen` of a timed-marks position, or of the whole
 panel, withdraws its *Done* and leaves its marks (8.8, 11.8). Once a position has given *Done*
 (`marks.done`), its `mark.add`, `mark.code` and `mark.remove` are refused with `wrong-state` until

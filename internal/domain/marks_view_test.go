@@ -232,3 +232,111 @@ func TestTimelineDeductionNamesItsMarks(t *testing.T) {
 		t.Errorf("a deduction on the wire: %s", b)
 	}
 }
+
+// A deduction the head judge adds from a judge's mark names the mark (11.3),
+// so that the time graph can show which marks were added (11.14). The judge's
+// own graph says nothing of it (8.10).
+func TestDeductionNamesItsMark(t *testing.T) {
+	r := newRing(t)
+	a := r.entries["a"]
+	r.goTo(a)
+	id := func(position, mark string) string { return a + "/" + position + "/" + mark }
+	add := func(mark, code string) error {
+		return r.as(r.head, "", &AdjustmentAdd{Entry: a, Code: code, Mark: mark})
+	}
+	// named is the head judge's deductions of the time graph, each as "code:mark".
+	named := func() string {
+		t.Helper()
+		var out []string
+		for _, h := range markTimelines(r.calc(a))[0].HeadJudge {
+			out = append(out, h.Code+":"+strings.TrimPrefix(h.Mark, a+"/"))
+		}
+		return strings.Join(out, " ")
+	}
+	expect := func(want string) {
+		t.Helper()
+		if got := named(); got != want {
+			t.Errorf("the head judge's deductions %q, want %q", got, want)
+		}
+	}
+	r.must(r.as(r.judge(1), "", &MarkAdd{Entry: a, Mark: "m1", At: at(10), Code: "72"}))
+	r.must(r.as(r.judge(2), "", &MarkAdd{Entry: a, Mark: "m1", At: at(30), Code: "10"}))
+	r.must(r.as(r.judge(3), "", &MarkAdd{Entry: a, Mark: "m1", At: at(50)}))
+
+	// Refused: no such mark, one of another code, one without a code, and a mark without the code read.
+	rejectedWith(t, add(id("1", "none"), "72"), CodeNotFound, "no such mark")
+	rejectedWith(t, add(id("1", "m1"), "10"), CodeStale, "no longer 10")
+	rejectedWith(t, add(id("3", "m1"), "10"), CodeStale, "no longer 10")
+	rejectedWith(t, add(id("1", "m1"), ""), CodeInvalid, "needs the mark's code")
+	expect("")
+
+	// Added once; the same code typed names no mark.
+	r.must(add(id("1", "m1"), "72"))
+	rejectedWith(t, add(id("1", "m1"), "72"), CodeWrongState, "already added")
+	expect("72:1/m1")
+	r.must(r.as(r.head, "", &AdjustmentAdd{Entry: a, Code: "72"}))
+	expect("72:1/m1 72:")
+	own := ownMarkTimelines(r.calc(a), Assignment{Panel: "A", Position: 1})
+	if len(own) != 1 || len(own[0].Marks) != 1 || own[0].HeadJudge != nil {
+		t.Errorf("the judge's own graph %+v", own)
+	}
+
+	// Removed, the deduction names it no more, and the mark can be added again.
+	adj := r.calc(a).Inputs.Adjustments
+	r.must(r.as(r.head, "", &AdjustmentRemove{Entry: a, Adjustment: adj[0].ID}))
+	expect("72:")
+	r.must(add(id("1", "m1"), "72"))
+	expect("72: 72:1/m1")
+
+	// Changed or removed by its judge after a reopen: the deduction stands and names no mark. With
+	// its code again it is the mark that was added.
+	r.must(r.as(r.judge(1), "", &MarksDone{Entry: a}))
+	r.must(r.as(r.head, "", &PanelReopen{Entry: a, Panel: "A", Position: "1"}))
+	r.must(r.as(r.judge(1), "", &MarkCode{Entry: a, Mark: "m1", Code: "20"}))
+	expect("72: 72:")
+	r.must(add(id("1", "m1"), "20"))
+	expect("72: 72: 20:1/m1")
+	r.must(r.as(r.judge(1), "", &MarkCode{Entry: a, Mark: "m1", Code: "72"}))
+	expect("72: 72:1/m1 20:")
+	r.must(r.as(r.judge(1), "", &MarkRemove{Entry: a, Mark: "m1"}))
+	expect("72: 72: 20:")
+	r.verify()
+}
+
+// A code the panel deducts and the head judge added from one of the marks
+// that matched is taken twice, and the publish confirmation says so (11.5).
+// A typed code is not: nothing says which mark was meant (11.14).
+func TestDeductedTwiceIsAPublishProblem(t *testing.T) {
+	r := newRing(t)
+	a := r.entries["a"]
+	r.goTo(a)
+	twice := func() []Problem {
+		t.Helper()
+		var out []Problem
+		calc := r.calc(a)
+		r.read(func(tx *sql.Tx) error {
+			problems, err := PublishProblems(tx, calc)
+			for _, p := range problems {
+				if strings.Contains(p.Message, "twice") {
+					out = append(out, p)
+				}
+			}
+			return err
+		})
+		return out
+	}
+	r.must(r.as(r.judge(1), "", &MarkAdd{Entry: a, Mark: "m1", At: at(10), Code: "10"}))
+	r.must(r.as(r.head, "", &AdjustmentAdd{Entry: a, Code: "10", Mark: a + "/1/m1"}))
+	if got := twice(); len(got) != 0 {
+		t.Errorf("before the marks match: %+v", got)
+	}
+	r.must(r.as(r.judge(2), "", &MarkAdd{Entry: a, Mark: "m1", At: at(11), Code: "10"}))
+	if got := twice(); len(got) != 1 || got[0].Position != "A" || got[0].Message != "10 is deducted twice, by the panel and by the head judge" {
+		t.Errorf("once they match: %+v", got)
+	}
+	r.must(r.as(r.head, "", &AdjustmentRemove{Entry: a, Adjustment: r.calc(a).Inputs.Adjustments[0].ID}))
+	r.must(r.as(r.head, "", &AdjustmentAdd{Entry: a, Code: "10"}))
+	if got := twice(); len(got) != 0 {
+		t.Errorf("with the code typed: %+v", got)
+	}
+}

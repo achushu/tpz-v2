@@ -194,7 +194,6 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     // The graph's lines stand in for the panel's rows of the inputs: seat, connection, waiting or Done.
     await expect(head.page.locator('.inputs table [data-testid^="input-A"]')).toHaveCount(0);
     await expect(graph.getByTestId('input-A1')).toContainText(/A1\s*Waiting\s*Judge 1/);
-    await expect(graph.getByTestId('mark-origin')).toHaveText("Time from the timer's start");
     // While the routine is timed Submit waits for its end (8.8); the timekeeper stops, and it waits
     // for the codes.
     for (const j of byPanel.A) {
@@ -555,15 +554,15 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
 
     // ---- publish: one confirmation with competitor and result (11.5) ----
     // Its problems stay current while it is open (11.2): a mark made and left without a code is
-    // listed, and leaves the list as its judge codes it and gives Done. One judge's code is matched
-    // by no other, so the result does not change.
+    // listed, and leaves the list as its judge codes it, before Done (8.5). One judge's code is
+    // matched by no other, so the result does not change.
     await head.page.getByTestId('reopen-A1').click();
     await a0.page.getByTestId('mark').click();
     await expect(graph.getByTestId('input-A1')).toHaveAttribute('data-submitted', 'false');
     await head.page.getByTestId('publish').click();
     await expect(head.page.getByTestId('publish-problems')).toContainText(/A1.*has not given Done; 1 mark\(s\) without a code/);
     await a0.page.getByTestId('mark-code').nth(4).fill('02');
-    await expect(head.page.getByTestId('publish-problems')).toContainText('has not given Done; every mark has a code');
+    await expect(head.page.getByTestId('publish-problems')).toHaveCount(0);
     await a0.page.getByTestId('done').click();
     await expect(head.page.getByTestId('publish-competitor')).toHaveText('Wei Zhang');
     const published = (await head.page.getByTestId('publish-result').textContent())!;

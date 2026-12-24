@@ -23,7 +23,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { nameOf, t } from '../../shared/i18n';
 import { sync } from '../../shared/device';
-import { codeFor, codeHint, codeName, definition, findDeduction, rulesetsLoaded, styleGroupOf } from '../../shared/ruleset';
+import { agreementWindow, codeFor, codeHint, codeName, definition, findDeduction, rulesetsLoaded, styleGroupOf } from '../../shared/ruleset';
 import { useStore } from '../../shared/store';
 import { formatDuration } from '../../shared/time';
 import { TimerPanel } from '../../shared/timer';
@@ -35,7 +35,8 @@ import { MarkGraph } from '../../shared/markgraph';
 import type { PublishRequest } from './publish';
 import { useTypedForm } from './typed';
 import { rejection } from '../../sync/sync';
-import { focus, setFocus, typedInto } from './reference';
+import { cardMark, focus, openCard, setFocus, setOpenCard, typedInto } from './reference';
+import { MarkCard } from './markcard';
 
 /**
  * How the result is made up (10.7), in a dialog over the page. It shows the
@@ -55,12 +56,24 @@ function ExplainDialog(props: { routine: Routine; lines: string[]; onClose: () =
   );
 }
 
-export function RoutineCard(props: { ring: RingView; routine: Routine; onPublish: (r: PublishRequest) => void }) {
+export function RoutineCard(props: { ring: RingView; routine: Routine; refShown: boolean; onPublish: (r: PublishRequest) => void }) {
   const { ring, routine } = props;
   const s = sync();
   useStore(rulesetsLoaded);
   // What the reference shows (11.16): a click on a mark, a matched code or a badge of a time graph sets it.
   const focused = useStore(focus);
+  // The mark whose card is open on a time graph (11.14).
+  const open = useStore(openCard);
+  const carded = open && open.entry === routine.entry ? cardMark(routine, open) : undefined;
+  // A click on a mark opens its card and shows it in the reference; on the mark whose card is open
+  // it closes the card alone.
+  const clickMark = (panel: string, mark: string) => {
+    if (carded && carded.id === mark) { setOpenCard(null); return; }
+    const tl = (routine.mark_timelines || []).find((x) => x.panel === panel);
+    const at = ((tl && tl.marks) || []).find((m) => m.id === mark);
+    setOpenCard({ entry: routine.entry, panel, mark, code: (at && at.code) || '' });
+    setFocus({ kind: 'mark', entry: routine.entry, panel, mark });
+  };
   const def = definition(routine.event.ruleset);
   const panels = ring.panels || [];
   const inputs = routine.inputs;
@@ -189,13 +202,18 @@ export function RoutineCard(props: { ring: RingView; routine: Routine; onPublish
         {/* The panels in the ring's order, each drawn as its input calls for. */}
         {panels.map((p) => {
           const tl = timelines.find((x) => x.panel === p.id);
+          const shown = focused && focused.entry === routine.entry && (focused.kind === 'mark' || focused.kind === 'deduction' || focused.kind === 'head') && focused.panel === p.id ? focused : null;
           if (tl) return (
             <MarkGraph key={p.id} timeline={tl} lane={(position) => markLane(p.id, position)} action={reopenPanel(p)} describe={describeDeduction}
-              onFocus={(w) => setFocus(w.mark !== undefined ? { kind: 'mark', entry: routine.entry, panel: p.id, mark: w.mark }
-                : w.deduction !== undefined ? { kind: 'deduction', entry: routine.entry, panel: p.id, index: w.deduction }
+              onFocus={(w) => w.mark !== undefined ? clickMark(p.id, w.mark)
+                : setFocus(w.deduction !== undefined ? { kind: 'deduction', entry: routine.entry, panel: p.id, index: w.deduction }
                   : { kind: 'head', entry: routine.entry, panel: p.id, id: w.head! })}
-              focused={focused && focused.entry === routine.entry && (focused.kind === 'mark' || focused.kind === 'deduction' || focused.kind === 'head') && focused.panel === p.id
-                ? { mark: focused.kind === 'mark' ? focused.mark : undefined, deduction: focused.kind === 'deduction' ? focused.index : undefined, head: focused.kind === 'head' ? focused.id : undefined } : undefined}
+              focused={{
+                // A mark has its halo while its card is open or a shown reference is on it.
+                mark: carded && open!.panel === p.id ? carded.id : props.refShown && shown && shown.kind === 'mark' ? shown.mark : undefined,
+                deduction: shown && shown.kind === 'deduction' ? shown.index : undefined, head: shown && shown.kind === 'head' ? shown.id : undefined }}
+              card={def && carded && open!.panel === p.id
+                ? { mark: carded.id, window: agreementWindow(def, p.id), content: <MarkCard key={carded.id} def={def} routine={routine} tl={tl} mark={carded} /> } : undefined}
               onRemove={published ? undefined : (id) => void sync().command('adjustment.remove', routine.entry, { entry: routine.entry, adjustment: id })}>
               {!published ? <AddDeduction routine={routine} /> : null}
             </MarkGraph>

@@ -21,9 +21,11 @@ import (
 
 // Adjustment is a head judge adjustment (11.3, 11.4).
 type Adjustment struct {
-	ID      string      `json:"id"`
-	EntryID string      `json:"entry"`
-	Code    string      `json:"code,omitempty"`
+	ID      string `json:"id"`
+	EntryID string `json:"entry"`
+	Code    string `json:"code,omitempty"`
+	// Mark is the judge's mark the code was added from, "" when it was typed.
+	Mark    string      `json:"mark,omitempty"`
 	Value   string      `json:"value"`
 	Reason  string      `json:"reason"`
 	By      store.Actor `json:"by"`
@@ -33,7 +35,7 @@ type Adjustment struct {
 // adjustmentsQuery asks for the adjustments that were not removed (see
 // ofRoutine), by the index of their entries.
 func adjustmentsQuery(of string) string {
-	return "SELECT id, entry_id, code, value, reason, by_kind, by_id, removed FROM adjustments WHERE " + of + " AND removed=0 ORDER BY rowid"
+	return "SELECT id, entry_id, code, mark, value, reason, by_kind, by_id, removed FROM adjustments WHERE " + of + " AND removed=0 ORDER BY rowid"
 }
 
 // currentAdjustments returns the adjustments that were not removed (see
@@ -41,7 +43,7 @@ func adjustmentsQuery(of string) string {
 func currentAdjustments(q DB, of, id string) ([]Adjustment, error) {
 	return queryAll(q, func(row scanner) (Adjustment, error) {
 		var a Adjustment
-		if err := row.Scan(&a.ID, &a.EntryID, &a.Code, &a.Value, &a.Reason, &a.By.Kind, &a.By.ID, &a.Removed); err != nil {
+		if err := row.Scan(&a.ID, &a.EntryID, &a.Code, &a.Mark, &a.Value, &a.Reason, &a.By.Kind, &a.By.ID, &a.Removed); err != nil {
 			return a, err
 		}
 		return a, nil
@@ -63,10 +65,13 @@ func init() {
 // at each calculation. Only the increment is validated (11.4). A time
 // deduction (6.7) is an amount with Time in place of a reason: the reason is
 // written here from it, in one form whatever the head judge's language, and
-// that form is how the views know the adjustment for a time deduction.
+// that form is how the views know the adjustment for a time deduction. A code
+// added from a judge's mark on the time graph (11.14) comes with Mark, the
+// mark's id there, and counts as one that was typed.
 type AdjustmentAdd struct {
 	Entry  string          `json:"entry"`
 	Code   string          `json:"code,omitempty"`
+	Mark   string          `json:"mark,omitempty"`
 	Value  string          `json:"value,omitempty"`
 	Reason string          `json:"reason,omitempty"`
 	Time   *AdjustmentTime `json:"time,omitempty"`
@@ -137,6 +142,11 @@ func (c *AdjustmentAdd) prepare(p *prep) error {
 			c.Reason = fmt.Sprintf("%s %s", c.Code, codeName(names))
 		}
 	}
+	if c.Mark != "" {
+		if err := c.checkMark(p); err != nil {
+			return err
+		}
+	}
 	if c.Time != nil {
 		if err := oneOf(c.Time.Which, "time.which", TimeOver, TimeUnder); err != nil {
 			return err
@@ -167,6 +177,33 @@ func (c *AdjustmentAdd) prepare(p *prep) error {
 	return nil
 }
 
+// checkMark checks the mark a deduction is added from (11.3): one of the
+// routine's, still with the code that is added, and not added already.
+func (c *AdjustmentAdd) checkMark(p *prep) error {
+	if c.Code == "" {
+		return reject(CodeInvalid, "mark", "a deduction from a mark needs the mark's code")
+	}
+	var code string
+	err := p.tx.QueryRow("SELECT code FROM marks WHERE id=? AND entry_id=?", c.Mark, c.Entry).Scan(&code)
+	if errors.Is(err, sql.ErrNoRows) {
+		return reject(CodeNotFound, "mark", "no such mark on this routine")
+	}
+	if err != nil {
+		return err
+	}
+	if code != c.Code {
+		return reject(CodeStale, "mark", "the mark's code is no longer %s", c.Code)
+	}
+	n, err := count(p.tx, "SELECT count(*) FROM adjustments WHERE entry_id=? AND mark=? AND code=? AND removed=0", c.Entry, c.Mark, c.Code)
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return reject(CodeWrongState, "mark", "this mark was already added as a deduction")
+	}
+	return nil
+}
+
 func codeName(names map[string]string) string {
 	if n, ok := names["en"]; ok {
 		return n
@@ -178,8 +215,8 @@ func codeName(names map[string]string) string {
 }
 
 func (c *AdjustmentAdd) apply(tx *sql.Tx) error {
-	return exec(tx, "INSERT INTO adjustments(id, entry_id, code, value, reason, by_kind, by_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
-		c.ID, c.Entry, c.Code, c.Value, c.Reason, c.By.Kind, c.By.ID)
+	return exec(tx, "INSERT INTO adjustments(id, entry_id, code, mark, value, reason, by_kind, by_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+		c.ID, c.Entry, c.Code, c.Mark, c.Value, c.Reason, c.By.Kind, c.By.ID)
 }
 
 // AdjustmentRemove removes an adjustment before publishing (11.3).
@@ -346,15 +383,18 @@ func markTime(i Instant, run string) time.Time {
 
 // ---- publishing ----
 
-// Problem is one thing the publish confirmation must show (11.5).
+// Problem is one thing the publish confirmation must show (11.5). Position is
+// the panel position it is about ("A2"), or the panel where it is the panel's.
 type Problem struct {
 	Position string `json:"position"`
 	Seat     string `json:"seat,omitempty"`
 	Message  string `json:"message"`
 }
 
-// PublishProblems lists the seats that have not submitted and the marks
-// without a code (11.2, 8.5). A missing declaration is not one (9.4).
+// PublishProblems lists the seats that have not submitted a score or a
+// checklist, the marks without a code (11.2, 8.5) and the deductions taken twice, by a panel and by the head
+// judge from one of the marks that matched (11.14). A missing declaration is
+// not one (9.4).
 func PublishProblems(q DB, calc *Calculation) ([]Problem, error) {
 	var out []Problem
 	seats, err := ListSeats(q, calc.Event.RingID)
@@ -370,10 +410,6 @@ func PublishProblems(q DB, calc *Calculation) ([]Problem, error) {
 	scored := map[string]bool{}
 	for _, s := range calc.Inputs.Scores {
 		scored[s.Panel+s.Position] = true
-	}
-	done := map[string]bool{}
-	for _, d := range calc.Inputs.Dones {
-		done[d.Panel+d.Position] = true
 	}
 	uncoded := map[string]int{}
 	for _, m := range calc.Inputs.Marks {
@@ -395,19 +431,21 @@ func PublishProblems(q DB, calc *Calculation) ([]Problem, error) {
 					out = append(out, Problem{Position: key, Seat: seat, Message: fmt.Sprintf("%s (%s) has not submitted a score", seat, key)})
 				}
 			case ruleset.InputTimedMarks:
-				if !done[key] {
-					msg := fmt.Sprintf("%s (%s) has not given Done", seat, key)
-					if n := uncoded[key]; n > 0 {
-						msg += fmt.Sprintf("; %d mark(s) without a code", n)
-					} else {
-						msg += "; every mark has a code"
-					}
-					out = append(out, Problem{Position: key, Seat: seat, Message: msg})
+				// Done is refused while a mark has no code (8.8), so such a position has not given it.
+				if n := uncoded[key]; n > 0 {
+					out = append(out, Problem{Position: key, Seat: seat, Message: fmt.Sprintf("%s (%s) has not given Done; %d mark(s) without a code", seat, key, n)})
 				}
 			case ruleset.InputChecklist:
 				if !checked[key] && calc.Result.Declaration != nil {
 					out = append(out, Problem{Position: key, Seat: seat, Message: fmt.Sprintf("%s (%s) has not submitted a checklist", seat, key)})
 				}
+			}
+		}
+	}
+	for _, tl := range markTimelines(calc) {
+		for _, h := range tl.HeadJudge {
+			if h.Mark != "" && slices.ContainsFunc(tl.Deductions, func(d TimelineDeduction) bool { return slices.Contains(d.Marks, h.Mark) }) {
+				out = append(out, Problem{Position: tl.Panel, Message: fmt.Sprintf("%s is deducted twice, by the panel and by the head judge", h.Code)})
 			}
 		}
 	}

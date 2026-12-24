@@ -15,6 +15,10 @@
 // of the judge's own marks (8.10): `own` names the position, and nothing of
 // the panel's agreement is shown, since judging is independent.
 //
+// A mark the head judge added as a deduction (11.3) is a ring with a dot at
+// its centre, and a deduction the panel took as well, from marks of which one
+// was added, is in the warning colour with that mark: it is taken twice.
+//
 // The server places the marks and names the matches, each deduction with
 // the marks that made it; nothing is computed here but where to draw them.
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -28,6 +32,9 @@ const LANE = 46;
 const ROW = 16;
 const CHAR = 9;
 const PAD = 8;
+// The width of the card beside a mark (`.mark-card`), and what it keeps clear of a mark: its halo.
+const CARD = 320;
+const CLEAR = 22;
 
 /**
  * The row each label sits on, 0 nearest its circle: the lowest row where it
@@ -61,6 +68,22 @@ export function deductionBounds(tl: MarkTimeline, d: TimelineDeduction): { from:
     any = true;
   }
   return any ? { from, to } : null;
+}
+
+/**
+ * Where the card beside a mark starts, in pixels of the plot (11.14). It
+ * stands clear of the marks within the window, which it lists: at the mark's
+ * left, or at its right where the left has no room. Where neither has, it
+ * gives up that distance and not the mark's own: at the left, over what heads
+ * the lines (`before` pixels of it), or at the right end of the plot.
+ */
+export function cardLeft(at: number, window: number, width: number, before: number): number {
+  const left = at - window - CLEAR - CARD;
+  const right = at + window + CLEAR;
+  if (left >= 0) return left;
+  if (right + CARD <= width) return right;
+  const over = Math.max(left, -before);
+  return over + CARD <= at - CLEAR ? over : width - CARD;
 }
 
 /** m:ss of an offset in seconds, signed: a mark before the timer's start is negative. */
@@ -105,12 +128,19 @@ export function MarkGraph(props: {
    */
   onFocus?: (what: { mark?: string; deduction?: number; head?: string }) => void;
   focused?: { mark?: string; deduction?: number; head?: string };
+  /** What stands beside a mark, over the graph: the head judge's card of it (11.14), clear of the marks within `window` (nanoseconds). */
+  card?: { mark: string; window: number; content: ComponentChildren };
 }) {
   const tl = props.timeline;
   const own = props.own;
   const marks = (tl.marks || []).filter((m) => !own || m.position === own);
   const deductions = own ? [] : tl.deductions || [];
   const headJudge = own ? [] : tl.head_judge || [];
+  // The marks that were added, and the deductions the panel took for one of them as well: both are
+  // the server's to say, and are only joined here.
+  const added = headJudge.map((d) => d.mark).filter((m) => !!m) as string[];
+  const twice = (d: TimelineDeduction) => (d.marks || []).some((m) => added.indexOf(m) >= 0);
+  const markClass = (id: string) => added.indexOf(id) < 0 ? '' : deductions.some((d) => (d.marks || []).indexOf(id) >= 0) ? 'added twice' : 'added';
   // Offsets arrive as Go durations (nanoseconds).
   const sec = (ns: number) => ns / 1e9;
   let lo = 0;
@@ -120,15 +150,29 @@ export function MarkGraph(props: {
   // Marks at either end keep their circle and label inside the plot.
   const frac = (ns: number) => 0.04 + ((sec(ns) - lo) / (hi - lo)) * 0.92;
   const x = (ns: number) => `${(frac(ns) * 100).toFixed(2)}%`;
-  // Whether two labels overlap depends on the plot's width, which is the screen's.
+  // Whether two labels overlap, and where the card stands, depends on the plot's width: the screen's
+  // less the reference's column, which comes and goes, and less what heads the lines.
   const plot = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(800);
+  const [before, setBefore] = useState(0);
   useEffect(() => {
-    const measure = () => { if (plot.current && plot.current.clientWidth) setWidth(plot.current.clientWidth); };
+    const el = plot.current;
+    if (!el) return;
+    const measure = () => {
+      if (!el.clientWidth) return;
+      setWidth(el.clientWidth);
+      setBefore(el.getBoundingClientRect().left - el.parentElement!.getBoundingClientRect().left);
+    };
     measure();
+    const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    if (sizes) sizes.observe(el);
     window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
+    return () => {
+      if (sizes) sizes.disconnect();
+      window.removeEventListener('resize', measure);
+    };
   }, []);
+  const beside = props.card ? marks.find((m) => m.id === props.card!.mark) : undefined;
   const step = STEPS.find((s) => (hi - lo) / s <= 8) || Math.ceil((hi - lo) / 8 / 60) * 60;
   const ticks: number[] = [];
   for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) ticks.push(v);
@@ -183,7 +227,7 @@ export function MarkGraph(props: {
           {deductions.map((d, i) => {
             const at = deductionBounds(tl, d);
             return at ? (
-              <div key={'d' + i} data-testid="mark-deduction" data-code={d.code}>
+              <div key={'d' + i} class={twice(d) ? 'twice' : undefined} data-testid="mark-deduction" data-code={d.code}>
                 <i class="mg-span" style={{ left: x(at.from), width: `calc(${x(at.to)} - ${x(at.from)})` }} />
                 <i class="mg-bar" style={{ left: x(at.from) }} title={`${d.code} · −${d.value} · ${clock(sec(at.from))}`} />
                 {at.to !== at.from ? <i class="mg-bar" style={{ left: x(at.to) }} title={`${d.code} · −${d.value} · ${clock(sec(at.to))}`} /> : null}
@@ -193,7 +237,7 @@ export function MarkGraph(props: {
           {rows.map((r) => (
             <div key={r.position} class="mg-lane" style={{ height: r.height + 'px' }} data-testid={'mark-lane-' + tl.panel + r.position}>
               {r.marks.map((m) => (
-                <span key={m.id} class={`mg-mark ${m.code ? 'coded' : 'uncoded'} ${props.onFocus ? 'clickable' : ''} ${props.focused && props.focused.mark === m.id ? 'focused' : ''}`} style={{ left: x(m.offset) }} title={markClock(m.offset, !tl.timed)}
+                <span key={m.id} class={`mg-mark ${m.code ? 'coded' : 'uncoded'} ${markClass(m.id)} ${props.onFocus ? 'clickable' : ''} ${props.focused && props.focused.mark === m.id ? 'focused' : ''}`} style={{ left: x(m.offset) }} title={markClock(m.offset, !tl.timed)}
                   onClick={props.onFocus ? () => props.onFocus!({ mark: m.id }) : undefined}
                   data-testid="mark-point" data-code={m.code || ''} data-offset-ms={Math.trunc(m.offset / 1e6)}>
                   {m.code ? <b style={r.row[m.id] ? { bottom: (26 + r.row[m.id] * ROW) + 'px' } : undefined} data-row={r.row[m.id]}>{m.code}</b> : null}<i />
@@ -202,12 +246,17 @@ export function MarkGraph(props: {
             </div>
           ))}
           <div class="mg-axis">{ticks.map((v) => <span key={v} style={{ left: x(v * 1e9) }}>{clock(v)}</span>)}</div>
+          {beside ? (
+            <div class="mark-card" style={{ left: cardLeft(frac(beside.offset) * width, (sec(props.card!.window) / (hi - lo)) * 0.92 * width, width, before) + 'px' }} data-testid="mark-card">
+              {props.card!.content}
+            </div>
+          ) : null}
         </div>
       </div>
       <p class="mg-legend muted">
-        {tl.timed ? <span data-testid="mark-origin">{t('head.marks.graph.timed')}</span> : null}
         <span><i class="mg-key uncoded" /> {t('head.marks.graph.uncoded')}</span>
         <span><i class="mg-key coded" /> {t('head.marks.graph.coded')}</span>
+        {own ? null : <span><i class="mg-key added" /> {t('head.mark.added')}</span>}
         {own ? null : <span><i class="mg-key bar" /> {t('head.marks.graph.matched')}</span>}
       </p>
     </div>

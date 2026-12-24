@@ -34,20 +34,32 @@ export function typedInto(entry: string, from: 'deduct' | 'reason', text: string
   if (f && f.kind === 'typing' && f.entry === entry && f.from === from) focus.set({ ...f, text });
 }
 
+/**
+ * The mark whose card is open on its time graph (11.14), with the code it had
+ * when it was opened ('' for none). It is apart from the focus, which stays on
+ * the mark when the card is closed.
+ */
+export interface OpenCard { entry: string; panel: string; mark: string; code: string }
+export const openCard = new Store<OpenCard | null>(null);
+export const setOpenCard = (c: OpenCard | null) => openCard.set(c);
+
 const seconds = (ns: number) => {
   const s = ns / 1e9;
   return (s > 0 ? '+' : s < 0 ? '−' : '') + Math.abs(s).toFixed(1) + ' s';
 };
 
-/** The marks of a list, each with its position, how far it is from the mark `from`, and its code's name. */
-function MarkList(props: { def: Definition; table: string; routine: Routine; tl: MarkTimeline; marks: NonNullable<MarkTimeline['marks']>; from?: string }) {
+/**
+ * The marks of a list, each with its position, how far it is from the mark `from`, and its code's
+ * name, which is left out for the code `named`: the name is read beside the list.
+ */
+export function MarkList(props: { def: Definition; table: string; routine: Routine; tl: MarkTimeline; marks: NonNullable<MarkTimeline['marks']>; from?: string; named?: string }) {
   const { def, tl } = props;
   const styleGroup = styleGroupOf(def, props.routine.event.style);
   const origin = (tl.marks || []).find((m) => m.id === props.from);
   return (
     <ul class="ref-marks" data-testid="ref-marks">
       {props.marks.map((m) => {
-        const entry = m.code ? findCode(def, props.table, m.code) : null;
+        const entry = m.code && m.code !== props.named ? findCode(def, props.table, m.code) : null;
         return (
           <li key={m.id} data-testid="ref-mark" data-position={tl.panel + m.position} data-code={m.code || ''}>
             <b>{tl.panel}{m.position}</b>
@@ -84,19 +96,42 @@ function Typing(props: { def: Definition; routine: Routine; text: string }) {
  * the one it has when it is shown. A focus belongs to its routine, so a new
  * routine on the floor and a reopen of the routine clear it; so does Escape,
  * but not while a dialog is open: that press is the dialog's, to close itself.
+ *
+ * The same closes a mark's card (11.14), and so do a click elsewhere, but on
+ * the reference, which stands beside it, and a change of the mark: a card
+ * whose mark is gone or has another code would add what was not read.
  */
 export function useFocusRules(current: Routine[]): void {
   const floor = current.map((r) => r.entry + ':' + r.state).join(' ');
   const last = useRef(floor);
   useEffect(() => {
-    if (last.current !== floor) setFocus(null);
+    if (last.current !== floor) { setFocus(null); setOpenCard(null); }
     last.current = floor;
   }, [floor]);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('.dialog')) setFocus(null); };
+    const open = openCard.get();
+    if (open && !current.some((r) => r.entry === open.entry && cardMark(r, open))) setOpenCard(null);
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('.dialog')) { setFocus(null); setOpenCard(null); } };
+    // Taken before the click reaches what was clicked, which may keep it to itself. A mark opens and
+    // closes the card by its own click.
+    const onClick = (e: MouseEvent) => {
+      if (openCard.get() && !(e.target as Element).closest('.mark-card, .mg-mark, .ref-side')) setOpenCard(null);
+    };
     document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    document.addEventListener('click', onClick, true);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('click', onClick, true);
+    };
   }, []);
+}
+
+/** The mark an open card is of, while it is on its time graph with the code the card was opened with. */
+export function cardMark(routine: Routine, open: OpenCard) {
+  const tl = (routine.mark_timelines || []).find((x) => x.panel === open.panel);
+  return tl ? (tl.marks || []).find((m) => m.id === open.mark && (m.code || '') === open.code) : undefined;
 }
 
 export function Reference(props: { ring: RingView }) {

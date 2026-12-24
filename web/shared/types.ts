@@ -71,8 +71,11 @@ export interface MarkTimeline {
    * and in time order: which marks they are is the server's to say (11.14).
    */
   deductions: TimelineDeduction[] | null;
-  /** Deductions of the panel the head judge made by code (11.3); they have no place on the line. */
-  head_judge?: { id: string; code: string; value: string }[] | null;
+  /**
+   * Deductions of the panel the head judge made by code (11.3); they have no place on the line.
+   * `mark` is the mark one was added from, while it is there with that code (11.14).
+   */
+  head_judge?: { id: string; code: string; value: string; mark?: string }[] | null;
 }
 
 export interface Problem { position: string; seat?: string; message: string }

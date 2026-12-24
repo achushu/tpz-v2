@@ -134,8 +134,9 @@ export function Sidebar(props: { app: 'device' | 'head'; wide: boolean; show: st
   useShellEdges(side);
   const toggle = () => {
     if (props.wide) { setOnWide(!shown); writeShown(key, !shown); } else setOnNarrow(!shown);
-    if (props.onShown) props.onShown(!shown);
   };
+  // Told at first and at every change: by the button, or by a screen that became wide or narrow.
+  useEffect(() => { if (props.onShown) props.onShown(shown); }, [shown]);
   return (
     <aside ref={side} class={`ref-side ${shown ? 'shown' : 'hidden'} ${props.wide ? 'wide' : 'narrow'} ${props.foot ? 'has-foot' : ''}`} data-testid="sidebar" data-shown={shown ? 'true' : 'false'}>
       <div class="ref-strip">

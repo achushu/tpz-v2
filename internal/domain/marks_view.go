@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"slices"
 	"sort"
 	"time"
 
@@ -41,11 +42,15 @@ type MarkTimeline struct {
 
 // TimelineHeadDeduction is a deduction of the panel made by the head judge
 // alone: its code and value, and the adjustment it is, which is what the head
-// judge removes to take it back (11.3).
+// judge removes to take it back (11.3). Mark is the mark on the line it was
+// added from, "" for a code that was typed, and for one whose mark its judge
+// has since removed or given another code: the deduction stands, but that
+// mark is not one that was added.
 type TimelineHeadDeduction struct {
 	ID    string `json:"id"`
 	Code  string `json:"code"`
 	Value string `json:"value"`
+	Mark  string `json:"mark,omitempty"`
 }
 
 // TimelineMark is one mark; Code is "" until the judge attaches one (8.1).
@@ -157,7 +162,13 @@ func markTimeline(calc *Calculation, p *ruleset.Panel, position string) MarkTime
 			tl.Deductions = append(tl.Deductions, d)
 		}
 		for _, h := range c.Marks.HeadJudge {
-			tl.HeadJudge = append(tl.HeadJudge, TimelineHeadDeduction{ID: h.ID, Code: string(h.Code), Value: h.Value.String()})
+			d := TimelineHeadDeduction{ID: h.ID, Code: string(h.Code), Value: h.Value.String()}
+			for _, a := range calc.Inputs.Adjustments {
+				if a.ID == h.ID && slices.ContainsFunc(marks, func(mk Mark) bool { return mk.ID == a.Mark && mk.Code == a.Code }) {
+					d.Mark = a.Mark
+				}
+			}
+			tl.HeadJudge = append(tl.HeadJudge, d)
 		}
 	}
 	return tl

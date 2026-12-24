@@ -161,9 +161,9 @@ test('a score is held for the undo window: Undo takes it back, and a routine tha
     await shot(b4, 'dropped');
     await expect(b4.getByTestId('value')).toHaveText('');
     await expect(b4.getByTestId('undo')).toHaveCount(0);
-    // Back on the routine, past the window: the position never submitted.
+    // Back on the routine, past the window: the position never submitted. The routine left has
+    // nothing given, so leaving it asks nothing (5.4).
     await head.getByTestId('previous').click();
-    await head.getByTestId('move-confirm').getByTestId('confirm-yes').click();
     await expect(head.getByTestId('hdr-competitor')).toHaveText('Wei Zhang');
     await b4.waitForTimeout(6000);
     await expect(input('B4')).toHaveAttribute('data-submitted', 'false');
@@ -209,7 +209,6 @@ test('a pair with a keyboard: a held score gives the keyboard to the partner, an
     const { head, judges } = await ring(browser, contexts, server, ['A1']);
     const judge = judges.A1;
     await head.getByTestId('order').locator('.row', { hasText: 'Kim Lee' }).click();
-    await head.getByTestId('move-confirm').getByTestId('confirm-yes').click();
     await expect(head.getByTestId('hdr-competitor')).toHaveText('Kim Lee');
     const partner = head.getByTestId('order').locator('.row', { hasText: 'Sam Park' });
     await partner.hover();
@@ -477,7 +476,6 @@ test('ask to reopen for both routines of a pair: each ask stands, and neither ta
     const { head, judges } = await ring(browser, contexts, server, ['A1']);
     const judge = judges.A1;
     await head.getByTestId('order').locator('.row', { hasText: 'Kim Lee' }).click();
-    await head.getByTestId('move-confirm').getByTestId('confirm-yes').click();
     await expect(head.getByTestId('hdr-competitor')).toHaveText('Kim Lee');
     const partner = head.getByTestId('order').locator('.row', { hasText: 'Sam Park' });
     await partner.hover();

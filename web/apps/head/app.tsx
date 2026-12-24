@@ -89,6 +89,7 @@ function HeadBody(props: { ring: RingView }) {
   // screen when shown.
   const wide = useWide(1480);
   useFocusRules(current);
+  const [refShown, setRefShown] = useState(false);
   const currentDef = current[0] ? definition(current[0].event.ruleset) : null;
   const reference = !!currentDef && Object.keys(currentDef['code-tables'] || {}).length > 0;
 
@@ -209,11 +210,11 @@ function HeadBody(props: { ring: RingView }) {
         {error ? <p class="error" data-testid="head-error">{error}</p> : null}
         {!current.length ? <p class="muted" data-testid="not-current">{t('head.not-current')}</p> : null}
         {current.map((routine) => (
-          <RoutineCard key={routine.entry} ring={r} routine={routine} onPublish={(req) => setPublish(req)} />
+          <RoutineCard key={routine.entry} ring={r} routine={routine} refShown={refShown} onPublish={(req) => setPublish(req)} />
         ))}
       </section>
       {reference ? (
-        <Sidebar app="head" wide={wide} show={t('ref.reference')} hide={t('ref.reference.hide')}>
+        <Sidebar app="head" wide={wide} onShown={setRefShown} show={t('ref.reference')} hide={t('ref.reference.hide')}>
           <Reference ring={r} />
         </Sidebar>
       ) : null}

@@ -206,7 +206,7 @@ type cursorCommon struct {
 	// that a stale retry does not move the ring twice (16.7).
 	Expect string `json:"expect"`
 	// Confirm is needed to move away from an unpublished current routine
-	// (5.4). It is never needed by auto-advance after a publish.
+	// that has begun (5.4). It is never needed by auto-advance after a publish.
 	Confirm string `json:"confirm,omitempty"`
 	Move    *Move  `json:"move,omitempty"`
 }
@@ -231,7 +231,7 @@ func (c *cursorCommon) begin(p *prep) ([]OrderedEntry, *Cursor, int, error) {
 	if err != nil {
 		return nil, nil, 0, err
 	}
-	// Leaving an unpublished routine needs confirmation (5.4).
+	// Leaving an unpublished routine that has begun needs confirmation (5.4).
 	if c.Confirm != Confirmed {
 		current, err := CurrentEntries(p.tx, c.Ring)
 		if err != nil {
@@ -242,13 +242,38 @@ func (c *cursorCommon) begin(p *prep) ([]OrderedEntry, *Cursor, int, error) {
 			if err != nil {
 				return nil, nil, 0, err
 			}
-			if r != nil && r.State != RoutinePublished {
+			if r == nil || r.State == RoutinePublished {
+				continue
+			}
+			begun, err := routineBegun(p.tx, id)
+			if err != nil {
+				return nil, nil, 0, err
+			}
+			if begun {
 				return nil, nil, 0, &Rejection{Code: CodeConfirmation, Field: "confirm", Message: "the current routine is not published; confirm to move on and keep its inputs for later",
 					Details: map[string]string{"entry": id}}
 			}
 		}
 	}
 	return order, cur, indexOf(order, cur.EntryID), nil
+}
+
+// routineBegun reports whether anything was given for a routine, by a judge or
+// by the head judge, or its timer started: what the head judge is asked about
+// before leaving it unpublished (5.4).
+func routineBegun(q DB, entryID string) (bool, error) {
+	timer, err := GetTimer(q, entryID)
+	if err != nil {
+		return false, err
+	}
+	if timer != nil && timer.Start != nil {
+		return true, nil
+	}
+	in, err := GetInputs(q, entryID)
+	if err != nil {
+		return false, err
+	}
+	return len(in.Scores)+len(in.Marks)+len(in.Dones)+len(in.Checklists)+len(in.ChecklistDrafts)+len(in.Adjustments) > 0, nil
 }
 
 // requireRingSeat checks that a seat actor's seat is in the ring.
