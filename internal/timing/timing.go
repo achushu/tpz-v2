@@ -506,14 +506,12 @@ func (page *Page) estimate(q domain.DB, ring domain.Ring, competitors map[string
 		pairedShare[m.Event] = c
 	}
 	t := now
-	i := -1
-	for j, o := range order {
-		if o.Entry.ID == cur.EntryID {
-			i = j
-		}
+	i, onFloor, err := domain.StandsAt(q, order, cur)
+	if err != nil {
+		return nil, err
 	}
 	currentEvent := ""
-	if i >= 0 {
+	if onFloor {
 		currentEvent = order[i].Event.ID
 		// The floor finishes at the later of now and the last publication plus a cycle (26.1).
 		if r, _ := domain.GetRoutine(q, cur.EntryID); r != nil && r.State != domain.RoutinePublished {

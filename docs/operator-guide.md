@@ -61,12 +61,15 @@ disables its controls while offline and says so: an organizer change is never qu
 
 ### Day-of changes (13)
 
-The **Roster**, **Events** and **Rings** boards edit everything that can be imported: add, rename,
-reorder, withdraw and reinstate, move an event to another ring, split an event. A competitor entered
-twice is merged into the other from its **Edit** form. A change that touches
-a ring's current routine asks for confirmation and is told to that ring's head judge (13.4). Every
-change has an **Undo** in the header for its compensating change (13.9). Changes appear on the
-devices without any action by the judges (20.10).
+The **Roster** and **Events & rings** boards edit everything that can be imported: add, rename,
+reorder, withdraw and reinstate, split and merge events. **Move to…** on an event's row takes it to a
+place in any ring: choose the ring, then the event it goes before, by the number it has on the board. A competitor entered twice is merged
+into the other from its **Edit** form. A change that touches a ring's current routine asks for
+confirmation and is told to that ring's head judge (13.4). If the current competitor is withdrawn or
+goes to another ring, the head judge's *Next* goes on from where the ring stood (5.3). Every change on
+these boards has an **Undo** in the header, which puts what was moved back where it was (13.9); only a
+ruleset change that discarded inputs has none. Changes appear on the devices without any action by the
+judges (20.10).
 
 A wrong **declared difficulty** is yours to correct, on the **Events** page: the head judge sees the
 declaration but cannot change it. Correcting it for a routine on the floor discards the checklists

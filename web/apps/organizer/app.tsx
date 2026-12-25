@@ -121,8 +121,8 @@ export function App(props: { user: string; onSignOut: () => void }) {
           page === 'system' ? <SystemPage /> : <SetupPage />}
       </main>
       {s.undoAsks && s.undo.length ? (
-        <Confirm title={t('org.undo', { what: s.undo[s.undo.length - 1].label })} text={s.undoAsks} yes={t('head.confirm')} danger testid="undo-confirm"
-          onYes={() => void undoLast('confirmed')} onNo={keepChange} />
+        <Confirm title={t('org.undo', { what: s.undo[s.undo.length - 1].label })} text={s.undoAsks.text} yes={t('head.confirm')} danger testid="undo-confirm"
+          onYes={() => void undoLast(s.undoAsks!.agreed)} onNo={keepChange} />
       ) : null}
       <NoticeArea notices={s.notices} dismiss={(id) => sync().dismiss(id)} />
     </div>

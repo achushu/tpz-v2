@@ -331,6 +331,6 @@ and `/results`, and that page's files; every other path is 404 (25.9). The state
 viewer that takes it, put together and compressed once for all the viewers that ask while the copy and
 its freshness stand, and the page's files are served as the server serves them (`ETag`, gzip).
 
-Organizer commands over the WebSocket beyond Phase 5's: `competitor.merge`, `ring.break`,
-`ring.break.remove`, `display.mode`, the record commands of design §7, and organizer notices
+Organizer commands over the WebSocket beyond Phase 5's: `competitor.merge`, `competitor.unmerge`,
+`ring.break`, `ring.break.remove`, `display.mode`, the record commands of design §7, and organizer notices
 (`identify`, `message`, `reload`) to a device.

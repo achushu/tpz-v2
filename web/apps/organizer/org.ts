@@ -12,7 +12,11 @@ import type { CompetitorRecord, ManageView, OpsView } from '../../shared/orgtype
 import type { ResultsView } from '../../shared/results';
 import { appVersion, bearer, download as downloadFile, sessionToken, setSessionToken, storageKey, wsURL } from '../../shared/net';
 
-export interface Undo { label: string; kind: string; target: string; payload: unknown }
+/** One command of an undo. */
+export interface Step { kind: string; target: string; payload: Record<string, unknown> }
+
+/** What takes a change back (13.9): its compensating commands, in the order they are sent. */
+export interface Undo { label: string; steps: Step[] }
 
 export interface OrgState {
   connection: Connection;
@@ -22,13 +26,13 @@ export interface OrgState {
   results: ResultsView | null;
   notices: NoticeItem[];
   undo: Undo[];
-  /** Why the last undo needs a confirmation, while it waits for one; '' otherwise. */
-  undoAsks: string;
+  /** Why the last undo needs a confirmation, while it waits for one, and the fields confirmed once it is given. */
+  undoAsks: { text: string; agreed: string[] } | null;
   /** Last error from a command, shown in the page. */
   error: string;
 }
 
-export const state = new Store<OrgState>({ connection: 'connecting', user: '', ops: null, manage: null, results: null, notices: [], undo: [], undoAsks: '', error: '' });
+export const state = new Store<OrgState>({ connection: 'connecting', user: '', ops: null, manage: null, results: null, notices: [], undo: [], undoAsks: null, error: '' });
 
 export const token = sessionToken;
 export const setToken = setSessionToken;
@@ -96,11 +100,27 @@ export async function command(kind: string, target: string, payload: unknown, un
   const a = await sync().command(kind, target, payload);
   if (a.accepted) {
     // An error raised since this was sent belongs to something later, and stays.
-    state.update((s) => ({ ...s, error: s.error === before ? '' : s.error, undo: undo ? s.undo.concat(undo).slice(-20) : s.undo }));
+    state.update((s) => ({ ...s, error: s.error === before ? '' : s.error }));
+    if (undo) offerUndo(undo);
   } else if (a.code !== 'needs-confirmation') {
     state.update((s) => ({ ...s, error: rejection(a) }));
   }
   return a;
+}
+
+/** Offers the undo of a change that took more than one command, or whose undo names what the server answered. */
+export function offerUndo(undo: Undo): void { state.update((s) => ({ ...s, undo: s.undo.concat(undo).slice(-20) })); }
+
+/**
+ * Creates a record and returns its identifier, which the server assigns, or ''
+ * when it was refused. With `undo` as its label the record can be taken back:
+ * an entry is withdrawn, anything else retired, since nothing is deleted (13.5).
+ */
+export async function create(kind: string, payload: Record<string, unknown>, undo?: string): Promise<string> {
+  const a = await command(kind, '', payload);
+  const id = a.accepted && a.details ? (a.details as { target?: string }).target || '' : '';
+  if (id && undo) offerUndo({ label: undo, steps: [{ kind: kind.replace('.create', '.update'), target: id, payload: { id, status: kind === 'entry.create' ? 'withdrawn' : 'retired' } }] });
+  return id;
 }
 
 /** Sets settings of the competition, whichever page they are edited on. */
@@ -109,21 +129,31 @@ export function saveSettings(patch: Record<string, unknown>): Promise<Answer> {
 }
 
 /**
- * Applies the latest compensating command (13.9). One that needs a
- * confirmation, as undoing a move of a published entry does (13.4, 13.6),
- * stays the latest and is asked about; `confirm` is the organizer's yes.
+ * Takes the latest change back (13.9). A command that needs a confirmation, as
+ * undoing a move of a published entry does (13.4, 13.6), is asked about, and
+ * what is left of the undo stays the latest; `agreed` names the questions the
+ * organizer said yes to, by the field each is about, so that one of many like
+ * commands is asked about once. What to do with a routine's inputs (3.6) has no
+ * yes, and an undo discards none: it is refused.
  */
-export async function undoLast(confirm?: 'confirmed'): Promise<void> {
+export async function undoLast(agreed: string[] = []): Promise<void> {
   const u = state.get().undo[state.get().undo.length - 1];
   if (!u) return;
-  state.update((s) => ({ ...s, undo: s.undo.slice(0, -1), undoAsks: '' }));
-  const a = await command(u.kind, u.target, confirm ? { ...(u.payload as object), confirm } : u.payload);
-  if (a.code === 'needs-confirmation') state.update((s) => ({ ...s, undo: s.undo.concat(u), undoAsks: a.message || u.label }));
-  else if (a.code === 'offline') state.update((s) => ({ ...s, undo: s.undo.concat(u) }));
+  state.update((s) => ({ ...s, undo: s.undo.slice(0, -1), undoAsks: null }));
+  for (const [n, step] of u.steps.entries()) {
+    let a = await command(step.kind, step.target, step.payload);
+    const about = a.field || '';
+    if (a.code === 'needs-confirmation' && agreed.includes(about)) a = await command(step.kind, step.target, { ...step.payload, confirm: 'confirmed' });
+    if (a.accepted) continue;
+    const asks = a.code === 'needs-confirmation' && about !== 'ruleset' ? { text: a.message || u.label, agreed: agreed.concat(about) } : null;
+    if (asks || a.code === 'offline') state.update((s) => ({ ...s, undo: s.undo.concat({ ...u, steps: u.steps.slice(n) }), undoAsks: asks }));
+    else showError(rejection(a));
+    return;
+  }
 }
 
 /** The organizer left the last change as it is: the undo stays available. */
-export function keepChange(): void { state.update((s) => ({ ...s, undoAsks: '' })); }
+export function keepChange(): void { state.update((s) => ({ ...s, undoAsks: null })); }
 
 export function showError(error: string): void { state.update((s) => ({ ...s, error })); }
 
@@ -225,9 +255,8 @@ export function entryKey(event: { key: string }, competitor: CompetitorRecord): 
 }
 
 /** Enters a competitor in an event, last in its order (13.1). */
-export function enter(event: { id: string; key: string }, competitor: CompetitorRecord): Promise<Answer> {
-  const id = newID('n');
-  return command('entry.create', id, { id, key: entryKey(event, competitor), event: event.id, competitor: competitor.id });
+export function enter(event: { id: string; key: string }, competitor: CompetitorRecord): Promise<string> {
+  return create('entry.create', { key: entryKey(event, competitor), event: event.id, competitor: competitor.id }, t('org.undo.enter', { name: competitor.name }));
 }
 
 /** The name of an entry's competitor, as the boards show it. */

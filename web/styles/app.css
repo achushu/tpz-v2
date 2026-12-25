@@ -795,6 +795,8 @@ body.organizer { font-size: 15px; }
 /* The table is wider than its card on a laptop: the actions are a block under the row, not a card whose edge would be cut. */
 .device-actions-row .device-actions { margin: 0; padding: 4px 12px; border: 0; border-left: 3px solid var(--accent); border-radius: 0; box-shadow: none; }
 .board tr.open > td { border-bottom-color: transparent; }
+.places { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+.places .btn { text-align: left; min-height: 36px; }
 .board select.place { min-height: 0; padding: 2px 4px; }
 .choice { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .choice input[type="search"] { width: 14em; }

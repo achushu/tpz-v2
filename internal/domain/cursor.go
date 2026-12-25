@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -17,13 +18,16 @@ type Cursor struct {
 	// Skip is the partner just left when a pair ended, which "next" passes
 	// over once (23.9).
 	Skip string `json:"skip,omitempty"`
+	// The order keys of the place the entry had in the ring when it went to
+	// another ring, of its event and its own; read by StandsAt alone.
+	leftEvent, leftEntry string
 }
 
 // GetCursor returns a ring's cursor; an empty one when the ring has not
 // started.
 func GetCursor(q DB, ringID string) (*Cursor, error) {
 	c := &Cursor{RingID: ringID}
-	err := q.QueryRow("SELECT entry_id, pair_id, skip_entry FROM cursors WHERE ring_id=?", ringID).Scan(&c.EntryID, &c.PairID, &c.Skip)
+	err := q.QueryRow("SELECT entry_id, pair_id, skip_entry, left_event, left_entry FROM cursors WHERE ring_id=?", ringID).Scan(&c.EntryID, &c.PairID, &c.Skip, &c.leftEvent, &c.leftEntry)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, nil
 	}
@@ -31,22 +35,18 @@ func GetCursor(q DB, ringID string) (*Cursor, error) {
 }
 
 // CurrentEntries returns the ring's current entries: the cursor's entry, and
-// the pair's other entry when a pair is current.
+// the pair's other entry when a pair is current. One that has gone to another
+// ring is not among them: its routine is that ring's, under that ring's seats.
+// Read in one query, since the ring view asks after every command; the CROSS
+// JOINs have SQLite start from the cursor (22.2).
 func CurrentEntries(q DB, ringID string) ([]string, error) {
-	c, err := GetCursor(q, ringID)
-	if err != nil || c.EntryID == "" {
-		return nil, err
-	}
-	if c.PairID != "" {
-		pair, err := GetPair(q, c.PairID)
-		if err != nil {
-			return nil, err
-		}
-		if pair != nil {
-			return []string{pair.EntryA, pair.EntryB}, nil
-		}
-	}
-	return []string{c.EntryID}, nil
+	return queryAll(q, func(row scanner) (string, error) {
+		var id string
+		return id, row.Scan(&id)
+	}, `SELECT e.id FROM cursors c LEFT JOIN pairs p ON p.id=c.pair_id
+		CROSS JOIN entries e ON e.id IN (c.entry_id, p.entry_a, p.entry_b)
+		CROSS JOIN events ev ON ev.id=e.event_id AND ev.ring_id=c.ring_id
+		WHERE c.ring_id=? ORDER BY e.id=p.entry_b`, ringID)
 }
 
 // IsCurrent reports whether an entry is one of its ring's current entries.
@@ -180,6 +180,37 @@ func indexOf(order []OrderedEntry, entryID string) int {
 	return -1
 }
 
+// StandsAt is where a ring stands in its running order: the index of the
+// cursor's entry, and true. An entry that left the order while it was current,
+// withdrawn or moved to another ring, leaves the ring where it stood: the
+// index is that of the last entry before its place, and the answer false. It
+// is -1 at the start of the order, as for a ring that has not started. What
+// comes after the index is what is still to come (5.3).
+func StandsAt(q DB, order []OrderedEntry, cur *Cursor) (int, bool, error) {
+	if i := indexOf(order, cur.EntryID); i >= 0 || cur.EntryID == "" {
+		return i, i >= 0, nil
+	}
+	event, entry := cur.leftEvent, cur.leftEntry
+	e, err := GetEntry(q, cur.EntryID)
+	if err != nil {
+		return 0, false, err
+	}
+	ev, err := GetEvent(q, e.EventID)
+	if err != nil {
+		return 0, false, err
+	}
+	if ev.RingID == cur.RingID { // withdrawn: it keeps its place in its event
+		event, entry = ev.Order, e.Order
+	}
+	i := slices.IndexFunc(order, func(o OrderedEntry) bool {
+		return o.Event.Order > event || o.Event.Order == event && o.Entry.Order >= entry
+	})
+	if i < 0 {
+		i = len(order)
+	}
+	return i - 1, false, nil
+}
+
 func init() {
 	register("ring.next", func() Command { return &RingNext{} })
 	register("ring.previous", func() Command { return &RingPrevious{} })
@@ -211,51 +242,51 @@ type cursorCommon struct {
 	Move    *Move  `json:"move,omitempty"`
 }
 
-// navigate checks the common conditions and returns the ring's order, the
-// cursor and the index of the cursor's entry (-1 at the start).
-func (c *cursorCommon) begin(p *prep) ([]OrderedEntry, *Cursor, int, error) {
+// begin checks the common conditions and returns the ring's order and the
+// cursor.
+func (c *cursorCommon) begin(p *prep) ([]OrderedEntry, *Cursor, error) {
 	if err := requireActiveRing(p, c.Ring); err != nil {
-		return nil, nil, 0, err
+		return nil, nil, err
 	}
 	if err := requireRingSeat(p, c.Ring); err != nil {
-		return nil, nil, 0, err
+		return nil, nil, err
 	}
 	cur, err := GetCursor(p.tx, c.Ring)
 	if err != nil {
-		return nil, nil, 0, err
+		return nil, nil, err
 	}
 	if cur.EntryID != c.Expect {
-		return nil, nil, 0, reject(CodeStale, "expect", "the ring has moved on since; re-read it before navigating")
+		return nil, nil, reject(CodeStale, "expect", "the ring has moved on since; re-read it before navigating")
 	}
 	order, err := RunningOrder(p.tx, c.Ring)
 	if err != nil {
-		return nil, nil, 0, err
+		return nil, nil, err
 	}
 	// Leaving an unpublished routine that has begun needs confirmation (5.4).
 	if c.Confirm != Confirmed {
 		current, err := CurrentEntries(p.tx, c.Ring)
 		if err != nil {
-			return nil, nil, 0, err
+			return nil, nil, err
 		}
 		for _, id := range current {
 			r, err := GetRoutine(p.tx, id)
 			if err != nil {
-				return nil, nil, 0, err
+				return nil, nil, err
 			}
 			if r == nil || r.State == RoutinePublished {
 				continue
 			}
 			begun, err := routineBegun(p.tx, id)
 			if err != nil {
-				return nil, nil, 0, err
+				return nil, nil, err
 			}
 			if begun {
-				return nil, nil, 0, &Rejection{Code: CodeConfirmation, Field: "confirm", Message: "the current routine is not published; confirm to move on and keep its inputs for later",
+				return nil, nil, &Rejection{Code: CodeConfirmation, Field: "confirm", Message: "the current routine is not published; confirm to move on and keep its inputs for later",
 					Details: map[string]string{"entry": id}}
 			}
 		}
 	}
-	return order, cur, indexOf(order, cur.EntryID), nil
+	return order, cur, nil
 }
 
 // routineBegun reports whether anything was given for a routine, by a judge or
@@ -363,8 +394,8 @@ func (c *cursorCommon) apply(tx *sql.Tx) error {
 			return err
 		}
 	}
-	return exec(tx, `INSERT INTO cursors(ring_id, entry_id, pair_id, skip_entry) VALUES (?, ?, '', '')
-		ON CONFLICT(ring_id) DO UPDATE SET entry_id=excluded.entry_id, pair_id='', skip_entry=''`, c.Ring, c.Move.To)
+	return exec(tx, `INSERT INTO cursors(ring_id, entry_id, pair_id, skip_entry, left_event, left_entry) VALUES (?, ?, '', '', '', '')
+		ON CONFLICT(ring_id) DO UPDATE SET entry_id=excluded.entry_id, pair_id='', skip_entry='', left_event='', left_entry=''`, c.Ring, c.Move.To)
 }
 
 // RingNext makes current the first entry after the cursor in running order
@@ -395,7 +426,7 @@ func passedOver(q DB, cur *Cursor) (map[string]bool, error) {
 	return skip, nil
 }
 
-// nextInOrder is where "next" goes from the entry at i (-1 at the start): the
+// nextInOrder is where "next" goes from where the ring stands (StandsAt): the
 // first entry after it whose routine is unpublished and not passed over
 // (5.3), or -1 when the ring has none left. The states are the order's own,
 // and skip is passedOver's. The command and the ring view both ask here.
@@ -434,7 +465,11 @@ func (c *RingNext) Kind() string   { return "ring.next" }
 func (c *RingNext) Target() string { return c.Ring }
 
 func (c *RingNext) prepare(p *prep) error {
-	order, cur, i, err := c.begin(p)
+	order, cur, err := c.begin(p)
+	if err != nil {
+		return err
+	}
+	i, _, err := StandsAt(p.tx, order, cur)
 	if err != nil {
 		return err
 	}
@@ -461,14 +496,21 @@ func (c *RingPrevious) Kind() string   { return "ring.previous" }
 func (c *RingPrevious) Target() string { return c.Ring }
 
 func (c *RingPrevious) prepare(p *prep) error {
-	order, cur, i, err := c.begin(p)
+	order, cur, err := c.begin(p)
 	if err != nil {
 		return err
 	}
-	if i <= 0 {
+	i, current, err := StandsAt(p.tx, order, cur)
+	if err != nil {
+		return err
+	}
+	if current {
+		i--
+	}
+	if i < 0 {
 		return reject(CodeWrongState, "ring", "there is no entry before this one")
 	}
-	return c.finish(p, order, cur, order[i-1])
+	return c.finish(p, order, cur, order[i])
 }
 
 // RingGoto makes a specific active entry of the ring current (5.3).
@@ -481,7 +523,7 @@ func (c *RingGoto) Kind() string   { return "ring.goto" }
 func (c *RingGoto) Target() string { return c.Ring }
 
 func (c *RingGoto) prepare(p *prep) error {
-	order, cur, _, err := c.begin(p)
+	order, cur, err := c.begin(p)
 	if err != nil {
 		return err
 	}

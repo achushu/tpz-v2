@@ -12,13 +12,14 @@ import (
 )
 
 // Day-of management beyond the record commands (Requirement 13, design §7):
-// merging competitors, ring breaks for the timing page (26.7), the
+// merging competitors and taking a merge back, ring breaks for the timing page (26.7), the
 // live-routine guard that makes a change to a ring's current routine a
 // confirmed step with a head judge notice (13.4), and the management view
 // the organizer's boards are built from.
 
 func init() {
 	register("competitor.merge", func() Command { return &CompetitorMerge{} })
+	register("competitor.unmerge", func() Command { return &CompetitorUnmerge{} })
 	register("ring.break", func() Command { return &RingBreak{} })
 	register("ring.break.remove", func() Command { return &RingBreakRemove{} })
 }
@@ -103,6 +104,55 @@ func (c *CompetitorMerge) apply(tx *sql.Tx) error {
 		}
 	}
 	return exec(tx, "UPDATE competitors SET status=? WHERE id=?", StatusRetired, c.From)
+}
+
+// CompetitorUnmerge takes a merge back (13.9): the entries named, those the
+// merge moved, go back to the competitor they came from, who is active again.
+type CompetitorUnmerge struct {
+	Into    string   `json:"into"`
+	From    string   `json:"from"`
+	Entries []string `json:"entries,omitempty"`
+}
+
+func (c *CompetitorUnmerge) Kind() string   { return "competitor.unmerge" }
+func (c *CompetitorUnmerge) Target() string { return c.From }
+
+func (c *CompetitorUnmerge) prepare(p *prep) error {
+	from, err := GetCompetitor(p.tx, c.From)
+	if err != nil {
+		return err
+	}
+	if from == nil {
+		return reject(CodeNotFound, "from", "no such competitor")
+	}
+	if from.Status != StatusRetired {
+		return reject(CodeWrongState, "from", "%q is not merged into another competitor", from.Name)
+	}
+	for _, id := range c.Entries {
+		e, err := GetEntry(p.tx, id)
+		if err != nil {
+			return err
+		}
+		if e == nil {
+			return reject(CodeNotFound, "entries", "no such entry")
+		}
+		if e.CompetitorID != c.Into {
+			return reject(CodeInvalid, "entries", "entry %q is not the merged competitor's", e.Key)
+		}
+		if err := uniqueEntry(p, e.EventID, c.From, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *CompetitorUnmerge) apply(tx *sql.Tx) error {
+	for _, id := range c.Entries {
+		if err := exec(tx, "UPDATE entries SET competitor_id=? WHERE id=?", c.From, id); err != nil {
+			return err
+		}
+	}
+	return exec(tx, "UPDATE competitors SET status=? WHERE id=?", StatusActive, c.From)
 }
 
 // ---- ring breaks (26.7) ----

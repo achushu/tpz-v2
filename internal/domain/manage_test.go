@@ -195,3 +195,52 @@ func TestManageView(t *testing.T) {
 		t.Errorf("rulesets %+v", v.Rulesets)
 	}
 }
+
+// A merge is taken back (13.9): the entries that moved return, the source is
+// active again, and an entry that stayed with it is as it was.
+func TestCompetitorUnmerge(t *testing.T) {
+	r := newRing(t)
+	competitor := func(id string) string {
+		var e *Entry
+		r.read(func(tx *sql.Tx) error { e, _ = GetEntry(tx, id); return nil })
+		return e.CompetitorID
+	}
+	into, from := competitor(r.entries["a"]), competitor(r.entries["b"])
+	other := r.do(&EntryCreate{Key: "us/b", Event: r.us, Competitor: from})
+	r.do(&EntryUpdate{ID: r.entries["b"], Status: ptr(StatusWithdrawn)})
+	r.refuse(&CompetitorUnmerge{Into: into, From: from}, CodeWrongState, "is not merged")
+	r.do(&CompetitorMerge{Into: into, From: from})
+	// Only entries the target has can go back, and never to a second in one event.
+	r.refuse(&CompetitorUnmerge{Into: into, From: from, Entries: []string{r.entries["d"]}}, CodeInvalid, "us/d")
+	r.refuse(&CompetitorUnmerge{Into: into, From: from, Entries: []string{r.entries["a"]}}, CodeDuplicate, "already")
+	r.refuse(&CompetitorUnmerge{Into: into, From: from, Entries: []string{"nope"}}, CodeNotFound, "entry")
+	r.do(&CompetitorUnmerge{Into: into, From: from, Entries: []string{other}})
+	if competitor(other) != from || competitor(r.entries["b"]) != from || competitor(r.entries["a"]) != into {
+		t.Error("the entries are not as they were before the merge")
+	}
+	r.read(func(tx *sql.Tx) error {
+		if c, _ := GetCompetitor(tx, from); c.Status != StatusActive {
+			t.Errorf("source not active: %+v", c)
+		}
+		return nil
+	})
+	r.verify()
+}
+
+// A competitor added by mistake is retired (13.9), once without active entries.
+func TestCompetitorRetired(t *testing.T) {
+	r := newRing(t)
+	id := r.competitor("late", "Late Entry")
+	entry := r.do(&EntryCreate{Key: "us/late", Event: r.us, Competitor: id})
+	r.refuse(&CompetitorUpdate{ID: id, Status: ptr("gone")}, CodeInvalid, "status")
+	r.refuse(&CompetitorUpdate{ID: id, Status: ptr(StatusRetired)}, CodeInUse, "1 active entry")
+	r.do(&EntryUpdate{ID: entry, Status: ptr(StatusWithdrawn)})
+	r.do(&CompetitorUpdate{ID: id, Status: ptr(StatusRetired)})
+	r.read(func(tx *sql.Tx) error {
+		if c, _ := GetCompetitor(tx, id); c.Status != StatusRetired || c.Name != "Late Entry" {
+			t.Errorf("competitor %+v", c)
+		}
+		return nil
+	})
+	r.verify()
+}

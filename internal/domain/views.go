@@ -449,18 +449,21 @@ func (m *Model) ReadRing(q DB, ringID string) (*RingState, error) {
 	if err != nil {
 		return nil, err
 	}
-	i := indexOf(order, cur.EntryID)
+	i, onFloor, err := StandsAt(q, order, cur)
+	if err != nil {
+		return nil, err
+	}
 	skip, err := passedOver(q, cur)
 	if err != nil {
 		return nil, err
 	}
 	// The current entry can take a partner while pairing is open and its own
 	// routine is unpublished (23.1).
-	if s.pairing && i >= 0 && order[i].State != RoutinePublished {
+	if s.pairing && onFloor && order[i].State != RoutinePublished {
 		s.pairable = make([]bool, len(order))
 	}
 	for j, o := range order {
-		s.order = append(s.order, ViewOrder{Entry: o.Entry.ID, Event: o.Event.ID, Competitor: o.Competitor, State: o.State, Current: j == i})
+		s.order = append(s.order, ViewOrder{Entry: o.Entry.ID, Event: o.Event.ID, Competitor: o.Competitor, State: o.State, Current: onFloor && j == i})
 		if n := len(s.orderEvents); n == 0 || s.orderEvents[n-1].ID != o.Event.ID {
 			s.orderEvents = append(s.orderEvents, ViewOrderEvent{ID: o.Event.ID, Name: o.Event.Name})
 		}

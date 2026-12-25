@@ -370,6 +370,7 @@ type CompetitorUpdate struct {
 	Experience    *string `json:"experience,omitempty"`
 	Contact       *string `json:"contact,omitempty"`
 	PublicBibOnly *bool   `json:"public_bib_only,omitempty"`
+	Status        *string `json:"status,omitempty"`
 }
 
 func (c *CompetitorUpdate) Kind() string   { return "competitor.update" }
@@ -406,6 +407,20 @@ func (c *CompetitorUpdate) prepare(p *prep) error {
 			}
 		}
 	}
+	if c.Status != nil {
+		if err := oneOf(*c.Status, "status", StatusActive, StatusRetired); err != nil {
+			return err
+		}
+		if *c.Status == StatusRetired {
+			n, err := count(p.tx, "SELECT count(*) FROM entries WHERE competitor_id=? AND status=?", c.ID, StatusActive)
+			if err != nil {
+				return err
+			}
+			if n > 0 {
+				return reject(CodeInUse, "status", "%q still has %d active entry(ies); withdraw them first", cur.Name, n)
+			}
+		}
+	}
 	return nil
 }
 
@@ -426,8 +441,9 @@ func (c *CompetitorUpdate) apply(tx *sql.Tx) error {
 	set(&cur.Experience, c.Experience)
 	set(&cur.Contact, c.Contact)
 	set(&cur.PublicBibOnly, c.PublicBibOnly)
-	return exec(tx, `UPDATE competitors SET key=?, name=?, bib=?, team=?, gender=?, age_group=?, experience=?, contact=?, public_bib_only=? WHERE id=?`,
-		cur.Key, cur.Name, cur.Bib, cur.Team, cur.Gender, cur.AgeGroup, cur.Experience, cur.Contact, cur.PublicBibOnly, c.ID)
+	set(&cur.Status, c.Status)
+	return exec(tx, `UPDATE competitors SET key=?, name=?, bib=?, team=?, gender=?, age_group=?, experience=?, contact=?, public_bib_only=?, status=? WHERE id=?`,
+		cur.Key, cur.Name, cur.Bib, cur.Team, cur.Gender, cur.AgeGroup, cur.Experience, cur.Contact, cur.PublicBibOnly, cur.Status, c.ID)
 }
 
 // ---- events ----
@@ -695,6 +711,12 @@ func (c *EventUpdate) apply(tx *sql.Tx) error {
 	}
 	if cur == nil {
 		return errors.New("event.update: no such event")
+	}
+	if c.Ring != nil && *c.Ring != cur.RingID {
+		// The ring it leaves goes on from its place (StandsAt).
+		if err := exec(tx, "UPDATE cursors SET left_event=?, left_entry='' WHERE ring_id=? AND entry_id IN (SELECT id "+eventEntries+")", cur.Order, cur.RingID, c.ID); err != nil {
+			return err
+		}
 	}
 	set(&cur.Key, c.Key)
 	set(&cur.Name, c.Name)
@@ -969,6 +991,16 @@ func (c *EntryUpdate) apply(tx *sql.Tx) error {
 	}
 	if cur == nil {
 		return errors.New("entry.update: no such entry")
+	}
+	if c.Event != nil && *c.Event != cur.EventID {
+		// A ring it leaves goes on from its place (StandsAt).
+		from, err := GetEvent(tx, cur.EventID)
+		if err != nil {
+			return err
+		}
+		if err := exec(tx, "UPDATE cursors SET left_event=?, left_entry=? WHERE ring_id=? AND entry_id=?", from.Order, cur.Order, from.RingID, c.ID); err != nil {
+			return err
+		}
 	}
 	set(&cur.Key, c.Key)
 	set(&cur.EventID, c.Event)

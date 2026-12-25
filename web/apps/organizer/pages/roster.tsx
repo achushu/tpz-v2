@@ -6,7 +6,7 @@ import { t } from '../../../shared/i18n';
 import { useStore } from '../../../shared/store';
 import { Button, Confirm, Field, Modal } from '../../../shared/ui';
 import type { CompetitorRecord as Competitor } from '../../../shared/orgtypes';
-import { command, enter, labelCategories, newID, slug, state } from '../org';
+import { command, create, enter, labelCategories, slug, state } from '../org';
 import { CompetitorChoice } from '../choice';
 
 export function RosterPage() {
@@ -25,6 +25,11 @@ export function RosterPage() {
   for (const e of events) for (const x of e.entries || []) if (x.status === 'active') entered.set(x.competitor, (entered.get(x.competitor) || []).concat(e));
   // Any entry of the competitor's, withdrawn too: a competitor has one in an event.
   const inEvent = (e: typeof events[number], id: string) => (e.entries || []).some((x) => x.competitor === id);
+  // Undone, the entries a merge moves go back: those in the events the other competitor has no entry in.
+  const mergeInto = (from: Competitor, into: string) => {
+    const entries = (m.events || []).filter((e) => !inEvent(e, into)).flatMap((e) => (e.entries || []).filter((x) => x.competitor === from.id).map((x) => x.id));
+    void command('competitor.merge', into, { into, from: from.id }, { label: t('org.undo.merge', { name: from.name }), steps: [{ kind: 'competitor.unmerge', target: from.id, payload: { into, from: from.id, entries } }] });
+  };
   return (
     <div class="page roster" data-testid="roster">
       <section class="card">
@@ -66,7 +71,7 @@ export function RosterPage() {
       {merge ? (
         <Confirm title={t('org.roster.merge.title', { name: merge.from.name })} text={t('org.roster.merge.text')} yes={t('org.roster.merge')} danger testid="merge-dialog"
           onNo={() => setMerge(null)}
-          onYes={() => { if (!merge.into) return; const mm = merge; setMerge(null); void command('competitor.merge', mm.into, { into: mm.into, from: mm.from.id }); }}>
+          onYes={() => { if (!merge.into) return; setMerge(null); mergeInto(merge.from, merge.into); }}>
           <Field label={t('org.roster.merge.into')}>
             <CompetitorChoice competitors={competitors.filter((c) => c.id !== merge.from.id && c.status === 'active')} value={merge.into} onChange={(into) => setMerge({ ...merge, into })} placeholder="—" testid="merge-into" /></Field>
         </Confirm>
@@ -95,12 +100,11 @@ function CompetitorForm(props: { competitor: Competitor | null; labels: Record<s
       if (publicBibOnly !== c.public_bib_only) patch.public_bib_only = publicBibOnly;
       const undoPatch: Record<string, unknown> = { id: c.id };
       for (const k of Object.keys(patch)) if (k !== 'id') undoPatch[k] = (c as unknown as Record<string, unknown>)[k];
-      const a = await command('competitor.update', c.id, patch, { label: t('org.undo.edit', { name: c.name }), kind: 'competitor.update', target: c.id, payload: undoPatch });
+      const a = await command('competitor.update', c.id, patch, { label: t('org.undo.edit', { name: c.name }), steps: [{ kind: 'competitor.update', target: c.id, payload: undoPatch }] });
       if (a.accepted) props.onClose();
     } else {
-      const id = newID('c');
-      const a = await command('competitor.create', id, { id, key: v.key || slug(v.name), name: v.name, bib: v.bib, team: v.team, gender: v.gender, age_group: v.age_group, experience: v.experience, contact: v.contact, public_bib_only: publicBibOnly });
-      if (a.accepted) props.onClose();
+      const id = await create('competitor.create', { key: v.key || slug(v.name), name: v.name, bib: v.bib, team: v.team, gender: v.gender, age_group: v.age_group, experience: v.experience, contact: v.contact, public_bib_only: publicBibOnly }, t('org.undo.add', { name: v.name }));
+      if (id) props.onClose();
     }
   };
   const labelSelect = (cat: string, field: string) => (

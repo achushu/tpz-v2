@@ -582,3 +582,79 @@ func TestRunningOrderStatesAndNamesMatchTheRecords(t *testing.T) {
 		return nil
 	})
 }
+
+// An entry that leaves the ring's order while it is current leaves the ring
+// where it stood: "next" goes on from there and does not go back to an entry
+// passed before it, and "previous" goes to the one before (5.3).
+func TestNavigationAfterTheCurrentEntryLeft(t *testing.T) {
+	type step func(r *ringFixture)
+	withdraw := func(letter string) step {
+		return func(r *ringFixture) {
+			r.do(&EntryUpdate{ID: r.entries[letter], Status: ptr(StatusWithdrawn), Confirm: Confirmed})
+		}
+	}
+	toRing := func(event func(r *ringFixture) string, ring int, place func(r *ringFixture) *Place) step {
+		return func(r *ringFixture) {
+			r.do(&EventUpdate{ID: event(r), Ring: &r.rings[ring], Place: place(r), Confirm: Confirmed})
+		}
+	}
+	iw, us := func(r *ringFixture) string { return r.iw }, func(r *ringFixture) string { return r.us }
+	last := func(r *ringFixture) *Place { return nil }
+	for _, c := range []struct {
+		name           string
+		at             string
+		steps          []step
+		next, previous string // "" when there is none
+	}{
+		{"withdrawn", "b", []step{withdraw("b")}, "c", "a"},
+		{"the first of the ring withdrawn", "a", []step{withdraw("a")}, "b", ""},
+		{"the last of its event withdrawn", "c", []step{withdraw("c")}, "d", "b"},
+		{"the last of the ring withdrawn", "e", []step{withdraw("e")}, "", "d"},
+		{"withdrawn, and its event placed after the next one", "b", []step{withdraw("b"), func(r *ringFixture) {
+			r.do(&EventUpdate{ID: r.iw, Place: &Place{After: r.us}, Confirm: Confirmed})
+		}}, "c", "a"},
+		{"moved to an event of another ring", "b", []step{func(r *ringFixture) {
+			other := r.do(&EventCreate{Key: "other", Name: "Other", Ring: r.rings[1], Ruleset: iwuf, Style: "changquan"})
+			r.do(&EntryUpdate{ID: r.entries["b"], Event: &other, Confirm: Confirmed})
+		}}, "c", "a"},
+		{"its event moved to another ring", "b", []step{toRing(iw, 1, last)}, "d", ""},
+		{"the last event moved to another ring", "d", []step{toRing(us, 1, last)}, "", "c"},
+		{"withdrawn, and its event moved to another ring", "b", []step{withdraw("b"), toRing(iw, 1, last)}, "d", ""},
+		{"its event moved to another ring and back", "b", []step{toRing(iw, 1, last),
+			toRing(iw, 0, func(r *ringFixture) *Place { return &Place{Before: r.us} })}, "c", "a"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			for _, way := range []struct{ name, want string }{{"next", c.next}, {"previous", c.previous}} {
+				r := newRing(t)
+				r.goTo(r.entries[c.at])
+				for _, s := range c.steps {
+					s(r)
+				}
+				// The ring view offers Next where the command would take it.
+				if way.name == "next" {
+					r.read(func(tx *sql.Tx) error {
+						s, err := r.m.ReadRing(tx, r.ring)
+						if err == nil && s.hasNext != (c.next != "") {
+							t.Errorf("the view offers next: %v", s.hasNext)
+						}
+						return err
+					})
+				}
+				common := cursorCommon{Ring: r.ring, Expect: r.entries[c.at]}
+				var cmd Command = &RingNext{cursorCommon: common}
+				if way.name == "previous" {
+					cmd = &RingPrevious{common}
+				}
+				err := r.as(r.head, "", cmd)
+				if way.want == "" {
+					rejectedWith(t, err, CodeWrongState, "no")
+				} else if err != nil {
+					t.Fatalf("%s: %v", way.name, err)
+				} else if got := r.letterOf(r.cursor().EntryID); got != way.want {
+					t.Errorf("%s went to %s, want %s", way.name, got, way.want)
+				}
+				r.verify()
+			}
+		})
+	}
+}

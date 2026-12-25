@@ -263,3 +263,20 @@ func TestResetStartsTimingOver(t *testing.T) {
 		t.Errorf("%d measurements, %d excluded after the reset", len(page.Measurements), page.Excluded)
 	}
 }
+
+// With the current entry withdrawn, the estimates go on from its place as
+// "next" does (5.3), without the entries passed before it.
+func TestEstimatesAfterTheCurrentEntryIsWithdrawn(t *testing.T) {
+	f := newFixture(t)
+	f.next()
+	f.next() // a1 is passed; a2 is current
+	withdrawn := domain.StatusWithdrawn
+	f.Do(organizer, &domain.EntryUpdate{ID: f.ids["a2"], Status: &withdrawn, Confirm: domain.Confirmed})
+	est := f.page().Estimates[0]
+	if len(est.Entries) != 7 || est.Entries[0].Competitor != "Competitor A3" {
+		t.Errorf("%d entries, first %+v", len(est.Entries), est.Entries[0])
+	}
+	if est.FloorFinish != nil {
+		t.Errorf("floor finish with nobody on it: %v", est.FloorFinish)
+	}
+}

@@ -109,7 +109,9 @@ var schema = []string{
 		ring_id    TEXT PRIMARY KEY REFERENCES rings(id),
 		entry_id   TEXT NOT NULL,
 		pair_id    TEXT NOT NULL,
-		skip_entry TEXT NOT NULL
+		skip_entry TEXT NOT NULL,
+		left_event TEXT NOT NULL,
+		left_entry TEXT NOT NULL
 	)`,
 	`CREATE TABLE IF NOT EXISTS pairs (
 		id         TEXT PRIMARY KEY,
