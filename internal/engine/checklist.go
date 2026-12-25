@@ -14,8 +14,9 @@ import (
 type Outcome string
 
 const (
-	// Untouched means the judge did not set the element; it counts as the
-	// ruleset says (9.3, D6).
+	// Untouched means the judge has not set the element, which neither
+	// confirms nor fails it (9.3, D6). As a panel's outcome it means that
+	// nothing is decided yet.
 	Untouched Outcome = ""
 	Confirmed Outcome = "confirmed"
 	Failed    Outcome = "failed"
@@ -24,8 +25,8 @@ const (
 	Mismatch Outcome = "mismatch"
 )
 
-// Checklist is one position's submitted findings, one per declared element in
-// sheet order.
+// Checklist is one position's findings, one per declared element in sheet
+// order: submitted, or as its judge has marked them so far (9.2).
 type Checklist struct {
 	Position Position
 	Outcomes []Outcome
@@ -79,12 +80,10 @@ func ForceFailed(decl *Declaration, outcomes []Outcome) []Outcome {
 	return out
 }
 
-// PositionOutcome is what one position found on an element and how it was
-// counted after the untouched rule.
+// PositionOutcome is what one position found on an element.
 type PositionOutcome struct {
 	Position Position
 	Given    Outcome
-	Counted  Outcome
 }
 
 // AgreedElement is a declared element with the judges' findings and the
@@ -93,9 +92,11 @@ type AgreedElement struct {
 	Element
 	// Findings are per position, in position order.
 	Findings []PositionOutcome
-	// Confirmations, Failures and Mismatches count the findings as counted.
+	// Confirmations, Failures and Mismatches count the findings given.
 	Confirmations, Failures, Mismatches int
-	// Agreed is Confirmed, Mismatch or Failed.
+	// Agreed is Confirmed, Mismatch or Failed, or Untouched while the element
+	// is undecided: not confirmed, and the positions that have not marked it could
+	// still confirm it.
 	Agreed Outcome
 }
 
@@ -105,18 +106,18 @@ type AgreementResult struct {
 	// Size is the panel size: the positions the layout gives the panel (10.5).
 	Size int
 	// Minimum is the agreeing positions an outcome needed at this size.
-	Minimum int
-	// Untouched says how an untouched element was counted.
-	Untouched Outcome
-	Elements  []AgreedElement
+	Minimum  int
+	Elements []AgreedElement
 }
 
 // ElementAgreement aggregates checklists by the element-agreement step a on a
 // panel of size positions (10.4, D5). An element is confirmed when at least the
 // minimum number of positions confirmed it; failing that, a connection is
-// mismatched when at least the minimum found a mismatch; otherwise it failed.
-// Untouched elements count as the step says (D6). A position that submitted
-// no checklist gives no findings, so it can confirm nothing.
+// mismatched when at least the minimum found a mismatch; failing that, it is
+// undecided while the positions that have not marked it could make up the minimum,
+// and otherwise it failed. An element a position left unmarked is neither
+// confirmed nor failed by it (D6), and a position without a checklist has
+// marked none.
 func ElementAgreement(a *ruleset.Aggregation, decl *Declaration, size int, lists []Checklist) (*AgreementResult, error) {
 	if a.Kind != ruleset.AggElementAgreement {
 		return nil, fmt.Errorf("engine: ElementAgreement given a %s step", a.Kind)
@@ -130,15 +131,6 @@ func ElementAgreement(a *ruleset.Aggregation, decl *Declaration, size int, lists
 	minimum, ok := minimumFor(a, size)
 	if !ok {
 		return nil, fmt.Errorf("engine: no minimum rule for a panel of %d", size)
-	}
-	var untouched Outcome
-	switch a.Untouched {
-	case "confirmed":
-		untouched = Confirmed
-	case "failed":
-		untouched = Failed
-	default:
-		return nil, fmt.Errorf("engine: element-agreement untouched is %q", a.Untouched)
 	}
 
 	sorted := make([]Checklist, len(lists))
@@ -158,25 +150,18 @@ func ElementAgreement(a *ruleset.Aggregation, decl *Declaration, size int, lists
 		}
 	}
 
-	res := &AgreementResult{Size: size, Minimum: minimum, Untouched: untouched}
+	res := &AgreementResult{Size: size, Minimum: minimum}
 	for _, e := range decl.Elements {
 		ae := AgreedElement{Element: e}
 		for _, cl := range sorted {
 			given := cl.Outcomes[e.Index]
-			counted := given
-			if counted == Untouched {
-				counted = untouched
-			}
-			if counted == Mismatch && e.IsTechnique() {
-				counted = Failed
-			}
-			ae.Findings = append(ae.Findings, PositionOutcome{cl.Position, given, counted})
-			switch counted {
+			ae.Findings = append(ae.Findings, PositionOutcome{cl.Position, given})
+			switch given {
 			case Confirmed:
 				ae.Confirmations++
 			case Mismatch:
 				ae.Mismatches++
-			default:
+			case Failed:
 				ae.Failures++
 			}
 		}
@@ -185,6 +170,8 @@ func ElementAgreement(a *ruleset.Aggregation, decl *Declaration, size int, lists
 			ae.Agreed = Confirmed
 		case ae.Mismatches >= minimum:
 			ae.Agreed = Mismatch
+		case size-ae.Failures-ae.Mismatches >= minimum:
+			ae.Agreed = Untouched
 		default:
 			ae.Agreed = Failed
 		}
@@ -201,6 +188,9 @@ const (
 	StatusConfirmed Status = "confirmed"
 	// StatusFailed: the judges did not confirm it.
 	StatusFailed Status = "failed"
+	// StatusUndecided: too few judges have marked the element to say, or it is a
+	// confirmed connection that waits for a technique it joins; earns nothing.
+	StatusUndecided Status = "undecided"
 	// StatusMismatched: a connection performed but not as registered; earns nothing.
 	StatusMismatched Status = "mismatched"
 	// StatusVoidedByTechnique: a confirmed connection voided because a technique it joins failed (D3).
@@ -236,6 +226,8 @@ type ElementsComponent struct {
 	// Value is the earned total, rounded as the definition says.
 	Value    decimal.Decimal
 	Elements []ElementResult
+	// Minimum is the agreeing positions an outcome needed (AgreementResult).
+	Minimum int
 	// ByClass has an entry for every class that has a cap or an element.
 	ByClass map[string]*ClassTotal
 	// Positional says whether caps were applied along the sheet (D4).
@@ -256,10 +248,10 @@ func (c *ElementsComponent) ConfirmedGrades() []string {
 
 // CappedSum values agreed elements by the capped-sum step a (10.4, D3, D4).
 // Techniques stand on their own. A connection is voided when a technique it
-// joins failed, and a mismatched connection voids the technique it is attached
-// to, each where the step says so. With positional caps every element,
-// confirmed or not, adds its declared value to its class's running total, and
-// a confirmed element earns only the part of its value still under the cap at
+// joins failed, and undecided while one is, and a mismatched connection voids
+// the technique it is attached to, each where the step says so. With positional
+// caps every element, confirmed or not, adds its declared value to its class's
+// running total, and a confirmed element earns only the part of its value still under the cap at
 // that point; otherwise the confirmed values are summed and the sum capped.
 //
 // Where the step says each combination counts once, a combination declared
@@ -283,7 +275,7 @@ func CappedSum(a *ruleset.Aggregation, decl *Declaration, agreed *AgreementResul
 		return nil, fmt.Errorf("engine: %d agreed elements for %d declared", len(agreed.Elements), len(decl.Elements))
 	}
 
-	c := &ElementsComponent{Positional: *a.Positional, ByClass: map[string]*ClassTotal{}}
+	c := &ElementsComponent{Positional: *a.Positional, Minimum: agreed.Minimum, ByClass: map[string]*ClassTotal{}}
 	for class, cap := range a.Caps {
 		c.ByClass[class] = &ClassTotal{Cap: cap}
 	}
@@ -312,6 +304,8 @@ func CappedSum(a *ruleset.Aggregation, decl *Declaration, agreed *AgreementResul
 			r.Status = StatusMismatched
 		case ae.Agreed == Failed:
 			r.Status = StatusFailed
+		case ae.Agreed == Untouched:
+			r.Status = StatusUndecided
 		case ae.IsTechnique():
 			r.Status = StatusConfirmed
 			if *a.MismatchVoidsTechnique {
@@ -330,7 +324,12 @@ func CappedSum(a *ruleset.Aggregation, decl *Declaration, agreed *AgreementResul
 			if *a.ConnectionDependsOnTechniques {
 				prev, next := decl.Neighbours(ae.Element)
 				for _, t := range []*Element{prev, next} {
-					if t != nil && t.IsTechnique() && agreed.Elements[t.Index].Agreed != Confirmed {
+					if t == nil || !t.IsTechnique() {
+						continue
+					}
+					if o := agreed.Elements[t.Index].Agreed; o == Untouched {
+						r.Status = StatusUndecided
+					} else if o != Confirmed {
 						r.Status = StatusVoidedByTechnique
 						r.VoidedBy = t
 						break
@@ -404,15 +403,15 @@ func CappedSum(a *ruleset.Aggregation, decl *Declaration, agreed *AgreementResul
 // LiveElements says where each declared element stands while a checklist
 // panel's judges are still marking (14.11): Confirmed or Failed once nothing
 // the remaining judges may still set can change it, Untouched while it is
-// open. It is for showing only: nothing here counts in a result, which takes
-// submitted checklists alone (9.3).
+// open. It is stricter than the result, which counts an element as soon as
+// enough judges confirmed it: a connection the judges may still call
+// mismatched leaves its technique open here (D3).
 //
-// A submitted checklist is a position's final word, its untouched elements
-// counted as the step says. A draft gives what its judge has set so far, with
-// the connections beside a technique the judge failed failed with it where
-// the panel has that rule (9.2, D3); what it leaves untouched, and everything
-// from a position with neither, is not known yet. The panel's own steps are
-// then run twice, over the best and the worst the unknown findings could turn
+// A submitted checklist is a position's final word. A draft gives what its
+// judge has set so far, with the connections beside a technique the judge
+// failed failed with it where the panel has that rule (9.2, D3); what it leaves
+// untouched, and everything from a position with neither, is not known yet. The
+// panel's own steps are then run twice, over the best and the worst the unknown findings could turn
 // out to be, so that agreement, dependencies and mismatches are the engine's
 // and are not said a second time here: an element that stands at the worst is
 // confirmed, one that does not stand at the best has failed. A draft that is

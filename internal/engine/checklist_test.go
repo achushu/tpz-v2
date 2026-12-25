@@ -41,11 +41,10 @@ func iwufDef() *ruleset.Definition {
 	}
 }
 
-func agreementStep(untouched string) *ruleset.Aggregation {
+func agreementStep() *ruleset.Aggregation {
 	return &ruleset.Aggregation{
-		Kind:      ruleset.AggElementAgreement,
-		Minimum:   []ruleset.MinimumRule{{Sizes: ruleset.SizeSet{{Lo: 3, Hi: 3}}, Judges: 2}},
-		Untouched: untouched,
+		Kind:    ruleset.AggElementAgreement,
+		Minimum: []ruleset.MinimumRule{{Sizes: ruleset.SizeSet{{Lo: 3, Hi: 3}}, Judges: 2}},
 	}
 }
 
@@ -112,15 +111,14 @@ func mustAgree(t *testing.T, decl *Declaration, lists ...string) *AgreementResul
 	for i, s := range lists {
 		cls[i] = list(i+1, s)
 	}
-	agreed, err := ElementAgreement(agreementStep("confirmed"), decl, 3, cls)
+	agreed, err := ElementAgreement(agreementStep(), decl, 3, cls)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return agreed
 }
 
-// score runs agreement (2 of 3, untouched confirmed) and the shipped capped
-// sum over three checklists.
+// score runs agreement (2 of 3) and the shipped capped sum over the checklists.
 func score(t *testing.T, decl *Declaration, lists ...string) *ElementsComponent {
 	t.Helper()
 	c, err := CappedSum(cappedStep(true, true, true), decl, mustAgree(t, decl, lists...))
@@ -273,20 +271,65 @@ func TestAllConfirmedEarnsAll(t *testing.T) {
 	}
 }
 
-func TestUntouchedCountsAsConfirmed(t *testing.T) {
+// D6: nobody confirms an element without marking it, and an element nobody can
+// yet call is undecided: it earns nothing and has not failed (10.7).
+func TestUnmarkedConfirmsNothing(t *testing.T) {
 	decl := declare(t, "312A", "")
-	c := score(t, decl, ".", ".", ".")
-	if c.Value.StringFixed(2) != "0.20" || c.Elements[0].Confirmations != 3 {
-		t.Errorf("%+v", c.Elements[0])
+	for _, c := range []struct {
+		lists []string
+		want  string
+		value string
+	}{
+		{nil, "undecided", "0.00"},
+		{[]string{".", ".", "."}, "undecided", "0.00"},
+		{[]string{"c"}, "undecided", "0.00"},
+		{[]string{"c", ".", "."}, "undecided", "0.00"},
+		{[]string{"c", "f", "."}, "undecided", "0.00"},
+		{[]string{"c", "f"}, "undecided", "0.00"},
+		{[]string{"c", "c", "."}, "confirmed", "0.20"},
+		{[]string{"c", "c"}, "confirmed", "0.20"},
+		{[]string{"f", ".", "."}, "undecided", "0.00"},
+		{[]string{"f", "f", "."}, "failed", "0.00"},
+		{[]string{"f", "f"}, "failed", "0.00"},
+		{[]string{"c", "f", "f"}, "failed", "0.00"},
+	} {
+		if got := score(t, decl, c.lists...); statuses(got) != c.want || got.Value.StringFixed(2) != c.value {
+			t.Errorf("%q: %s %s, want %s %s", c.lists, statuses(got), got.Value, c.want, c.value)
+		}
 	}
-	// With untouched counting as failed, nothing stands.
-	agreed, err := ElementAgreement(agreementStep("failed"), decl, 3, []Checklist{list(1, "."), list(2, "."), list(3, ".")})
-	if err != nil || agreed.Elements[0].Agreed != Failed || agreed.Elements[0].Failures != 3 {
-		t.Errorf("%+v %v", agreed, err)
+}
+
+// D3: a connection the panel confirmed waits for the techniques it joins. It
+// is undecided while one of them is, and voided once one has failed.
+func TestConfirmedConnectionWaitsForItsTechniques(t *testing.T) {
+	decl := declare(t, "312A+323B", "") // 312A, 312A+323B, 323B
+	for _, c := range []struct{ a, b, want, value string }{
+		{"cc.", "cc.", "confirmed undecided undecided", "0.20"},
+		{".c.", ".c.", "undecided undecided undecided", "0.00"},
+		{"ccc", "ccc", "confirmed confirmed confirmed", "0.65"},
+		{"cc.", "ccf", "confirmed undecided undecided", "0.20"},
+		{"ccf", "ccf", "confirmed voided-by-technique failed", "0.20"},
+		{".cf", ".cf", "undecided voided-by-technique failed", "0.00"},
+	} {
+		if got := score(t, decl, c.a, c.b); statuses(got) != c.want || got.Value.StringFixed(2) != c.value {
+			t.Errorf("%s %s: %s %s, want %s %s", c.a, c.b, statuses(got), got.Value, c.want, c.value)
+		}
 	}
-	// Given vs counted is kept for the judge's view (9.3).
-	if f := agreed.Elements[0].Findings[0]; f.Given != Untouched || f.Counted != Failed {
-		t.Errorf("finding %+v", f)
+}
+
+// 10.7: the explanation says of an undecided element what it waits for.
+func TestExplainUndecided(t *testing.T) {
+	def := loadFixture(t, "iwuf-like.yaml")
+	res, err := Compute(def, Inputs{Style: "changquan", Declared: []string{"312B+1", "323C", "", ""},
+		Checklists: map[string][]Checklist{"C": {list(1, ".cf"), list(2, "cc.")}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(res.Explain(def), "\n")
+	for _, want := range []string{"C: 0 from the declared sheet", "312B (0.3) undecided: 1 of 2 confirmations", "312B+1 (0.15) undecided: waits for a technique it joins", "323C (0.4) undecided: 0 of 2 confirmations"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in:\n%s", want, got)
+		}
 	}
 }
 
@@ -304,11 +347,11 @@ func TestTwoOfThreeAgreement(t *testing.T) {
 
 func TestMissingChecklistConfirmsNothing(t *testing.T) {
 	decl := declare(t, "312A", "")
-	agreed, err := ElementAgreement(agreementStep("confirmed"), decl, 3, []Checklist{list(1, "c")})
+	agreed, err := ElementAgreement(agreementStep(), decl, 3, []Checklist{list(1, "c")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if agreed.Elements[0].Agreed != Failed || agreed.Elements[0].Confirmations != 1 || len(agreed.Elements[0].Findings) != 1 {
+	if agreed.Elements[0].Agreed != Untouched || agreed.Elements[0].Confirmations != 1 || len(agreed.Elements[0].Findings) != 1 {
 		t.Errorf("one checklist of three should not confirm: %+v", agreed.Elements[0])
 	}
 }
@@ -419,11 +462,11 @@ func TestForceFailed(t *testing.T) {
 }
 
 // The per-judge dependency changes what a split panel agrees on: a judge who
-// failed the technique no longer confirms its landing by leaving it untouched.
+// failed the technique does not confirm its landing, whatever the judge set on it.
 func TestForceFailedBeforeAgreement(t *testing.T) {
 	decl := declare(t, "323B+1", "") // 323B, 323B+1
-	given := []string{"f.", "cf", "cc"}
-	// As given: 323B is confirmed by two, and so is the landing, one of them by default (D6).
+	given := []string{"fc", "cf", "cc"}
+	// As given: 323B is confirmed by two, and so is the landing, once by the judge who failed 323B.
 	if c := score(t, decl, given...); statuses(c) != "confirmed confirmed" || c.Value.StringFixed(2) != "0.45" {
 		t.Errorf("as given: %s %s", statuses(c), c.Value)
 	}
@@ -546,7 +589,7 @@ func TestRoundingAtTheEnd(t *testing.T) {
 
 func TestChecklistErrors(t *testing.T) {
 	decl := declare(t, "312A", "")
-	step := agreementStep("confirmed")
+	step := agreementStep()
 	if _, err := ElementAgreement(step, decl, 4, nil); err == nil {
 		t.Error("size without a minimum rule accepted")
 	}
@@ -561,10 +604,6 @@ func TestChecklistErrors(t *testing.T) {
 	}
 	if _, err := ElementAgreement(step, decl, 3, []Checklist{{Position: HeadPosition, Outcomes: []Outcome{Confirmed}}}); err == nil {
 		t.Error("head judge checklist accepted")
-	}
-	bad := agreementStep("ignored")
-	if _, err := ElementAgreement(bad, decl, 3, nil); err == nil {
-		t.Error("unknown untouched rule accepted")
 	}
 	agreed := mustAgree(t, decl, "c", "c", "c")
 	noFlag := cappedStep(true, true, true)
@@ -599,7 +638,7 @@ func TestChecklistPermutationInvariant(t *testing.T) {
 			cls = append(cls, cl)
 		}
 		run := func(cls []Checklist) *ElementsComponent {
-			agreed, err := ElementAgreement(agreementStep("confirmed"), decl, 3, cls)
+			agreed, err := ElementAgreement(agreementStep(), decl, 3, cls)
 			if err != nil {
 				rt.Fatal(err)
 			}
@@ -632,7 +671,7 @@ func TestChecklistPermutationInvariant(t *testing.T) {
 // element is confirmed or failed only once nothing left to set can change it.
 func TestLiveElements(t *testing.T) {
 	panel := &ruleset.Panel{ID: "C", Input: ruleset.InputChecklist,
-		Aggregation: []ruleset.Aggregation{*agreementStep("confirmed"), *cappedStep(true, true, true)}}
+		Aggregation: []ruleset.Aggregation{*agreementStep(), *cappedStep(true, true, true)}}
 	// 312A, 312A+312B, 312B, 312B+323C, 323C
 	decl := declare(t, "312A+312B+323C", "")
 	live := func(submitted, drafts []Checklist) string {
@@ -671,8 +710,9 @@ func TestLiveElements(t *testing.T) {
 		{"two fail a technique", nil, []Checklist{list(2, "..f.."), list(3, "..f..")}, ".fff."},
 		// Two failures leave one judge, who cannot confirm alone; one failure leaves two.
 		{"one failure decides nothing", nil, []Checklist{list(1, "f....")}, "....."},
-		// A submitted checklist's untouched elements count as the step says.
-		{"a submitted checklist and a draft", []Checklist{list(1, ".....")}, []Checklist{list(3, "ccccc")}, "ccccc"},
+		{"a submitted checklist and a draft", []Checklist{list(1, "ccccc")}, []Checklist{list(3, "ccccc")}, "ccccc"},
+		// What a submitted checklist leaves unmarked confirms nothing (D6), and is not still to come.
+		{"a submitted checklist with nothing marked", []Checklist{list(1, "....."), list(2, ".....")}, []Checklist{list(3, "ccccc")}, "fffff"},
 		{"a submitted checklist outranks the position's draft", []Checklist{list(1, "fffff"), list(2, "fffff")}, []Checklist{list(1, "ccccc"), list(3, "ccccc")}, "fffff"},
 		{"a draft against another declaration is left out", nil, []Checklist{list(1, "cc"), list(2, "cc...")}, "....."},
 		// A mismatch two judges gave voids the technique the connection is attached to.

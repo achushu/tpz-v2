@@ -354,7 +354,6 @@ PANEL_C = """  - id: C
       - kind: element-agreement   # D5: two of three
         minimum:
           - { sizes: [3], judges: 2 }
-        untouched: confirmed      # D6
       - kind: capped-sum          # D3, D4; Article 22
         caps: { technique: "1.4", connection: "0.6" }
         positional: true

@@ -46,7 +46,7 @@ func newFixture(t *testing.T) *fixture {
 	f.Do(organizer, ring)
 	f.ring = ring.ID
 	f.Do(organizer, &domain.RingSeats{Ring: f.ring, Judges: 5, Timekeeper: false})
-	uswu := domain.RulesetRef{ID: "uswu-ten-point", Version: 1}
+	uswu := domain.RulesetRef{ID: "uswu-ten-point", Version: 2}
 	pairing := true
 	for _, ev := range []struct{ key, name, exp string }{{"a", "Event A", "Beginner"}, {"b", "Event B", "Advanced"}, {"c", "Event C", "Beginner"}} {
 		e := &domain.EventCreate{Key: ev.key, Name: ev.name, Ring: f.ring, Ruleset: uswu, Labels: map[string]string{domain.CategoryExperience: ev.exp}, PairingAllowed: &pairing}

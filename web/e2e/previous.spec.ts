@@ -118,9 +118,9 @@ test('previous results, the last result, the guide and what a reopen says on a s
     await publish();
     await expect(one.getByTestId('comparison-card')).toHaveCount(1);
     await expect(one.getByTestId('comparison-own')).toHaveText('8.50');
-    await expect(one.getByTestId('comparison-panel')).toHaveText('8.650');
-    await expect(one.getByTestId('comparison-diff')).toHaveText('−0.150');
-    await expect(all[1].getByTestId('comparison-diff')).toHaveText('+0.050');
+    await expect(one.getByTestId('comparison-panel')).toHaveText('8.65');
+    await expect(one.getByTestId('comparison-diff')).toHaveText('−0.15');
+    await expect(all[1].getByTestId('comparison-diff')).toHaveText('+0.05');
     await expect(sign).toHaveCount(0);
 
     // ---- the event's results so far, in the order they were published ----
@@ -143,9 +143,9 @@ test('previous results, the last result, the guide and what a reopen says on a s
     expect(list.x).toBeGreaterThan(pad.x + pad.width);
     const park = one.getByTestId('previous-card').filter({ hasText: 'Sam Park' });
     await expect(park.getByTestId('previous-own')).toHaveText('9.50');
-    await expect(park.getByTestId('previous-panel')).toHaveText('9.350');
-    await expect(park.getByTestId('previous-diff')).toHaveText('+0.150');
-    await expect(one.getByTestId('previous-card').first().getByTestId('previous-diff')).toHaveText('0.000');
+    await expect(park.getByTestId('previous-panel')).toHaveText('9.35');
+    await expect(park.getByTestId('previous-diff')).toHaveText('+0.15');
+    await expect(one.getByTestId('previous-card').first().getByTestId('previous-diff')).toHaveText('0.00');
     // Another judge's card has that judge's own score.
     await expect(all[1].getByTestId('previous-card').filter({ hasText: 'Sam Park' }).getByTestId('previous-own')).toHaveText('9.30');
     await expect(time).toHaveAttribute('aria-pressed', 'true');
@@ -275,7 +275,9 @@ test('the last judge of a panel: Submit pulses for a score, a checklist and mark
     await last.score.click();
     await expect(j.B4.getByTestId('score-locked')).toBeVisible();
     await expect(last.score).toHaveCount(0);
+    // A checklist is in once every element is marked, and Submit pulses no more (9.2).
     await confirmRest(j.C3);
+    await expect(last.checklist).not.toHaveClass(nudge);
     await last.checklist.click();
     await expect(j.C3.getByTestId('checklist')).toHaveAttribute('data-locked', 'true');
 

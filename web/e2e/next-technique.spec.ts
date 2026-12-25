@@ -140,7 +140,6 @@ test('a routine is judged, submitted, reopened and corrected from the card', asy
     await expect(p.getByTestId('checklist-submitted')).toHaveText('Submitted: 6 confirmed, 2 failed');
     await expect(p.getByTestId('element-6').getByTestId('confirm')).not.toHaveClass(/\bown\b/);
     await expect(row).toHaveAttribute('data-submitted', 'true');
-    await expect(row).toHaveAttribute('data-live', 'false');
     await expect(p.getByTestId('reopen-ask')).toBeVisible();
     await p.waitForTimeout(settled);
     await p.getByTestId('next-reopen-ask').click();
@@ -152,7 +151,8 @@ test('a routine is judged, submitted, reopened and corrected from the card', asy
     await expect(p.getByTestId('next-state')).toHaveText('Complete');
     await expect(p.getByTestId('next-reopened')).toHaveText('The head judge reopened your marks; check them and submit again');
     await expect(p.getByTestId('element-6').getByTestId('confirm')).toHaveClass(/\bown\b/);
-    await expect(row).toHaveAttribute('data-live', 'true');
+    await expect(row.getByTestId('checklist-reopened')).toBeVisible();
+    await expect(row).toHaveAttribute('data-submitted', 'true');
     await p.getByTestId('element-5').getByTestId('confirm').click();
     await outcome(p, 6, 'confirmed');
     await enabled(true);

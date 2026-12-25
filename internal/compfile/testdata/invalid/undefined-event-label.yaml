@@ -6,4 +6,4 @@ labels:
 rings:
   - { key: ring-1, name: "Ring 1" }
 events:
-  - { key: e1, name: "One", ring: ring-1, ruleset: { id: uswu-ten-point, version: 1 }, labels: { experience: Pro } }
+  - { key: e1, name: "One", ring: ring-1, ruleset: { id: uswu-ten-point, version: 2 }, labels: { experience: Pro } }

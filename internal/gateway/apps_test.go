@@ -120,7 +120,7 @@ func TestReadyRequestAndRejectedRelay(t *testing.T) {
 
 func TestRulesetEndpoint(t *testing.T) {
 	ts := newTestServer(t)
-	resp, err := http.Get(ts.http.URL + "/api/ruleset/uswu-ten-point/1")
+	resp, err := http.Get(ts.http.URL + "/api/ruleset/uswu-ten-point/2")
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("ruleset: %v %v", err, resp)
 	}

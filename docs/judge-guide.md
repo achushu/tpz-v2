@@ -133,8 +133,8 @@ the rules give one.
 1. The card at the top shows the next element to judge, under its whole combination with the part being
    judged highlighted (9.6). Touch **Confirmed** or **Failed** as it happens, and the card moves on. The
    buttons stay in one place, with **Submit** beside them, so you can judge the whole routine there.
-   Each mark is recorded as you set it, and the head judge sees it at once; nothing counts until you
-   submit (9.2).
+   Each mark is in as you set it: it counts, and the head judge sees it, at once (9.2). An element you have not
+   marked is neither confirmed nor failed.
 2. To correct the last one, touch the *Previous* card: it comes back with your mark, and either button
    sets it. Any element can also be set in the sheet below, where a second touch on the same button
    takes the mark off again. The card passes over what you have marked there.
@@ -143,7 +143,8 @@ the rules give one.
    is outlined in the sheet, counts for nothing while the technique stays failed, and stands if the
    technique is set otherwise.
 4. **Submit**, at the top or under the sheet, once every element is marked; only a connection failed with
-   its technique may be left out (9.3, D6). There is no confirmation. The line under the sheet says what
+   its technique may be left out (9.3, D6). It says that you have nothing more to change, and locks the
+   sheet; the score is the same before and after. There is no confirmation. The line under the sheet says what
    was submitted, with the same numbers it had before you pressed: *Submitted: 9 confirmed, 2 failed*.
 
 A submitted checklist changes only after the head judge reopens it (7.5): **Ask to reopen** stands
@@ -156,7 +157,8 @@ judge has been told (9.4).
 ## When the others are waiting for you
 
 When every other judge of your panel has submitted and you have not, your **Submit** pulses after five
-seconds (7.13), whether you give a score, marks or a checklist. It says nothing of what they gave, and it
+seconds (7.13), whether you give a score, marks or a checklist. A checklist is in once every element is
+marked, and the pulse ends there. It says nothing of what they gave, and it
 is no reason to change your judgement. It does not pulse while the routine is still being timed, and for
 deduction marks only once every mark has a code.
 

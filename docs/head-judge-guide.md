@@ -46,15 +46,16 @@ itself after ten seconds; a message from the organizer, a warning and an error s
    at the left, discards the timing after one confirmation and brings **Start** back.
    Where the ruleset has time limits for the event, the panel names them beside its title and,
    once the timer is stopped, says *Over by …*, *Under by …* or *Within the limits* under the
-   time (6.7). The timekeeper's screen says neither.
+   time (6.7), in seconds: at 1:35.8 against a limit of 1:35 it says *Over by 0.8s*. The timekeeper's screen says neither.
    Timed marks do not depend on the timer (8.1).
 3. **Inputs arrive** position by position. A score position shows its value; a position that has not
    finished is named. A difficulty panel is a **matrix** (11.15): a column for each declared movement
    and connection, in the order of the sheet, and a row for each judge, with ✓ where the judge
-   confirmed the element and ✗ where the judge failed it. A judge submits only with every element
-   marked (9.3). You see each ✓ and ✗ as the judge marks it (9.2): until
-   the judge presses **Submit** the marks are faint, the row still reads *Waiting*, the elements
-   not marked yet are empty and nothing counts toward the result. Each
+   confirmed the element and ✗ where the judge failed it. Each comes in as the judge marks it and
+   counts at once (9.2): the difficulty score starts at 0 and rises as elements are confirmed by two
+   judges. An element not marked yet is empty, and the row reads *Waiting* until there is none. The
+   judge's **Submit** changes nothing in the matrix or the score: it locks the marks, and **Reopen**
+   appears. Each
    row has that position's **Reopen** at the right of the judge's name, as on the time graph. Above the matrix the declared difficulty reads as it
    was declared, sections separated by a bar: `Nandu: 312A+324B 323B+1 | 323A+3 | 143B`. A marks panel is a **time graph** (11.14)
    with one line for each judge, headed by the position, its seat, whether its device is connected
@@ -131,9 +132,10 @@ itself after ten seconds; a message from the organizer, a warning and an error s
    The result is the same whether a deduction counts on the A score or on the result. Something
    typed into **Add deduction** or the adjustment's form and not added is pointed out beside it.
 7. **Publish** (11.5, 11.6). The confirmation shows the result and the components, and names every
-   problem: a position without a score or a checklist, an A judge with marks not yet coded, a deduction taken twice, a declaration issue. The list keeps up
-   while the confirmation is open, so a judge who finishes coding leaves it as you
-   watch; if a judge is still coding, wait for them to leave it. Read it; it is the one
+   problem: a position without a score, a difficulty judge with elements not yet marked, an A judge with marks not yet coded, a deduction taken twice, a declaration issue. The list keeps up
+   while the confirmation is open, so a judge who finishes coding or marking leaves it as you
+   watch; if a judge is still at it, wait for them to leave it. A difficulty judge who has marked
+   everything is not listed, and can still change a mark until pressing **Submit**. Read it; it is the one
    confirmation in the system built to be re-read rather than tapped through (20.8). Confirming
    publishes: the display shows the result for the configured time (14.3), the result goes into the
    standings, and the ring moves to the next entry by itself after the auto-advance delay — 8 seconds
@@ -193,8 +195,8 @@ result is marked *under review* in between, and both versions stay in the trail 
 ## Declarations (9)
 
 A checklist judge sees the declared content as the ruleset lays it out and confirms each element;
-each one shows in your matrix as it is marked, and the judge still presses **Submit** when done
-(9.2), which takes every element marked (9.3, D6). When a
+each one shows in your matrix and counts as it is marked (9.2). The judge presses **Submit** when there
+is nothing more to change, which takes every element marked (9.3, D6). When a
 judge fails a technique, the connections directly before and after it are failed with it, on the
 judge's screen and in your matrix, as the rules have it (9.2, D3); a failed connection fails nothing
 else. An invalid

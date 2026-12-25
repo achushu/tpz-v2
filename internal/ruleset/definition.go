@@ -113,9 +113,6 @@ type Aggregation struct {
 	Minimum []MinimumRule    `json:"minimum"` // also element-agreement
 	Base    *decimal.Decimal `json:"base"`
 
-	// element-agreement
-	Untouched string `json:"untouched"`
-
 	// capped-sum
 	Caps                          map[string]decimal.Decimal `json:"caps"`
 	Positional                    *bool                      `json:"positional"`

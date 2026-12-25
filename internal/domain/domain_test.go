@@ -15,7 +15,7 @@ import (
 
 var (
 	ctx   = context.Background()
-	uswu  = RulesetRef{"uswu-ten-point", 1}
+	uswu  = RulesetRef{"uswu-ten-point", 2}
 	iwuf  = RulesetRef{"iwuf-2024", 2}
 	iwufB = RulesetRef{"iwuf-2024-ab", 2}
 )
@@ -273,10 +273,10 @@ func TestEventsAndRulesetVersions(t *testing.T) {
 	})
 
 	// A new version of a ruleset leaves events on the version they reference (3.5).
-	src := strings.Replace(string(catalog.ShippedSources()["uswu-ten-point.yaml"]), "version: 1", "version: 2", 1)
+	src := strings.Replace(string(catalog.ShippedSources()["uswu-ten-point.yaml"]), "version: 2", "version: 3", 1)
 	f.do(&RulesetAdd{Source: src})
-	f.refuse(&RulesetAdd{Source: src}, CodeDuplicate, "uswu-ten-point v2 already exists")
-	f.refuse(&RulesetAdd{Source: string(catalog.ShippedSources()["uswu-ten-point.yaml"])}, CodeDuplicate, "v1 already exists")
+	f.refuse(&RulesetAdd{Source: src}, CodeDuplicate, "uswu-ten-point v3 already exists")
+	f.refuse(&RulesetAdd{Source: string(catalog.ShippedSources()["uswu-ten-point.yaml"])}, CodeDuplicate, "v2 already exists")
 	f.refuse(&RulesetAdd{Source: "format: 1\nid: broken\n"}, CodeRuleset, "problem")
 	f.read(func(tx *sql.Tx) error {
 		e, _ := GetEvent(tx, e2)
@@ -284,16 +284,16 @@ func TestEventsAndRulesetVersions(t *testing.T) {
 			t.Errorf("event moved to %v on its own", e.Ruleset)
 		}
 		added, _ := ListRulesets(tx)
-		if fmt.Sprint(added) != "[uswu-ten-point v2]" {
+		if fmt.Sprint(added) != "[uswu-ten-point v3]" {
 			t.Errorf("added rulesets %v", added)
 		}
-		if d, err := f.m.Rulesets().Get(tx, RulesetRef{"uswu-ten-point", 2}); err != nil || d == nil || d.Version != 2 {
-			t.Errorf("Get v2: %v %v", d, err)
+		if d, err := f.m.Rulesets().Get(tx, RulesetRef{"uswu-ten-point", 3}); err != nil || d == nil || d.Version != 3 {
+			t.Errorf("Get v3: %v %v", d, err)
 		}
 		return nil
 	})
-	f.do(&EventUpdate{ID: e2, Ruleset: &RulesetRef{"uswu-ten-point", 2}})
-	f.refuse(&EventUpdate{ID: e2, Ruleset: &RulesetRef{"uswu-ten-point", 3}}, CodeRuleset, "not loaded")
+	f.do(&EventUpdate{ID: e2, Ruleset: &RulesetRef{"uswu-ten-point", 3}})
+	f.refuse(&EventUpdate{ID: e2, Ruleset: &RulesetRef{"uswu-ten-point", 4}}, CodeRuleset, "not loaded")
 
 	// Pairing follows the ruleset on a ruleset change unless set explicitly (23.14).
 	f.do(&EventUpdate{ID: e1, Ruleset: &uswu, Style: ptr("")})
@@ -347,13 +347,13 @@ func TestEventRulesetChangeNeedsConfirmationWhenRoutinesHaveInputs(t *testing.T)
 	defer func() { RoutinesHaveInputs = saved }()
 	RoutinesHaveInputs = func(DB, string) (bool, error) { return true, nil }
 
-	src := strings.Replace(string(catalog.ShippedSources()["uswu-ten-point.yaml"]), "version: 1", "version: 2", 1)
+	src := strings.Replace(string(catalog.ShippedSources()["uswu-ten-point.yaml"]), "version: 2", "version: 3", 1)
 	f.do(&RulesetAdd{Source: src})
-	v2 := RulesetRef{"uswu-ten-point", 2}
-	f.refuse(&EventUpdate{ID: e, Ruleset: &v2}, CodeConfirmation, "confirm with keep")
+	v3 := RulesetRef{"uswu-ten-point", 3}
+	f.refuse(&EventUpdate{ID: e, Ruleset: &v3}, CodeConfirmation, "confirm with keep")
 	f.refuse(&EventUpdate{ID: e, Ruleset: &iwufB}, CodeConfirmation, "confirm with discard")
 	f.refuse(&EventUpdate{ID: e, Ruleset: &iwufB, Confirm: "keep"}, CodeConfirmation, "confirm with discard")
-	f.do(&EventUpdate{ID: e, Ruleset: &v2, Confirm: "keep"})
+	f.do(&EventUpdate{ID: e, Ruleset: &v3, Confirm: "keep"})
 	f.do(&EventUpdate{ID: e, Ruleset: &iwufB, Confirm: "discard"})
 	f.do(&EventUpdate{ID: e, Name: ptr("renamed, same ruleset")})
 	f.verify()

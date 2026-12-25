@@ -2,4 +2,4 @@
 format: tpz-competition
 version: 1
 events:
-  - { key: e1, name: "One", ring: ring-9, ruleset: { id: uswu-ten-point, version: 1 } }
+  - { key: e1, name: "One", ring: ring-9, ruleset: { id: uswu-ten-point, version: 2 } }

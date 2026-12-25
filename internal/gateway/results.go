@@ -267,14 +267,25 @@ func (g *Server) routineDetail(tx *sql.Tx, entryID string) (*routineDetail, erro
 		panel, pos, _ := strings.Cut(k, "/")
 		d.Inputs = append(d.Inputs, inputLine{Panel: panel, Position: pos, Kind: "marks", Value: strings.Join(byPos[k], " ")})
 	}
-	for _, c := range in.Checklists {
-		n := 0
-		for _, o := range c.Outcomes {
-			if o == "confirmed" || o == "" {
-				n++
+	// The checklist that counts for each position: the one its judge locked, or
+	// the marks as they are (9.2).
+	if len(in.Checklists)+len(in.ChecklistDrafts) > 0 {
+		calc, err := g.model.Calculate(tx, entryID)
+		if err != nil {
+			return nil, err
+		}
+		line := func(panel, position, judge string, elements int) {
+			confirmed, _ := calc.ChecklistMarks(panel, position)
+			d.Inputs = append(d.Inputs, inputLine{Panel: panel, Position: position, Kind: "checklist", Value: fmt.Sprintf("%d of %d confirmed", confirmed, elements), JudgeName: judge})
+		}
+		for _, c := range in.Checklists {
+			if !c.Reopened {
+				line(c.Panel, c.Position, c.JudgeName, len(c.Outcomes))
 			}
 		}
-		d.Inputs = append(d.Inputs, inputLine{Panel: c.Panel, Position: c.Position, Kind: "checklist", Value: fmt.Sprintf("%d of %d confirmed", n, len(c.Outcomes)), JudgeName: c.JudgeName})
+		for _, c := range in.ChecklistDrafts {
+			line(c.Panel, c.Position, c.JudgeName, len(c.Outcomes))
+		}
 	}
 	for _, a := range in.Adjustments {
 		if !a.Removed {

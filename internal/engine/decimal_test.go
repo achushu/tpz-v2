@@ -26,7 +26,7 @@ func TestRoundModes(t *testing.T) {
 		{"2.4999", 0, map[string]string{ModeHalfUp: "2", ModeHalfEven: "2", ModeHalfDown: "2", ModeDown: "2", ModeUp: "3"}},
 		{"2.5001", 0, map[string]string{ModeHalfUp: "3", ModeHalfEven: "3", ModeHalfDown: "3", ModeDown: "2", ModeUp: "3"}},
 		{"2", 0, map[string]string{ModeHalfUp: "2", ModeHalfEven: "2", ModeHalfDown: "2", ModeDown: "2", ModeUp: "2"}},
-		// The cases the shipped definitions meet: means to 3 places, results to 2.
+		// Means to 3 places and results to 2.
 		{"8.6625", 3, map[string]string{ModeHalfUp: "8.663", ModeHalfEven: "8.662", ModeHalfDown: "8.662", ModeDown: "8.662", ModeUp: "8.663"}},
 		{"8.713", 2, map[string]string{ModeHalfUp: "8.71", ModeHalfEven: "8.71", ModeHalfDown: "8.71", ModeDown: "8.71", ModeUp: "8.72"}},
 		{"8.715", 2, map[string]string{ModeHalfUp: "8.72", ModeHalfEven: "8.72", ModeHalfDown: "8.71", ModeDown: "8.71", ModeUp: "8.72"}},

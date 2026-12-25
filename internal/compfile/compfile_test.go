@@ -190,7 +190,7 @@ labels: { gender: [Mixed] }
 competitors:
   - { key: reg-2, name: "Li Na", gender: Male }
 events:
-  - { key: ev2, name: "Second", ring: ring-1, ruleset: { id: uswu-ten-point, version: 1 } }
+  - { key: ev2, name: "Second", ring: ring-1, ruleset: { id: uswu-ten-point, version: 2 } }
 entries:
   - { key: a, event: ev, competitor: reg-1, declared: { sections: ["312A+324B", "", "", ""] } }
   - { key: b, event: ev, competitor: reg-2, declared: { sections: ["999Z", "", "", ""] } }

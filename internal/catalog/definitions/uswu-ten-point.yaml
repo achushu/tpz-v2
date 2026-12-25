@@ -3,7 +3,7 @@
 # addendum in ref/.
 format: 1
 id: uswu-ten-point
-version: 1
+version: 2
 name: USWU Ten-Point
 authority: USWU
 edition: "2002 rulebook, 2004 addendum"
@@ -22,13 +22,13 @@ panels:
         drop:
           - { sizes: ["1-4"], count: 0 }    # D1: four or fewer scores, plain mean
           - { sizes: ["5+"], count: 1 }     # D1: five or more, drop the highest and lowest
-        rounding: { places: 3, mode: half-up }   # D8
+        rounding: { places: 2, mode: down }   # D8, General Method of Scoring 2: truncated at two places
 
 head-judge-panel: score   # D9: the head judge may add their own score, labelled "Head"
 
 result:
   formula: "score - adjustments"
-  rounding: { places: 2, mode: half-up }   # D8
+  rounding: { places: 2, mode: down }   # D8, General Method of Scoring 3: the difference, not rounded
   adjustments:
     increment: "0.01"   # USWU head judge deductions are free-form (11.3, 11.4)
 
@@ -54,41 +54,41 @@ examples:
       score: { "1": "8.5", "2": "8.7", "3": "8.6", "4": "9.0" }
     expect:
       result: "8.70"
-      components: { score: "8.700" }
+      components: { score: "8.70" }
   - name: "D1: five scores drop the highest and lowest"
     inputs:
       score: { "1": "8.5", "2": "8.7", "3": "8.6", "4": "9.0", "5": "8.2" }
     expect:
       result: "8.60"
-      components: { score: "8.600" }
+      components: { score: "8.60" }
   - name: "D1: six scores still drop one of each"
     inputs:
       score: { "1": "8.5", "2": "8.7", "3": "8.6", "4": "9.0", "5": "8.2", "6": "8.8" }
     expect:
       # drop 9.0 and 8.2; mean of 8.5 8.7 8.6 8.8 = 34.6 / 4 = 8.650
       result: "8.65"
-      components: { score: "8.650" }
+      components: { score: "8.65" }
   - name: "D9: four judges and the head judge's own score make five, so trimming starts"
     inputs:
       score: { "1": "8.5", "2": "8.7", "3": "8.6", "4": "9.0", head: "8.2" }
     expect:
       result: "8.60"
-      components: { score: "8.600" }
-  - name: "D8: the mean is rounded to three places half-up, the result to two"
+      components: { score: "8.60" }
+  - name: "D8: the mean is cut off at two places, not rounded"
     inputs:
-      # 8.5 + 8.7 + 8.6 + 8.85 = 34.65 / 4 = 8.6625 → 8.663 → 8.66
-      score: { "1": "8.5", "2": "8.7", "3": "8.6", "4": "8.85" }
+      # drop 8.9 and 8.2; 8.5 + 8.6 + 8.6 = 25.7 / 3 = 8.5666… → 8.56
+      score: { "1": "8.5", "2": "8.6", "3": "8.6", "4": "8.9", "5": "8.2" }
     expect:
-      result: "8.66"
-      components: { score: "8.663" }
-  - name: "D8: a result landing on a half rounds up"
+      result: "8.56"
+      components: { score: "8.56" }
+  - name: "D8: a mean landing on a half is cut off too"
     inputs:
-      # 8.51 + 8.52 + 8.52 + 8.55 = 34.10 / 4 = 8.525 → 8.525 → 8.53
+      # 8.51 + 8.52 + 8.52 + 8.55 = 34.10 / 4 = 8.525 → 8.52
       score: { "1": "8.51", "2": "8.52", "3": "8.52", "4": "8.55" }
     expect:
-      result: "8.53"
-      components: { score: "8.525" }
-  - name: "Head judge deductions come off the rounded mean"
+      result: "8.52"
+      components: { score: "8.52" }
+  - name: "Head judge deductions come off the mean"
     inputs:
       score: { "1": "8.5", "2": "8.7", "3": "8.6", "4": "9.0", "5": "8.2" }
     adjustments:
@@ -96,10 +96,10 @@ examples:
       - { value: "0.1", reason: "Over time" }
     expect:
       result: "8.40"
-      components: { score: "8.600" }
+      components: { score: "8.60" }
   - name: "Both ends of the range are valid, and a zero result is a result (7.1, 10.8)"
     inputs:
       score: { "1": "0.00", "2": "0.00", "3": "0.00", "4": "10.00", "5": "0.00" }
     expect:
       result: "0.00"
-      components: { score: "0.000" }
+      components: { score: "0.00" }

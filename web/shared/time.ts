@@ -2,7 +2,7 @@
 // instants (design §6.4). The device's own clock is never used for anything
 // that matters.
 import type { Instant as ClockInstant } from '../sync/sync';
-import type { Instant, Timer } from './types';
+import type { Instant, TimeAssessment, Timer } from './types';
 
 /** Elapsed between two instants in milliseconds: monotonic within one run, wall across runs. */
 export function between(a: Instant, b: Instant): number {
@@ -25,6 +25,14 @@ export function formatClock(ms: number, tenths = true): string {
   const s = total - m * 60;
   const sec = tenths ? s.toFixed(1) : String(Math.floor(s));
   return `${m}:${(s < 10 ? '0' : '') + sec}`;
+}
+
+/**
+ * Seconds over or under the time limits (6.7), to a tenth: the distance from the limit of the time
+ * formatClock shows, which is rounded down. Never 0 for a routine outside them.
+ */
+export function secondsOutside(time: TimeAssessment): number {
+  return (time.Over > 0 ? Math.max(1, Math.floor(time.Over / 1e8)) : Math.ceil(time.Under / 1e8)) / 10;
 }
 
 /** Go durations (nanoseconds) as short text, e.g. 1m20s. */

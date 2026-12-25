@@ -85,27 +85,27 @@ events:
   - key: beg-cq-y
     name: "Beginner Changquan Youth"
     ring: ring-2
-    ruleset: { id: uswu-ten-point, version: 1 }
+    ruleset: { id: uswu-ten-point, version: 2 }
     labels: { age-group: Youth, experience: Beginner }
   - key: beg-cq-a
     name: "Beginner Changquan Adult"
     ring: ring-2
-    ruleset: { id: uswu-ten-point, version: 1 }
+    ruleset: { id: uswu-ten-point, version: 2 }
     labels: { age-group: Adult, experience: Beginner }
   - key: beg-ds
     name: "Beginner Broadsword"
     ring: ring-2
-    ruleset: { id: uswu-ten-point, version: 1 }
+    ruleset: { id: uswu-ten-point, version: 2 }
     labels: { experience: Beginner }
   - key: beg-gs
     name: "Beginner Staff"
     ring: ring-2
-    ruleset: { id: uswu-ten-point, version: 1 }
+    ruleset: { id: uswu-ten-point, version: 2 }
     labels: { experience: Beginner }
   - key: beg-nq
     name: "Beginner Nanquan"
     ring: ring-2
-    ruleset: { id: uswu-ten-point, version: 1 }
+    ruleset: { id: uswu-ten-point, version: 2 }
     labels: { experience: Beginner }
     pairing: false          # the per-event switch (23.14): no pairs in this one
 entries:

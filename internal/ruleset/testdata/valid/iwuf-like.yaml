@@ -51,7 +51,6 @@ panels:
       - kind: element-agreement
         minimum:
           - { sizes: [3], judges: 2 }
-        untouched: confirmed
       - kind: capped-sum
         caps: { technique: "1.4", connection: "0.6" }
         positional: true

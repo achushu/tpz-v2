@@ -27,7 +27,7 @@ import (
 // the browser applications send them.
 
 var (
-	uswuRef = domain.RulesetRef{ID: "uswu-ten-point", Version: 1}
+	uswuRef = domain.RulesetRef{ID: "uswu-ten-point", Version: 2}
 	iwufRef = domain.RulesetRef{ID: "iwuf-2024", Version: 2}
 )
 

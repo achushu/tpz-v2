@@ -244,8 +244,8 @@ func TestPublishIsStaleWhenTheResultMoved(t *testing.T) {
 	r.must(r.as(r.judge(5), "", &ScoreSubmit{Entry: d, Value: "9.5"}))
 	r.must(r.as(r.head, "", &ScoreSubmit{Entry: d, Value: "9.0"}))
 	err = r.as(r.head, "", &Publish{Entry: d, Result: "8.50", Confirm: Confirmed, At: at(3)})
-	rejectedWith(t, err, CodeStale, "the result is now 8.63")
-	r.must(r.as(r.head, "", &Publish{Entry: d, Result: "8.63", Confirm: Confirmed, At: at(4)}))
+	rejectedWith(t, err, CodeStale, "the result is now 8.62")
+	r.must(r.as(r.head, "", &Publish{Entry: d, Result: "8.62", Confirm: Confirmed, At: at(4)}))
 	r.verify()
 }
 
@@ -442,7 +442,7 @@ func TestDeclarationCorrectionDiscardsChecklists(t *testing.T) {
 }
 
 // A checklist is marked element by element before it is submitted (9.2): the
-// marks are kept for the position and count for nothing until Submit (9.3).
+// marks are kept for the position and are no submission until Submit (9.3).
 func TestChecklistMarkedLive(t *testing.T) {
 	r := newRing(t)
 	a := r.entries["a"] // declared ["312A+324B", "", "", ""]: 312A, 312A+324B, 324B
@@ -489,7 +489,7 @@ func TestChecklistMarkedLive(t *testing.T) {
 	err = r.as(r.judge(8), "", &ChecklistMark{Entry: a, Element: 0, Outcome: engine.Confirmed})
 	rejectedWith(t, err, CodeWrongState, "already submitted")
 	// After a reopen marking goes on from the judge's own marks, the connection as it was left; what was
-	// submitted stands until the next Submit.
+	// submitted stays on record as it was until the next Submit supersedes it (7.6).
 	r.must(r.as(r.head, "", &PanelReopen{Entry: a, Panel: "C", Position: "1"}))
 	draft("C1[failed  confirmed]C2[  confirmed]")
 	r.must(r.as(r.judge(8), "", &ChecklistMark{Entry: a, Element: 2, Outcome: engine.Failed}))
@@ -506,6 +506,128 @@ func TestChecklistMarkedLive(t *testing.T) {
 	r.must(r.as(r.judge(10), "", &ChecklistMark{Entry: a, Element: 0, Outcome: engine.Failed}))
 	r.do(&EntryUpdate{ID: a, Declared: &[]string{"323B+1", "", "", ""}, Confirm: Confirmed})
 	draft("")
+	r.verify()
+}
+
+// The marks of a checklist count as they are made (9.2): each changes the C
+// score and the result at once, Submit and a reopen change neither, and a
+// position is a problem of the publish confirmation only while elements are
+// unmarked (11.5).
+func TestChecklistMarksCountAtOnce(t *testing.T) {
+	r := newRing(t)
+	a := r.entries["a"] // 0: 312A (0.2), 1: 312A+324B (0.15), 2: 324B (0.3)
+	r.goTo(a)
+	mark := func(judge, element int, o engine.Outcome) {
+		t.Helper()
+		r.must(r.as(r.judge(judge), "", &ChecklistMark{Entry: a, Element: element, Outcome: o}))
+	}
+	// submitted is which C seats the head judge's view says have submitted (11.2).
+	submitted := func(step, want string) {
+		t.Helper()
+		head := r.seats["Head judge"]
+		r.read(func(tx *sql.Tx) error {
+			view, err := r.m.BuildRingView(tx, r.ring, Viewer{Seat: &head})
+			if err != nil {
+				return err
+			}
+			var got []string
+			for _, s := range view.Seats {
+				if s.Submitted && strings.HasPrefix(s.Position, "C") {
+					got = append(got, s.Position)
+				}
+			}
+			if strings.Join(got, " ") != want {
+				t.Errorf("%s: %v have submitted, want %q", step, got, want)
+			}
+			return nil
+		})
+	}
+	check := func(step, c, final string) {
+		t.Helper()
+		calc := r.calc(a)
+		if got := calc.Result.Components["C"].Value.String(); got != c || calc.Final() != final {
+			t.Errorf("%s: C = %s, result %q; want %s and %q\n%s", step, got, calc.Final(), c, final, strings.Join(calc.Result.Explain(calc.Def), "\n"))
+		}
+	}
+	problems := func(step string, want ...string) {
+		t.Helper()
+		var got []string
+		r.read(func(tx *sql.Tx) error {
+			calc, err := r.m.Calculate(tx, a)
+			if err != nil {
+				return err
+			}
+			list, err := PublishProblems(tx, calc)
+			for _, p := range list {
+				if strings.HasPrefix(p.Position, "C") {
+					got = append(got, p.Message)
+				}
+			}
+			return err
+		})
+		if strings.Join(got, "; ") != strings.Join(want, "; ") {
+			t.Errorf("%s: problems %q, want %q", step, got, want)
+		}
+	}
+	// Layout: judges 4-7 are B1-B4, 8-10 C1-C3.
+	check("nothing marked", "0", "")
+	problems("nothing marked", "Judge 8 (C1) has not marked 3 element(s)", "Judge 9 (C2) has not marked 3 element(s)", "Judge 10 (C3) has not marked 3 element(s)")
+	r.must(r.as(r.judge(4), "", &ScoreSubmit{Entry: a, Value: "2.5"}))
+	mark(8, 0, engine.Confirmed)
+	check("one judge confirms 312A", "0", "7.500")
+	mark(9, 0, engine.Confirmed)
+	check("two confirm 312A", "0.2", "7.700")
+	mark(8, 1, engine.Confirmed)
+	mark(9, 1, engine.Confirmed)
+	check("two confirm the connection, which waits for 324B", "0.2", "7.700")
+	submitted("324B unmarked", "")
+	mark(8, 2, engine.Confirmed)
+	mark(9, 2, engine.Confirmed)
+	check("two confirm 324B", "0.65", "8.150")
+	submitted("two have marked every element", "C1 C2")
+	// C1 fails 324B instead, and with it the connection C1 had confirmed (D3).
+	mark(8, 2, engine.Failed)
+	check("C1 changes 324B to failed", "0.2", "7.700")
+	mark(10, 2, engine.Confirmed)
+	check("C3 confirms 324B", "0.5", "8.000")
+	mark(10, 1, engine.Confirmed)
+	check("C3 confirms the connection", "0.65", "8.150")
+	problems("only C3 lacks a mark", "Judge 10 (C3) has not marked 1 element(s)")
+
+	r.must(r.as(r.judge(8), "", &ChecklistSubmit{Entry: a}))
+	check("C1 submits", "0.65", "8.150")
+	r.must(r.as(r.head, "", &PanelReopen{Entry: a, Panel: "C", Position: "1"}))
+	check("C1 is reopened", "0.65", "8.150")
+	submitted("C1 is reopened, and its marks stay", "C1 C2")
+	mark(8, 0, engine.Untouched)
+	submitted("C1 takes a mark off", "C2")
+	// The marks count and not the submission that was reopened.
+	mark(8, 0, engine.Failed)
+	mark(9, 0, engine.Failed)
+	check("312A failed by two after the reopen", "0.3", "7.800")
+	mark(8, 0, engine.Confirmed)
+	mark(9, 0, engine.Confirmed)
+	check("and confirmed again", "0.65", "8.150")
+	problems("as before the reopen", "Judge 10 (C3) has not marked 1 element(s)")
+	mark(10, 0, engine.Confirmed)
+	problems("every element marked, nothing submitted")
+
+	// The published result is found again from the marks it was made of (14.3).
+	if conf := r.publish(a); conf.Result != "8.150" {
+		t.Errorf("published %s", conf.Result)
+	}
+	r.read(func(tx *sql.Tx) error {
+		rec, err := LatestResult(tx, a)
+		if err != nil {
+			return err
+		}
+		if calc := r.m.publishedCalculation(tx, rec); calc == nil {
+			t.Error("the published result is not what its inputs give")
+		} else if confirmed, unmarked := calc.ChecklistMarks("C", "1"); confirmed != 1 || unmarked != 0 {
+			t.Errorf("C1's sheet counted with %d confirmed and %d unmarked", confirmed, unmarked)
+		}
+		return nil
+	})
 	r.verify()
 }
 
@@ -705,7 +827,7 @@ func TestFailedTechniqueFailsItsConnections(t *testing.T) {
 	if status != "312A:confirmed:3 312A+323B:confirmed:2 323B:confirmed:2 323B+1:failed:1 " {
 		t.Errorf("elements %s", status)
 	}
-	if f := els[3].Findings[0]; f.Given != engine.Failed || f.Counted != engine.Failed {
+	if f := els[3].Findings[0]; f.Given != engine.Failed {
 		t.Errorf("C1's finding on the landing %+v", f)
 	}
 	want := els[0].Declared.Add(els[1].Declared).Add(els[2].Declared)

@@ -59,7 +59,7 @@ type Done struct {
 	JudgeName string `json:"judge_name,omitempty"`
 }
 
-// ChecklistInput is a submitted checklist (9.3).
+// ChecklistInput is a checklist its judge has locked with Submit (9.3).
 type ChecklistInput struct {
 	ID         string           `json:"id"`
 	EntryID    string           `json:"entry"`
@@ -72,11 +72,12 @@ type ChecklistInput struct {
 	Superseded string           `json:"superseded,omitempty"`
 }
 
-// ChecklistDraft is a checklist as its judge has marked it so far and not
-// yet submitted (9.2): one outcome per declared element, "" where the judge
-// has set nothing. It is kept for the panel position, so that a reload or a
+// ChecklistDraft is a checklist as its judge has marked it so far, which the
+// judge may still change (9.2): one outcome per declared element, "" where the
+// judge has set nothing. It is kept for the panel position, so that a reload or a
 // change of device continues it (4.9), and shown to the head judge as it is
-// marked (11.15); it counts for nothing until the judge submits (9.3).
+// marked (11.15). Each mark is in as it is made (9.2): Submit locks them and
+// changes no result (9.3).
 type ChecklistDraft struct {
 	EntryID   string           `json:"entry"`
 	Panel     string           `json:"panel"`
@@ -92,7 +93,7 @@ type RoutineInputs struct {
 	Marks      []Mark
 	Dones      []Done
 	Checklists []ChecklistInput
-	// ChecklistDrafts are the checklists being marked and not yet submitted.
+	// ChecklistDrafts are the checklists whose judges may still change them.
 	ChecklistDrafts []ChecklistDraft
 	Adjustments     []Adjustment
 }
@@ -783,7 +784,7 @@ func checklistDraft(q DB, entry, panel, position string) ([]engine.Outcome, erro
 // ChecklistMark sets one declared element of the sender's checklist to
 // confirmed or failed, or back to untouched with "" (9.2), as the judge
 // marks it. The checklist in progress is kept for the position and shown to
-// the head judge (11.15); nothing counts until the judge submits (9.3).
+// the head judge (11.15), and each mark counts at once.
 // After submitting, marking needs a reopen (7.5), and then goes on from the
 // marks as the judge left them.
 //
@@ -867,7 +868,9 @@ func keepMarks(tx *sql.Tx, entry, panel, position, seat, judge string, marks []e
 // checklist in progress. Where the ruleset makes connections depend on
 // techniques, a connection beside a technique the judge failed is submitted as
 // failed, whatever was set on it (9.2, D3), and need not be marked; every other
-// element must be. After submitting, a revision needs a reopen (7.5).
+// element must be. The marks have counted all along, so it changes no result: it
+// says that the judge has no more to change, and locks them. After submitting, a
+// revision needs a reopen (7.5).
 type ChecklistSubmit struct {
 	Entry    string           `json:"entry"`
 	Panel    string           `json:"panel,omitempty"`

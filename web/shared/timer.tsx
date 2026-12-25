@@ -25,7 +25,7 @@ import { useRef, useState } from 'preact/hooks';
 import type { Sync } from '../sync/sync';
 import { t } from './i18n';
 import { useTick } from './store';
-import { formatClock, formatDuration, timerReading } from './time';
+import { formatClock, secondsOutside, timerReading } from './time';
 import { Button, Confirm, seatLabel } from './ui';
 import type { Routine } from './types';
 import { rejection } from '../sync/sync';
@@ -78,7 +78,7 @@ export function TimerPanel(props: { routines: Routine[]; sync: Sync; limits?: st
     if (!r.time) return kept ? <div class="limits idle" key={r.entry} aria-hidden="true">{t('timer.within')}</div> : null;
     return (
       <div class={`limits ${r.time.Over > 0 ? 'bad' : r.time.Under > 0 ? 'warn' : 'ok'}`} key={r.entry} data-testid="time-assessment">
-        {r.time.Over > 0 ? t('timer.over', { d: formatDuration(r.time.Over) }) : r.time.Under > 0 ? t('timer.under', { d: formatDuration(r.time.Under) }) : t('timer.within')}
+        {r.time.Over > 0 ? t('timer.over', { s: secondsOutside(r.time) }) : r.time.Under > 0 ? t('timer.under', { s: secondsOutside(r.time) }) : t('timer.within')}
       </div>
     );
   };

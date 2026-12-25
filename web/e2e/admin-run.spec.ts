@@ -24,7 +24,7 @@ test('organizer: rulesets with the events, timing on the ring cards, one relay l
     await expect(page.getByTestId('nav-rulesets')).toHaveCount(0);
     await page.getByTestId('nav-events').click();
     await expect(page.getByTestId('events')).toBeVisible();
-    await expect(page.getByTestId('rulesets').getByTestId('ruleset-uswu-ten-point-1')).toContainText('shipped');
+    await expect(page.getByTestId('rulesets').getByTestId('ruleset-uswu-ten-point-2')).toContainText('shipped');
     await page.getByTestId('to-rulesets').click();
     await expect(page).toHaveURL(/#rulesets$/);
     await expect(org).toHaveAttribute('data-page', 'events');

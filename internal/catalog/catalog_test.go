@@ -99,6 +99,11 @@ func TestShippedValues(t *testing.T) {
 	if !uswu.Pairing || uswu.HeadJudgePanel != "score" || uswu.Panel("score").MinimumPositions != 4 || uswu.Panel("score").DefaultSize != 5 {
 		t.Errorf("uswu: pairing %v head %q panel %+v", uswu.Pairing, uswu.HeadJudgePanel, uswu.Panel("score"))
 	}
+	// The rulebook's General Method of Scoring (D8): the mean is cut off at two places, and the
+	// final score is what the deductions leave of it.
+	if mean, result := uswu.Panel("score").Aggregation[0].Rounding, uswu.Result.Rounding; uswu.Version != 2 || mean == nil || mean.Places != 2 || mean.Mode != "down" || result.Places != 2 || result.Mode != "down" {
+		t.Errorf("uswu v%d: mean rounding %+v, result rounding %+v", uswu.Version, mean, result)
+	}
 	if got := tieBreakSummary(uswu); got != "result↑ spread(score)↓" {
 		t.Errorf("uswu tie-breaks %s", got)
 	}

@@ -4,5 +4,5 @@ version: 1
 rings:
   - { key: ring-1, name: "Ring 1" }
 events:
-  - { key: e1, name: "One", ring: ring-1, ruleset: { id: uswu-ten-point, version: 1 } }
-  - { key: e1, name: "Two", ring: ring-1, ruleset: { id: uswu-ten-point, version: 1 } }
+  - { key: e1, name: "One", ring: ring-1, ruleset: { id: uswu-ten-point, version: 2 } }
+  - { key: e1, name: "Two", ring: ring-1, ruleset: { id: uswu-ten-point, version: 2 } }

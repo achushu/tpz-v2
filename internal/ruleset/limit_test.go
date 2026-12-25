@@ -73,8 +73,10 @@ func TestLimitAndEachCombinationOnceRejections(t *testing.T) {
 			"code-tables.a-deductions.codes[0].by-style.changquan.limit", "is not a step of the adjustment increment"},
 		{"a limit on a difficulty code", fixtureTechnique, `{ code: 312B, value: "0.3", limit: "0.3", grade: B, names: { en: "Jumping front straight kick", zh: "腾空正踢腿" } }`,
 			"code-tables.difficulty.codes[1].limit", "limit applies to the codes of a deduction table"},
-		{"each-combination-once on another step", "        untouched: confirmed\n", "        untouched: confirmed\n        each-combination-once: true\n",
+		{"each-combination-once on another step", "      - kind: element-agreement\n", "      - kind: element-agreement\n        each-combination-once: true\n",
 			"panels[2].aggregation[0].each-combination-once", "each-combination-once is not a parameter of element-agreement"},
+		{"untouched, which said how an unmarked element counts and is no longer a parameter (D6)", "      - kind: element-agreement\n", "      - kind: element-agreement\n        untouched: confirmed\n",
+			"panels[2].aggregation[0]", "'untouched' not allowed"},
 		{"each-combination-once that is not a boolean", fixtureCappedSum, fixtureCappedSum + "        each-combination-once: sometimes\n",
 			"panels[2].aggregation[1].each-combination-once", "boolean"},
 	} {

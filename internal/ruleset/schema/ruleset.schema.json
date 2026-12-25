@@ -109,7 +109,6 @@
         "window": { "$ref": "#/$defs/duration" },
         "minimum": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/minimumRule" } },
         "base": { "$ref": "#/$defs/decimal" },
-        "untouched": { "enum": ["confirmed", "failed"] },
         "caps": {
           "type": "object",
           "minProperties": 1,

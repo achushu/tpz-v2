@@ -26,7 +26,7 @@ events:
   - key: beg-cq
     name: "Beginner Changquan"
     ring: ring-2
-    ruleset: { id: uswu-ten-point, version: 1 }
+    ruleset: { id: uswu-ten-point, version: 2 }
     labels: { experience: Beginner }
     pairing: false
 entries:

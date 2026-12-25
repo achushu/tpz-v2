@@ -44,7 +44,7 @@ export interface Checklist {
   outcomes: Outcome[]; reopened?: boolean; superseded?: string;
 }
 
-/** A checklist as its judge has marked it so far, before submitting (9.2); '' is an element not set yet. */
+/** A checklist as its judge has marked it so far and may still change it (9.2); '' is an element not set yet. */
 export interface ChecklistDraft {
   entry: string; panel: string; position: string; seat?: string; judge_name?: string; outcomes: Outcome[];
 }
@@ -105,7 +105,7 @@ export interface Routine {
   declaration?: Element[]; hint?: Hint; time_deductions?: TimeDeduction[]; timed_by?: { start?: Who; stop?: Who };
   /** The panel positions ("A2") whose judges ask the head judge to reopen their input (7.11): a judge is sent only their own. */
   reopen_asks?: string[];
-  /** For a judge: every other position of the judge's panel has submitted, and this one has not (7.13). */
+  /** For a judge: every other position of the judge's panel has submitted, a checklist by marking every element, and this one has not (7.13). */
   last_to_submit?: boolean;
   /** For a judge whose input was reopened: the head judge reopened the whole panel, not the position alone (7.14). */
   reopened_panel?: boolean;

@@ -360,7 +360,7 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     }
     // C judges: confirm, fail one, then mark the rest, without which there is no Submit (9.3, D6).
     // The head judge's matrix of the panel (11.15): a column an element, a row a position, standing in
-    // for the panel's rows of the inputs; a position that has not submitted has empty cells.
+    // for the panel's rows of the inputs; an element not marked yet is an empty cell.
     const matrix = head.page.getByTestId('check-matrix-C');
     await expect(head.page.locator('.inputs > table [data-testid^="input-C"]')).toHaveCount(0);
     await expect(matrix.locator('[data-testid^="input-C"]')).toHaveCount(byPanel.C.length);
@@ -398,14 +398,16 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
         await expect(j.page.getByTestId('element-6').getByTestId('confirm')).toBeEnabled();
         await expect(row.getByTestId('matrix-cell-6')).toHaveText('✗');
       }
-      // The head judge sees each mark as it is made (11.15), before the judge
-      // submits: the row still waits, and an element not set yet is empty.
+      // The head judge sees each mark as it is made (11.15), like any other: the row
+      // waits only for the elements not set yet, which are empty.
       await expect(row.getByTestId('matrix-cell-0')).toHaveText('✓');
       await expect(row.getByTestId('matrix-cell-5')).toHaveText(i < 2 ? '✗' : '');
       await expect(row.getByTestId('matrix-cell-1')).toHaveAttribute('data-outcome', 'none');
-      await expect(row).toHaveAttribute('data-live', 'true');
+      await expect(row.getByTestId('matrix-cell-0')).toHaveCSS('opacity', '1');
       await expect(row).toHaveAttribute('data-submitted', 'false');
       await expect(row.getByTestId('waiting')).toBeVisible();
+      // And each counts at once (9.2): 312A, once two judges have confirmed it, before the second submits.
+      if (i < 2) await expect(head.page.getByTestId('components')).toContainText(i === 0 ? /C: 0(?!\.)/ : 'C: 0.2');
       if (i === 0) {
         // A second touch takes a mark off again, for the head judge too; and
         // the checklist in progress stays with the seat through a reload (4.9).
@@ -430,11 +432,14 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
       }
       await expect(j.page.getByTestId('checklist-submit')).toBeDisabled();
       await confirmRest(j.page);
+      // With every element marked the position is in, before Submit is pressed (9.2, 11.2); Submit locks it.
+      await expect(row).toHaveAttribute('data-submitted', 'true');
+      await expect(row.getByTestId('waiting')).toHaveCount(0);
+      await expect(row.getByRole('button')).toHaveCount(0);
       await j.page.getByTestId('checklist-submit').click();
+      await expect(row.getByRole('button')).toHaveText('Reopen');
       await expect(j.page.getByTestId('checklist-submitted')).toHaveText(i < 2 ? 'Submitted: 6 confirmed, 2 failed' : 'Submitted: 8 confirmed, 0 failed');
       // The judge's row of the matrix: a check mark for confirmed, a cross for failed.
-      await expect(row).toHaveAttribute('data-submitted', 'true');
-      await expect(row).toHaveAttribute('data-live', 'false');
       await expect(row.getByTestId('matrix-cell-0')).toHaveText('✓');
       await expect(row.getByTestId('matrix-cell-0')).toHaveAttribute('data-outcome', 'confirmed');
       await expect(row.getByTestId('matrix-cell-1')).toHaveText('✓');
@@ -443,6 +448,8 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
       // Submitted as failed with its technique.
       await expect(row.getByTestId('matrix-cell-6')).toHaveText(i < 2 ? '✗' : '✓');
     }
+    // Nothing in the legend sets one mark apart from another.
+    await expect(matrix.locator('.cm-legend > span')).toHaveText(['✓ Confirmed', '✗ Failed']);
     // The head judge sees every seat submitted and a result (11.1, 11.2, 10.6).
     await expect(head.page.getByTestId('waiting')).toHaveCount(0);
     await expect(head.page.getByTestId('result')).not.toContainText('--');
@@ -508,7 +515,11 @@ test('one ring: IWUF then USWU with a pair, a replaced tablet and a server resta
     await head.page.getByTestId('time-open').click();
     await expect(head.page.getByTestId('time-deduction')).toBeVisible();
     await expect(head.page.getByTestId('time-which')).toHaveValue('under');
-    await expect(head.page.getByTestId('time-seconds')).toHaveValue(/^\d+(\.\d)?$/);
+    // The seconds are the clock's distance from the limit, and the line under the timer says the same.
+    const [minutes, rest] = (await head.page.getByTestId('timer').getByTestId('clock').textContent())!.split(':');
+    const underBy = String(Math.round((80 - Number(minutes) * 60 - Number(rest)) * 10) / 10);
+    await expect(head.page.getByTestId('time-seconds')).toHaveValue(underBy);
+    await expect(head.page.getByTestId('timer').getByTestId('time-assessment')).toHaveText(`Under by ${underBy}s`);
     await expect(head.page.getByTestId('time-amount')).toHaveValue('');
     await expect(head.page.getByTestId('time-add')).toBeDisabled();
     await expect(head.page.getByTestId('result')).toHaveText(before);

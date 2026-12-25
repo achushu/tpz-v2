@@ -114,20 +114,20 @@ examples:
       result: "8.750"
       components: { C: "1.25" }
 
-  - name: "D5, D6: two of three judges confirm; an untouched element counts as confirmed"
+  - name: "D5, D6: two of three judges confirm; an element a judge left unmarked is not confirmed by that judge"
     style: changquan
     declared: ["323A+1 244A", "", "", ""]
     inputs:
       B: { "1": "2.50", "2": "2.50", "3": "2.50", "4": "2.50", "5": "2.50" }
       C:
-        # Judge 2 submits without touching anything. 323A and its connection get
-        # two confirmations (judges 2 and 3); 244A gets one and fails.
+        # Judge 2 has marked nothing. 323A and its connection have one confirmation,
+        # judge 3's, and earn nothing; two judges failed 244A.
         "1": [failed, failed, failed]
         "2": [untouched, untouched, untouched]
         "3": [confirmed, confirmed, failed]
     expect:
-      result: "7.800"
-      components: { C: "0.30" }
+      result: "7.500"
+      components: { C: "0.00" }
 
   - name: "D9, D13: the head judge's own B score makes five scores, so trimming starts; a choreography code and the time deduction come off the result, not the A score"
     style: changquan

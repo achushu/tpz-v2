@@ -95,8 +95,8 @@ type ViewRoutine struct {
 	// do.
 	ReopenAsks []string `json:"reopen_asks,omitempty"`
 	// LastToSubmit is set for a judge when every other position of the judge's
-	// panel has submitted and the judge has not (7.13). It says nothing of what
-	// the others gave.
+	// panel has submitted and the judge has not (7.13), a checklist by marking
+	// every element. It says nothing of what the others gave.
 	LastToSubmit bool `json:"last_to_submit,omitempty"`
 	// ReopenedPanel is set for a judge whose input was reopened with the whole
 	// panel's and not alone (7.14), for the wording of the message. The state
@@ -139,16 +139,20 @@ func (in *RoutineInputs) stands(panel, position string) bool {
 
 // lastToSubmit reports whether a position is the one its panel waits for
 // (7.13): its own input does not stand, and that of every other position of the
-// panel does. A panel of one position has no last judge, and the head judge's
+// panel does. A checklist is in once every element is marked, a reopened one's
+// too (9.2). A panel of one position has no last judge, and the head judge's
 // own optional score (11.11) is not counted. A checklist with no valid
 // declaration is submitted by nobody (9.4), so nobody is its last.
 func (c *Calculation) lastToSubmit(a Assignment) bool {
+	in := func(pos int) bool {
+		return c.Inputs.stands(a.Panel, itoa(pos)) || c.allMarked(a.Panel, itoa(pos))
+	}
 	size := c.Layout.Sizes[a.Panel]
-	if size < 2 || c.Inputs.stands(a.Panel, itoa(a.Position)) {
+	if size < 2 || in(a.Position) {
 		return false
 	}
 	for pos := 1; pos <= size; pos++ {
-		if pos != a.Position && !c.Inputs.stands(a.Panel, itoa(pos)) {
+		if pos != a.Position && !in(pos) {
 			return false
 		}
 	}
@@ -535,7 +539,7 @@ func (s *RingState) View(v Viewer) *RingView {
 		}
 		view.TimeLimits = slices.Clone(s.limits)
 		if head {
-			submitted := submittedPositions(view.Current)
+			submitted := submittedPositions(s.current)
 			for _, seat := range s.seats {
 				vs := ViewSeat{Seat: seat}
 				if seat.Kind == SeatJudge {
@@ -625,21 +629,26 @@ func describeLimit(tl ruleset.TimeLimit) string {
 }
 
 // submittedPositions says which positions have submitted for the current
-// routine(s): a score, Done, or a checklist (11.2).
-func submittedPositions(routines []ViewRoutine) map[string]bool {
+// routine(s): a score, Done, or a checklist with every element marked (11.2).
+func submittedPositions(routines []ringRoutine) map[string]bool {
 	out := map[string]bool{}
 	for _, r := range routines {
-		if r.Inputs == nil {
-			continue
-		}
-		for _, s := range r.Inputs.Scores {
+		in := r.calc.Inputs
+		for _, s := range in.Scores {
 			out[s.Panel+s.Position] = true
 		}
-		for _, d := range r.Inputs.Dones {
+		for _, d := range in.Dones {
 			out[d.Panel+d.Position] = true
 		}
-		for _, c := range r.Inputs.Checklists {
-			out[c.Panel+c.Position] = true
+		for _, c := range in.Checklists {
+			if !c.Reopened || r.calc.allMarked(c.Panel, c.Position) {
+				out[c.Panel+c.Position] = true
+			}
+		}
+		for _, d := range in.ChecklistDrafts {
+			if r.calc.allMarked(d.Panel, d.Position) {
+				out[d.Panel+d.Position] = true
+			}
 		}
 	}
 	return out
@@ -1029,17 +1038,7 @@ func liveElements(calc *Calculation) []DisplayElement {
 	if n, ok := calc.Layout.Sizes[p.ID]; ok {
 		size = n
 	}
-	var submitted, drafts []engine.Checklist
-	for _, cl := range calc.Inputs.Checklists {
-		if cl.Panel == p.ID {
-			submitted = append(submitted, engine.Checklist{Position: parsePosition(cl.Position), Outcomes: cl.Outcomes})
-		}
-	}
-	for _, d := range calc.Inputs.ChecklistDrafts {
-		if d.Panel == p.ID {
-			drafts = append(drafts, engine.Checklist{Position: parsePosition(d.Position), Outcomes: d.Outcomes})
-		}
-	}
+	submitted, drafts := calc.checklists(p.ID)
 	outcomes, err := engine.LiveElements(p, decl, size, submitted, drafts)
 	if err != nil {
 		return nil
@@ -1182,7 +1181,8 @@ func DisplayOptionsOf(s Settings) DisplayOptions {
 //   - a score shows on no display before its routine is published (14.3), and
 //     neither do a Done and a reopened position: they say how far a panel is
 //     and change nothing of what it has decided, since a reopened position
-//     keeps its score or its checklist until a new one comes.
+//     keeps its score until a new one comes, and its checklist's marks begin
+//     as what it had submitted.
 //
 // The routine's state need not be asked: every one of these is refused for a
 // published routine. The rule is by the kind and not by what one command

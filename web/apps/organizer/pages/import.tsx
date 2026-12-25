@@ -34,7 +34,7 @@ export function ImportPage() {
   // CSV
   const [csvRows, setCsvRows] = useState<string[][] | null>(null);
   const [mapping, setMapping] = useState<Field[]>([]);
-  const [csvOpts, setCsvOpts] = useState({ ringKey: 'ring-1', ringName: 'Ring 1', ruleset: 'uswu-ten-point/1' });
+  const [csvOpts, setCsvOpts] = useState({ ringKey: 'ring-1', ringName: 'Ring 1', ruleset: 'uswu-ten-point/2' });
   const [csvProblems, setCsvProblems] = useState<Problem[]>([]);
   const rulesets = (s.manage && s.manage.rulesets) || [];
 

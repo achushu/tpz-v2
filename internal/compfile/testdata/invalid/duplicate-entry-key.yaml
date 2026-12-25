@@ -7,7 +7,7 @@ competitors:
   - { key: c1, name: "Wei Zhang" }
   - { key: c2, name: "Li Na" }
 events:
-  - { key: e2, name: "USWU event", ring: ring-1, ruleset: { id: uswu-ten-point, version: 1 } }
+  - { key: e2, name: "USWU event", ring: ring-1, ruleset: { id: uswu-ten-point, version: 2 } }
 entries:
   - { key: x, event: e2, competitor: c1 }
   - { key: x, event: e2, competitor: c2 }

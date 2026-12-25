@@ -319,7 +319,7 @@ func eventsFile(events ...string) string {
 			key = k
 			entries = append(entries, key)
 		}
-		fmt.Fprintf(&b, "  - { key: %s, name: \"Event %s\", ring: %s, ruleset: { id: uswu-ten-point, version: 1 } }\n", key, key, ring)
+		fmt.Fprintf(&b, "  - { key: %s, name: \"Event %s\", ring: %s, ruleset: { id: uswu-ten-point, version: 2 } }\n", key, key, ring)
 	}
 	if len(entries) > 0 {
 		b.WriteString("entries:\n")
@@ -636,7 +636,7 @@ competitors:
   - { key: "reg-3000", name: "New Person" }
   - { key: "reg-3001", name: "Bad Label", gender: Unknown }
 events:
-  - { key: new-event, name: "New", ring: ring-9, ruleset: { id: uswu-ten-point, version: 1 } }
+  - { key: new-event, name: "New", ring: ring-9, ruleset: { id: uswu-ten-point, version: 2 } }
 entries:
   - { key: "beg-cq/reg-3000", event: beg-cq, competitor: "reg-3000" }
   - { key: "beg-cq/reg-3001", event: beg-cq, competitor: "reg-3001" }

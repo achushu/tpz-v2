@@ -71,7 +71,7 @@ competitors:
   - { key: reg-9, name: "New Person", bib: "9" }
   - { key: c0-again, name: "competitor 0" }
 events:
-  - { key: us2, name: "USWU 2", ring: ring-2, ruleset: { id: uswu-ten-point, version: 1 } }
+  - { key: us2, name: "USWU 2", ring: ring-2, ruleset: { id: uswu-ten-point, version: 2 } }
 entries:
   - { key: us2/reg-9, event: us2, competitor: reg-9 }
 `

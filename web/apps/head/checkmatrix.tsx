@@ -1,13 +1,11 @@
 // The matrix of a checklist panel on the head judge's screen (11.15): a
 // column for each declared element — the movements and the connections, in
 // sheet order — and a row for each panel position, with a check mark where
-// the judge confirmed the element and a cross where the judge failed it. A
-// checklist is submitted with every element marked (9.3). A position that has
-// not submitted shows what its judge has marked so far, as it is marked and
-// fainter than a submission, with the elements not set yet left empty. A
-// connection beside a technique the judge has failed shows as failed with it
-// (9.2), as it will be counted at the submission.
-// The same holds while a reopened position is revising. Each row is
+// the judge confirmed the element and a cross where the judge failed it. Each
+// mark is in as it is made (9.2) and shows like any other; an element not marked
+// yet is left empty, and the row waits until there is none (11.2). A connection
+// beside a technique the judge has failed shows as failed with it, as it is
+// counted. Each row is
 // headed by its position's seat with its Reopen button at the seat's right,
 // as a line of the time graph is, which is how
 // the matrix stands in for the panel's rows among the inputs; the panel's
@@ -99,30 +97,30 @@ export function ChecklistMatrix(props: { panel: Panel; seats: ViewSeat[]; routin
             {props.seats.map((seat) => {
               const pos = seat.position!.slice(panel.id.length);
               const cl = checklists.find((x) => x.position === pos);
-              // Marks made and not yet submitted, by a position still judging or revising after a reopen.
+              // The marks of a judge who may still change them: before Submit, or after a reopen.
               const draft = drafts.find((x) => x.position === pos);
               return (
-                <tr key={seat.id} class={askedClass(routine, seat.position!).trim() || undefined} data-testid={'input-' + seat.position} data-submitted={cl ? 'true' : 'false'} data-live={draft ? 'true' : 'false'}>
+                <tr key={seat.id} class={askedClass(routine, seat.position!).trim() || undefined} data-testid={'input-' + seat.position} data-submitted={seat.submitted ? 'true' : 'false'}>
                   <th scope="row">
                     <span class="cm-seat">
                       <SeatWho seat={seat} class="cm-who">
-                        {cl
-                          ? (cl.reopened ? <span data-testid="checklist-reopened">{t('head.reopened')}</span> : null)
-                          : <span class="waiting" data-testid="waiting">{t('head.waiting.short')}</span>}
+                        {cl && cl.reopened
+                          ? <span data-testid="checklist-reopened">{t('head.reopened')}</span>
+                          : seat.submitted ? null : <span class="waiting" data-testid="waiting">{t('head.waiting.short')}</span>}
                       </SeatWho>
                       {!published && cl && !cl.reopened ? <ReopenButton routine={routine} position={seat.position!} onClick={() => props.onReopen(pos)} /> : null}
                     </span>
                   </th>
                   {elements.map((e, i) => {
-                    // An element not set in a checklist in progress is not counted yet, and stays empty.
+                    // An element not marked is neither confirmed nor failed, and stays empty.
                     const forced = !!draft && (e.fails_with || []).some((k) => draft.outcomes[k] === 'failed');
                     const o: Outcome | undefined = forced ? 'failed' : draft ? draft.outcomes[e.index] || undefined : cl ? cl.outcomes[e.index] : undefined;
                     const bad = o === 'failed' || o === 'mismatch';
                     const shown = o === undefined ? '' : bad ? 'failed' : 'confirmed';
-                    const label = shown ? t('checklist.' + shown) + (draft ? ' · ' + t('head.matrix.live') : '') : '';
+                    const label = shown ? t('checklist.' + shown) : '';
                     return (
                       <td key={e.index} data-testid={'matrix-cell-' + e.index} data-outcome={shown || 'none'} title={label} aria-label={label}
-                        class={`${shown} ${draft ? 'live' : ''} ${startOf(elements, i)}`}>
+                        class={`${shown} ${startOf(elements, i)}`}>
                         {o === undefined ? '' : bad ? '✗' : '✓'}
                       </td>
                     );
@@ -136,7 +134,6 @@ export function ChecklistMatrix(props: { panel: Panel; seats: ViewSeat[]; routin
       <p class="cm-legend muted">
         <span><b class="confirmed">✓</b> {t('checklist.confirmed')}</span>
         <span><b class="failed">✗</b> {t('checklist.failed')}</span>
-        {published ? null : <span><b class="confirmed live">✓</b> <b class="failed live">✗</b> {t('head.matrix.live')}</span>}
       </p>
     </div>
   );

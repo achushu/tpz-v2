@@ -43,7 +43,7 @@ test('a spreadsheet with awkward cells becomes a file the program accepts', () =
     + [cell('1234'), cell('Beginner Changquan'), cell('Northgate')].join(',') + '\n';
   const rows = parseCSV(csv);
   expect(rows.length).toBe(teams.length + 3);
-  const out = buildFile(rows, proposeMapping(rows[0]), { ringKey: 'ring-1', ringName: 'Ring 1', rulesetID: 'uswu-ten-point', rulesetVersion: 1, source: 'awkward.csv', byRow: true });
+  const out = buildFile(rows, proposeMapping(rows[0]), { ringKey: 'ring-1', ringName: 'Ring 1', rulesetID: 'uswu-ten-point', rulesetVersion: 2, source: 'awkward.csv', byRow: true });
   expect(out.problems).toEqual([]);
   expect(out.counts).toEqual({ competitors: teams.length + 2, events: 1, entries: teams.length + 2 });
 

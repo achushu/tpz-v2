@@ -57,13 +57,13 @@ func TestJudgedViewIsThePositionsOwn(t *testing.T) {
 	d, e := r.entries["d"], r.entries["e"]
 	r.goTo(d)
 	r.wantJudged("before the event's first result", 1, "")
-	r.scores(d, "8.5", "8.7", "8.6", "9.0") // the mean is 8.700
+	r.scores(d, "8.5", "8.7", "8.6", "9.0") // the mean is 8.70
 	r.wantJudged("scored and not published", 1, "")
 	r.publishAt(d, 100)
-	r.wantJudged("below the result", 1, "USWU: D 8.50/8.700/-0.200")
-	r.wantJudged("at the result", 2, "USWU: D 8.70/8.700/0.000")
-	r.wantJudged("above the result", 4, "USWU: D 9.00/8.700/+0.300")
-	r.wantJudged("a position that gave none", 5, "USWU: D /8.700/")
+	r.wantJudged("below the result", 1, "USWU: D 8.50/8.70/-0.20")
+	r.wantJudged("at the result", 2, "USWU: D 8.70/8.70/0.00")
+	r.wantJudged("above the result", 4, "USWU: D 9.00/8.70/+0.30")
+	r.wantJudged("a position that gave none", 5, "USWU: D /8.70/")
 	r.wantJudged("standing by", 6, "")
 
 	// The next one, oldest first; one a score of which was entered on the position's behalf (11.9).
@@ -71,17 +71,17 @@ func TestJudgedViewIsThePositionsOwn(t *testing.T) {
 	r.scores(e, "9", "9.1", "9.2")
 	r.must(r.as(r.head, "", &ScoreSubmit{Entry: e, Panel: "score", Position: "4", Value: "9.04"}))
 	r.publishAt(e, 200)
-	r.wantJudged("two results", 1, "USWU: D 8.50/8.700/-0.200 E 9.00/9.085/-0.085")
-	r.wantJudged("a score on the position's behalf", 4, "USWU: D 9.00/8.700/+0.300 E 9.04/9.085/-0.045")
+	r.wantJudged("two results", 1, "USWU: D 8.50/8.70/-0.20 E 9.00/9.08/-0.08")
+	r.wantJudged("a score on the position's behalf", 4, "USWU: D 9.00/8.70/+0.30 E 9.04/9.08/-0.04")
 
 	// Under review it is left out; published again it is back, by its new publish.
 	r.goTo(d)
 	r.must(r.as(r.head, "", &Reopen{Entry: d, Reason: "a wrong score"}))
-	r.wantJudged("under review", 1, "USWU: E 9.00/9.085/-0.085")
+	r.wantJudged("under review", 1, "USWU: E 9.00/9.08/-0.08")
 	r.must(r.as(r.head, "", &PanelReopen{Entry: d, Panel: "score", Position: "1"}))
 	r.must(r.as(r.judge(1), "", &ScoreSubmit{Entry: d, Value: "8.9"}))
 	r.publishAt(d, 300)
-	r.wantJudged("published again", 1, "USWU: E 9.00/9.085/-0.085 D 8.90/8.800/+0.100")
+	r.wantJudged("published again", 1, "USWU: E 9.00/9.08/-0.08 D 8.90/8.80/+0.10")
 
 	// Another event on the floor has its own results, and a panel that gives no scores none.
 	r.goTo(r.entries["a"])
@@ -98,13 +98,13 @@ func TestJudgedViewOfAPairOfTwoEvents(t *testing.T) {
 	r.publishAt(e, 50)
 	r.goTo(d)
 	r.must(r.as(r.head, "", &PairForm{Ring: r.ring, Partner: f, Expect: d}))
-	r.wantJudged("the pair's one event with a result", 1, "USWU: E 8.00/8.000/0.000")
+	r.wantJudged("the pair's one event with a result", 1, "USWU: E 8.00/8.00/0.00")
 	r.scoreAll(d, "8.5")
 	r.scoreAll(f, "9")
 	r.must(r.as(r.head, "", &Publish{Entry: d, Result: r.calc(d).Final(), Both: &PublishPartner{Entry: f, Result: r.calc(f).Final()}, Confirm: Confirmed, At: at(100)}))
-	r.wantJudged("both events of the pair", 1, "USWU: E 8.00/8.000/0.000 D 8.50/8.500/0.000 USWU 2: F 9.00/9.000/0.000")
+	r.wantJudged("both events of the pair", 1, "USWU: E 8.00/8.00/0.00 D 8.50/8.50/0.00 USWU 2: F 9.00/9.00/0.00")
 	r.goTo(e)
-	r.wantJudged("one event again", 1, "USWU: E 8.00/8.000/0.000 D 8.50/8.500/0.000")
+	r.wantJudged("one event again", 1, "USWU: E 8.00/8.00/0.00 D 8.50/8.50/0.00")
 }
 
 // What the ruleset keeps from the judges is not in the view (7.8).
@@ -112,10 +112,10 @@ func TestJudgedViewFollowsTheRuleset(t *testing.T) {
 	r := newRing(t)
 	shipped := string(catalog.ShippedSources()["uswu-ten-point.yaml"])
 	for version, c := range map[int]struct{ sees, want string }{
-		2: {"[panel-component]", ""},
-		3: {"[own-input]", "Hidden 3: X3 8.50//"},
+		3: {"[panel-component]", ""},
+		4: {"[own-input]", "Hidden 4: X4 8.50//"},
 	} {
-		src := strings.Replace(shipped, "version: 1\n", fmt.Sprintf("version: %d\n", version), 1)
+		src := strings.Replace(shipped, "version: 2\n", fmt.Sprintf("version: %d\n", version), 1)
 		src = strings.Replace(src, "judges-see: [own-input, panel-component]", "judges-see: "+c.sees, 1)
 		r.do(&RulesetAdd{Source: src})
 		ev := r.event(fmt.Sprintf("h%d", version), fmt.Sprintf("Hidden %d", version), RulesetRef{uswu.ID, version}, "")
@@ -206,7 +206,7 @@ func TestComparisonOfAPair(t *testing.T) {
 		r.scoreAll(f, "9")
 		return r, d, f
 	}
-	const ofD, ofF = "[d front [8.5] -0.200 3 8.7]", "[f back [9] 0.000 3 9]"
+	const ofD, ofF = "[d front [8.5] -0.20 2 8.7]", "[f back [9] 0.00 2 9]"
 	want := func(r *ringFixture, when string, want ...string) {
 		r.t.Helper()
 		got := r.compared()
@@ -247,14 +247,14 @@ func TestComparisonOfAPair(t *testing.T) {
 		r.must(r.as(r.head, "", &PairUnpair{Ring: r.ring, Pair: p.ID, Keep: f}))
 		r.publishAt(f, 110)
 		// Two routines published apart, with no floor position.
-		want(r, "unpaired", "[f  [9] 0.000 3 9]")
+		want(r, "unpaired", "[f  [9] 0.00 2 9]")
 	})
 	t.Run("no pair", func(t *testing.T) {
 		r := newRing(t)
 		r.goTo(r.entries["d"])
 		r.scoreAll(r.entries["d"], "8.5")
 		r.publishAt(r.entries["d"], 100)
-		want(r, "a routine alone", "[d  [8.5] 0.000 3 8.5]")
+		want(r, "a routine alone", "[d  [8.5] 0.00 2 8.5]")
 	})
 }
 
@@ -272,13 +272,13 @@ func TestComparisonUnderReviewHasNoDifference(t *testing.T) {
 	r.goTo(d)
 	r.scores(d, "8.5", "8.7", "8.6", "9.0")
 	r.publishAt(d, 100)
-	want("published", "[d  [8.5] -0.200 3 8.7]")
+	want("published", "[d  [8.5] -0.20 2 8.7]")
 	r.must(r.as(r.head, "", &Reopen{Entry: d, Reason: "a wrong score"}))
 	r.must(r.as(r.head, "", &PanelReopen{Entry: d, Panel: "score", Position: "1"}))
 	r.must(r.as(r.judge(1), "", &ScoreSubmit{Entry: d, Value: "8.9"}))
-	want("under review, scored again", "[d  [8.9]  3 8.7]")
+	want("under review, scored again", "[d  [8.9]  2 8.7]")
 	r.publishAt(d, 200)
-	want("published again", "[d  [8.9] +0.100 3 8.8]")
+	want("published again", "[d  [8.9] +0.10 2 8.8]")
 }
 
 // A judge is shown a comparison for a routine the judge scored, and none for
@@ -389,14 +389,26 @@ func TestLastJudgeByPanel(t *testing.T) {
 	}
 	r.wantLast("the B panel too", a, "3 7")
 	all := []engine.Outcome{engine.Confirmed, engine.Confirmed, engine.Confirmed}
+	// A checklist is in once every element is marked, submitted or not (9.2).
+	mark := func(n, element int, o engine.Outcome) {
+		t.Helper()
+		r.must(r.as(r.judge(n), "", &ChecklistMark{Entry: a, Element: element, Outcome: o}))
+	}
 	r.must(r.as(r.judge(8), "", &ChecklistSubmit{Entry: a, Outcomes: all}))
-	r.must(r.as(r.judge(10), "", &ChecklistSubmit{Entry: a, Outcomes: all}))
+	mark(10, 0, engine.Confirmed)
+	mark(10, 1, engine.Confirmed)
+	r.wantLast("C waits for two", a, "3 7")
+	mark(10, 2, engine.Confirmed)
 	r.wantLast("each panel waits for one", a, "3 7 9")
 	r.must(r.as(r.head, "", &PanelReopen{Entry: a, Panel: "C"}))
 	r.must(r.as(r.head, "", &PanelReopen{Entry: a, Panel: "A", Position: "1"}))
-	r.wantLast("C reopened whole, and one of A", a, "7")
+	r.wantLast("C reopened whole, whose marks stay, and one of A", a, "7 9")
 	r.must(r.as(r.judge(3), "", &MarksDone{Entry: a}))
-	r.wantLast("the reopened A judge", a, "1 7")
+	r.wantLast("the reopened A judge", a, "1 7 9")
+	// The last element is marked, or fails with its technique (9.2, D3), and C waits for nobody.
+	mark(9, 0, engine.Confirmed)
+	mark(9, 2, engine.Failed)
+	r.wantLast("C marked in full", a, "1 7")
 }
 
 func TestNoLastJudge(t *testing.T) {

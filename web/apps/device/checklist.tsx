@@ -13,7 +13,8 @@
 // Each confirmed or failed is sent as it is set (checklist.mark), so that the
 // head judge sees it at once (11.15) and the checklist in progress stays
 // with the seat through a reload or a change of device (4.9); like a timed
-// mark it is queued through a network gap. Nothing counts until Submit (9.3).
+// mark it is queued through a network gap. Each counts at once (9.2): Submit
+// says that the judge has no more to change, and locks the sheet (9.3).
 // Once submitted, the judge can ask the head judge to reopen it (7.11), and
 // one that was reopened says so until it is submitted again (7.14).
 //

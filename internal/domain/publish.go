@@ -329,8 +329,22 @@ func (c *Calculation) compute() error {
 	for _, mk := range in.Marks {
 		ei.Marks[mk.Panel] = append(ei.Marks[mk.Panel], engine.Mark{ID: mk.ID, Position: parsePosition(mk.Position), At: markTime(mk.At, run), Code: ruleset.Code(mk.Code)})
 	}
-	for _, cl := range in.Checklists {
-		ei.Checklists[cl.Panel] = append(ei.Checklists[cl.Panel], engine.Checklist{Position: parsePosition(cl.Position), Outcomes: cl.Outcomes})
+	for i := range def.Panels {
+		p := &def.Panels[i]
+		if p.Input != ruleset.InputChecklist {
+			continue
+		}
+		submitted, drafts := c.checklists(p.ID)
+		if len(drafts) > 0 && connectionsFailWithTechniques(p) {
+			// What ChecklistSubmit writes into a submission holds for the marks too
+			// (9.2, D3). Without a valid declaration the engine counts none of them (9.4).
+			if decl, err := engine.ParseDeclaration(def, def.StyleGroupOf(event.Style), entry.Declared); err == nil {
+				for j := range drafts {
+					drafts[j].Outcomes = engine.ForceFailed(decl, drafts[j].Outcomes)
+				}
+			}
+		}
+		ei.Checklists[p.ID] = append(submitted, drafts...)
 	}
 	for _, a := range in.Adjustments {
 		v, err := decimal.NewFromString(a.Value)
@@ -348,6 +362,63 @@ func (c *Calculation) compute() error {
 		c.Time = engine.AssessTime(def, event.Style, d)
 	}
 	return nil
+}
+
+// checklists returns what counts of each position of a checklist panel, one
+// sheet for each: its submission while that stands, and otherwise its marks so
+// far (9.2), as its judge set them. A reopened position's submission is
+// superseded by its marks at once, which begin as what it had submitted (9.6).
+func (c *Calculation) checklists(panel string) (submitted, drafts []engine.Checklist) {
+	for _, cl := range c.Inputs.Checklists {
+		if cl.Panel == panel && !cl.Reopened {
+			submitted = append(submitted, engine.Checklist{Position: parsePosition(cl.Position), Outcomes: cl.Outcomes})
+		}
+	}
+	for _, d := range c.Inputs.ChecklistDrafts {
+		if d.Panel == panel {
+			drafts = append(drafts, engine.Checklist{Position: parsePosition(d.Position), Outcomes: d.Outcomes})
+		}
+	}
+	return submitted, drafts
+}
+
+// ChecklistMarks counts how many declared elements a position of a checklist
+// panel confirmed and how many it has not marked, as the calculation took them:
+// a connection failed with its technique (9.2, D3) is marked, and not confirmed.
+// Both are 0 without a valid declaration.
+func (c *Calculation) ChecklistMarks(panel, position string) (confirmed, unmarked int) {
+	comp := c.Result.Components[panel]
+	if comp == nil || comp.Elements == nil {
+		return 0, 0
+	}
+	pos := parsePosition(position)
+	for _, e := range comp.Elements.Elements {
+		given := engine.Untouched
+		for _, f := range e.Findings {
+			if f.Position == pos {
+				given = f.Given
+			}
+		}
+		switch given {
+		case engine.Confirmed:
+			confirmed++
+		case engine.Untouched:
+			unmarked++
+		}
+	}
+	return confirmed, unmarked
+}
+
+// allMarked reports whether a position of a checklist panel has marked every
+// declared element, which is when its checklist is in (9.2, 11.2): Submit only
+// locks it (9.3). It is not so of a routine that declares nothing to mark.
+func (c *Calculation) allMarked(panel, position string) bool {
+	comp := c.Result.Components[panel]
+	if comp == nil || comp.Elements == nil || len(comp.Elements.Elements) == 0 {
+		return false
+	}
+	_, unmarked := c.ChecklistMarks(panel, position)
+	return unmarked == 0
 }
 
 func parsePosition(s string) engine.Position {
@@ -391,10 +462,10 @@ type Problem struct {
 	Message  string `json:"message"`
 }
 
-// PublishProblems lists the seats that have not submitted a score or a
-// checklist, the marks without a code (11.2, 8.5) and the deductions taken twice, by a panel and by the head
-// judge from one of the marks that matched (11.14). A missing declaration is
-// not one (9.4).
+// PublishProblems lists the seats that have not submitted a score, the elements
+// a checklist's judge has not marked, the marks without a code (11.2, 8.5) and
+// the deductions taken twice, by a panel and by the head judge from one of the
+// marks that matched (11.14). A missing declaration is not one (9.4).
 func PublishProblems(q DB, calc *Calculation) ([]Problem, error) {
 	var out []Problem
 	seats, err := ListSeats(q, calc.Event.RingID)
@@ -417,10 +488,6 @@ func PublishProblems(q DB, calc *Calculation) ([]Problem, error) {
 			uncoded[m.Panel+m.Position]++
 		}
 	}
-	checked := map[string]bool{}
-	for _, c := range calc.Inputs.Checklists {
-		checked[c.Panel+c.Position] = true
-	}
 	for _, p := range calc.Def.Panels {
 		for pos := 1; pos <= calc.Layout.Sizes[p.ID]; pos++ {
 			key := p.ID + strconv.Itoa(pos)
@@ -436,8 +503,9 @@ func PublishProblems(q DB, calc *Calculation) ([]Problem, error) {
 					out = append(out, Problem{Position: key, Seat: seat, Message: fmt.Sprintf("%s (%s) has not given Done; %d mark(s) without a code", seat, key, n)})
 				}
 			case ruleset.InputChecklist:
-				if !checked[key] && calc.Result.Declaration != nil {
-					out = append(out, Problem{Position: key, Seat: seat, Message: fmt.Sprintf("%s (%s) has not submitted a checklist", seat, key)})
+				// The marks count without a Submit (9.2), so only an element without one is a problem.
+				if _, n := calc.ChecklistMarks(p.ID, strconv.Itoa(pos)); n > 0 {
+					out = append(out, Problem{Position: key, Seat: seat, Message: fmt.Sprintf("%s (%s) has not marked %d element(s)", seat, key, n)})
 				}
 			}
 		}

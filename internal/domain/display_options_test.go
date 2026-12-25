@@ -268,9 +268,19 @@ func TestDisplayLiveDeductionsAndDifficulty(t *testing.T) {
 	if got := outcomes(live()); got != "312A:confirmed 312A+324B:failed 324B:failed" {
 		t.Errorf("elements %s", got)
 	}
-	// None of it has counted for anything: the checklists are not submitted (9.3).
+	// None of it is a submission (9.3).
 	if c := r.calc(a); len(c.Inputs.Checklists) != 0 {
 		t.Errorf("checklists %+v", c.Inputs.Checklists)
+	}
+	// A reopened position is shown by its marks, not by what it had submitted.
+	r.must(r.as(r.judge(8), "", &ChecklistSubmit{Entry: a}))
+	r.must(r.as(r.head, "", &PanelReopen{Entry: a, Panel: "C", Position: "1"}))
+	if got := outcomes(live()); got != "312A:confirmed 312A+324B:failed 324B:failed" {
+		t.Errorf("elements after a reopen %s", got)
+	}
+	r.must(r.as(r.judge(8), "", &ChecklistMark{Entry: a, Element: 2, Outcome: engine.Confirmed}))
+	if got := outcomes(live()); got != "312A:confirmed 312A+324B:open 324B:open" {
+		t.Errorf("elements after a change of a reopened sheet %s", got)
 	}
 	// A routine without a declared sheet has no elements to show.
 	r.goTo(r.entries["d"])

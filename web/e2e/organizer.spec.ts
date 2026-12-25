@@ -272,7 +272,7 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
 
     // ---- rulesets: an invalid definition is refused with its problems (3.3) ----
     await org.page.goto(server.url + '/admin#rulesets');
-    await expect(org.page.getByTestId('ruleset-uswu-ten-point-1')).toContainText('shipped');
+    await expect(org.page.getByTestId('ruleset-uswu-ten-point-2')).toContainText('shipped');
     await org.page.getByTestId('ruleset-source').fill('format: 1\nid: local\nversion: 1\nname: Local\n');
     await org.page.getByTestId('ruleset-add').click();
     await expect(org.page.getByTestId('ruleset-error')).toContainText('problem');

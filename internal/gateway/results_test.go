@@ -3,6 +3,8 @@ package gateway
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,6 +12,7 @@ import (
 	"time"
 
 	"tpz/internal/domain"
+	"tpz/internal/engine"
 	"tpz/internal/feed"
 	"tpz/internal/store"
 )
@@ -304,3 +307,42 @@ func TestFeedKeysRevisionsRateLimitAndRelayRecords(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// The routine's detail lists the checklist that counts for each position: the
+// marks of its judge, whether or not Submit was pressed (9.2). An element nobody
+// marked is not confirmed (D6), nor is a connection beside a technique its
+// judge failed (D3).
+func TestRoutineDetailOfAChecklist(t *testing.T) {
+	a := newAskRing(t)
+	mark := func(position string, element int, o engine.Outcome) {
+		t.Helper()
+		a.do(a.judge(position), "checklist.mark", domain.ChecklistMark{Entry: a.entry, Element: element, Outcome: o})
+	}
+	elements := len(ringViewOf(a.judge("C1")).Current[0].Declaration)
+	a.submit("C1")
+	mark("C2", 0, engine.Confirmed)
+	a.submit("C3")
+	a.reopen("C", "3")
+	mark("C3", 0, engine.Failed)
+	var d *routineDetail
+	if err := a.ts.Store.Read(ctx, func(tx *sql.Tx) error {
+		var err error
+		d, err = a.ts.g.routineDetail(tx, a.entry)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, in := range d.Inputs {
+		got[in.Panel+in.Position] = in.Value
+	}
+	// The first element is a technique with a connection after it, which fails with it.
+	want := map[string]string{
+		"C1": fmt.Sprintf("%d of %d confirmed", elements, elements),
+		"C2": fmt.Sprintf("1 of %d confirmed", elements),
+		"C3": fmt.Sprintf("%d of %d confirmed", elements-2, elements),
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("inputs %v, want %v", got, want)
+	}
+}

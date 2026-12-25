@@ -600,7 +600,6 @@ body.head { font-size: 16px; }
 .inputs .check-matrix .combo-start { border-left: 1px solid var(--line); }
 .check-matrix .confirmed { color: var(--ok); }
 .check-matrix .failed { color: var(--bad); }
-.check-matrix .live { opacity: .45; } /* marked, not yet submitted */
 .check-matrix .cm-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: .85rem; }
 .score-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: stretch; }
 /* The three panels are as wide as each other wherever a third of the row holds the timer's panel,

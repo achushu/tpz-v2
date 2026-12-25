@@ -28,7 +28,7 @@ func TestRingStateSurvivesRestart(t *testing.T) {
 	reg := &domain.DeviceRegister{Label: "tablet-1"}
 	w.Do(organizer, reg)
 	w.Do(organizer, &domain.SeatAssign{Seat: w.judges[0].ID, Device: reg.ID})
-	w.Do(organizer, &domain.LayoutSet{Ring: w.ring, Ruleset: domain.RulesetRef{ID: "uswu-ten-point", Version: 1},
+	w.Do(organizer, &domain.LayoutSet{Ring: w.ring, Ruleset: domain.RulesetRef{ID: "uswu-ten-point", Version: 2},
 		Assignments: map[int]domain.Assignment{1: {Panel: "score", Position: 1}, 2: {Panel: "score", Position: 2}, 3: {Panel: "score", Position: 3}, 4: {Panel: "score", Position: 4}, 5: {}}})
 	w.Do(w.head, &domain.TimerStart{Entry: w.entries[0], At: domain.Instant{Run: "r", Mono: time.Second, Wall: time.Now()}})
 	w.Do(w.judges[0], &domain.ScoreSubmit{Entry: w.entries[0], Value: "8.1"})
@@ -219,7 +219,7 @@ func TestRingScriptWriter(t *testing.T) {
 	ring := &domain.RingCreate{Key: "r", Name: "R"}
 	do(organizer, ring)
 	do(organizer, &domain.RingSeats{Ring: ring.ID, Judges: 4})
-	ev := &domain.EventCreate{Key: "e", Name: "E", Ring: ring.ID, Ruleset: domain.RulesetRef{ID: "uswu-ten-point", Version: 1}}
+	ev := &domain.EventCreate{Key: "e", Name: "E", Ring: ring.ID, Ruleset: domain.RulesetRef{ID: "uswu-ten-point", Version: 2}}
 	do(organizer, ev)
 	var head store.Actor
 	var judges []store.Actor

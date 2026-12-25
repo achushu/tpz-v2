@@ -133,7 +133,7 @@ func (w *World) Lakeside(settings domain.Settings) Lakeside {
 	ring := &domain.RingCreate{Key: "ring-1", Name: "Ring 1"}
 	w.Do(Organizer, ring)
 	w.Do(Organizer, &domain.RingSeats{Ring: ring.ID, Judges: 5, Timekeeper: true})
-	ev := &domain.EventCreate{Key: "us", Name: "USWU", RingKey: "ring-1", Ruleset: domain.RulesetRef{ID: "uswu-ten-point", Version: 1}}
+	ev := &domain.EventCreate{Key: "us", Name: "USWU", RingKey: "ring-1", Ruleset: domain.RulesetRef{ID: "uswu-ten-point", Version: 2}}
 	w.Do(Organizer, ev)
 	l := Lakeside{Event: ev.ID}
 	for i := 0; i < 3; i++ {

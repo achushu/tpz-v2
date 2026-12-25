@@ -83,16 +83,16 @@ func TestRepeatedIdentifierReturnsTheOriginalAnswer(t *testing.T) {
 	})
 	// A rejected command is answered the same way on retry, even when the
 	// state would now accept it.
-	rej := f.h.Handle(ctx, env("c3", "event.create", organizer, `{"name": "E", "ring_key": "ring-1", "ruleset": {"id": "uswu-ten-point", "version": 1}}`))
+	rej := f.h.Handle(ctx, env("c3", "event.create", organizer, `{"name": "E", "ring_key": "ring-1", "ruleset": {"id": "uswu-ten-point", "version": 2}}`))
 	if rej.Accepted || rej.Code != domain.CodeNotFound {
 		t.Fatalf("event without ring: %+v", rej)
 	}
 	f.accept("c4", "ring.create", `{"key": "ring-1", "name": "Ring 1"}`)
-	if retry := f.h.Handle(ctx, env("c3", "event.create", organizer, `{"name": "E", "ring_key": "ring-1", "ruleset": {"id": "uswu-ten-point", "version": 1}}`)); retry != rej {
+	if retry := f.h.Handle(ctx, env("c3", "event.create", organizer, `{"name": "E", "ring_key": "ring-1", "ruleset": {"id": "uswu-ten-point", "version": 2}}`)); retry != rej {
 		t.Errorf("retry of a rejected command answered %+v, first %+v", retry, rej)
 	}
 	// A fresh identifier is evaluated afresh.
-	f.accept("c5", "event.create", `{"name": "E", "ring_key": "ring-1", "ruleset": {"id": "uswu-ten-point", "version": 1}}`)
+	f.accept("c5", "event.create", `{"name": "E", "ring_key": "ring-1", "ruleset": {"id": "uswu-ten-point", "version": 2}}`)
 	// Answers survive a new handler over the same store for accepted commands.
 	h2 := New(f.Store, DomainPolicy{}, Management{Model: f.Model})
 	if ans := h2.Handle(ctx, env("c2", "competitor.create", organizer, `{"name": "X"}`)); !sameAnswer(ans, first) {

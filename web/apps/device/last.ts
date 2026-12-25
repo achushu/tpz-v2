@@ -1,5 +1,5 @@
 // The last judge of a panel (7.13): when every other position of the panel has
-// submitted, Submit pulses for the judge it waits for, five seconds after that
+// submitted, a checklist by marking every element, Submit pulses for the judge it waits for, five seconds after that
 // became so. The server says who is last (`last_to_submit`), and nothing of
 // what the others gave; the device counts the five seconds from when it first
 // sees it, so a page loaded again counts anew.

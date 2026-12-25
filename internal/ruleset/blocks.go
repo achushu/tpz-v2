@@ -38,7 +38,7 @@ var aggregationKinds = map[string]struct{ in, out dataKind }{
 var aggregationFields = map[string][]string{
 	AggTrimmedMean:      {"drop", "rounding"},
 	AggTimedAgreement:   {"window", "minimum", "base"},
-	AggElementAgreement: {"minimum", "untouched"},
+	AggElementAgreement: {"minimum"},
 	AggCappedSum:        {"caps", "positional", "connection-depends-on-techniques", "mismatch-voids-technique", "each-combination-once", "rounding"},
 }
 
@@ -65,9 +65,6 @@ func (a Aggregation) setFields() []string {
 	}
 	if a.Base != nil {
 		out = append(out, "base")
-	}
-	if a.Untouched != "" {
-		out = append(out, "untouched")
 	}
 	if a.Caps != nil {
 		out = append(out, "caps")

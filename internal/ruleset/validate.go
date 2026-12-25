@@ -273,9 +273,6 @@ func (c *checker) aggregation(path string, a *Aggregation, required SizeSet) {
 		}
 		c.minimumRules(path, a, required)
 	case AggElementAgreement:
-		if a.Untouched == "" {
-			c.add(path, "element-agreement needs untouched: how an element no judge touched counts")
-		}
 		c.minimumRules(path, a, required)
 	case AggCappedSum:
 		if a.Caps == nil {

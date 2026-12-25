@@ -61,6 +61,13 @@ func (r *Result) Explain(def *ruleset.Definition) []string {
 			add("%s: %s from the declared sheet", p.ID, e.Value)
 			for _, el := range e.Elements {
 				line := fmt.Sprintf("  %s (%s) %s", el.Code, el.Declared, el.Status)
+				if el.Status == StatusUndecided {
+					if el.Agreed == Untouched {
+						line += fmt.Sprintf(": %d of %d confirmations", el.Confirmations, e.Minimum)
+					} else {
+						line += ": waits for a technique it joins"
+					}
+				}
 				if el.VoidedBy != nil {
 					line += " by " + string(el.VoidedBy.Code)
 				}

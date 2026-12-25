@@ -90,7 +90,7 @@ Rules:
   |---|---|
   | `trimmed-mean` | `drop` (count of highest and of lowest dropped, per count of scores), `rounding` |
   | `timed-agreement` | `window`, `minimum` (agreeing judges per panel size), `base` |
-  | `element-agreement` | `minimum` (confirming judges per panel size), `untouched` (`confirmed` or `failed`: how an element without a mark counts, which an example's checklist can hold and a judge's cannot, since a judge submits with every element marked) |
+  | `element-agreement` | `minimum` (confirming judges per panel size); an element a judge has not marked is neither confirmed nor failed by that judge |
   | `capped-sum` | `caps` (per class: `technique`, `connection`), `positional`, `connection-depends-on-techniques`, `mismatch-voids-technique`, `rounding`, and optionally `each-combination-once` |
 
 - **Every size needs a rule, exactly one (10.5).** For `timed-marks` and `checklist` panels the rule
@@ -241,8 +241,7 @@ attached to the technique before it.
 With `connection-depends-on-techniques: true` on the panel's `capped-sum` step, a connection stands
 only if the techniques immediately before and after it in its combination do (D3). This holds twice.
 In each judge's own checklist, a connection beside a technique that judge failed is failed, whatever
-the judge set on it, when the checklist is submitted (9.2); so a connection the judge left untouched
-is not that judge's confirmation. And after agreement, a connection the panel confirmed is voided
+the judge set on it (9.2). And after agreement, a connection the panel confirmed is voided
 when the panel did not confirm a technique beside it. Nothing else follows from a failure: a failed
 connection fails no technique, and a failed technique fails no other technique. An example's
 checklists are computed as they are written, so write a connection beside a failed technique as
@@ -355,4 +354,4 @@ examples:
 Positions are `"1"`, `"2"`, … and `head` (head judge panel only). Timed marks are lists of
 `{ at: 12.0s, code: 10 }` per position, a mark without `code` being uncoded; checklists are lists of
 `confirmed` / `failed` / `mismatch` / `untouched` per declared element, in sheet order (`mismatch` on
-connections only). Expected values compare numerically, so `"4.6"` and `"4.60"` are the same.
+connections only; `untouched` for an element without a mark). Expected values compare numerically, so `"4.6"` and `"4.60"` are the same.

@@ -25,7 +25,7 @@ import { nameOf, t } from '../../shared/i18n';
 import { sync } from '../../shared/device';
 import { agreementWindow, codeFor, codeHint, codeName, definition, findDeduction, rulesetsLoaded, styleGroupOf } from '../../shared/ruleset';
 import { useStore } from '../../shared/store';
-import { formatDuration } from '../../shared/time';
+import { formatDuration, secondsOutside } from '../../shared/time';
 import { TimerPanel } from '../../shared/timer';
 import { Button, Confirm, Field, Keypad, Modal, floorClass, floorLabel, formatScore, inRange, seatLabel } from '../../shared/ui';
 import type { Adjustment, Panel, RingView, Routine, Score, ViewSeat } from '../../shared/types';
@@ -357,7 +357,7 @@ function InputRow(props: { panel: Panel; seat: ViewSeat; routine: Routine; def: 
     submitted = !!cl;
     reopened = !!cl && !!cl.reopened;
     if (cl) {
-      const confirmed = cl.outcomes.filter((o) => o === 'confirmed' || o === '').length;
+      const confirmed = cl.outcomes.filter((o) => o === 'confirmed').length;
       cell = <span data-testid="checklist-summary">{t('head.checklist', { confirmed, failed: cl.outcomes.length - confirmed })}{cl.reopened ? ' · ' + t('head.reopened') : ''}</span>;
     }
   }
@@ -452,11 +452,6 @@ function AddDeduction(props: { routine: Routine }) {
   );
 }
 
-/** Seconds of a Go duration to a tenth, rounded up: any time over a limit is over it. */
-function secondsOf(ns: number): string {
-  return String(Math.ceil(ns / 1e8 - 1e-6) / 10);
-}
-
 /**
  * Time deduction (6.7), in a dialog opened by Add time deduction under the
  * timer: the amount, whether the routine was over or under its time,
@@ -478,14 +473,13 @@ function TimeDeductionDialog(props: { routine: Routine; onClose: () => void }) {
   const [byHand, setByHand] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const over = routine.time ? routine.time.Over : 0;
-  const under = routine.time ? routine.time.Under : 0;
+  const outside = routine.time && routine.time.Over > 0 ? 'over' : routine.time && routine.time.Under > 0 ? 'under' : null;
+  const by = outside ? String(secondsOutside(routine.time!)) : '';
   useEffect(() => {
     if (byHand) return;
-    if (over > 0) { setWhich('over'); setSeconds(secondsOf(over)); }
-    else if (under > 0) { setWhich('under'); setSeconds(secondsOf(under)); }
-    else setSeconds('');
-  }, [over, under, byHand]);
+    if (outside) setWhich(outside);
+    setSeconds(by);
+  }, [outside, by, byHand]);
   // The amount is what is always typed, so typing starts there.
   const first = useRef<HTMLInputElement>(null);
   useEffect(() => { if (first.current) first.current.focus(); }, []);

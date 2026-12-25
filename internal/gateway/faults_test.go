@@ -108,7 +108,7 @@ func TestDuplicateDelayedReorderedAndDroppedMessages(t *testing.T) {
 	j1.commandID("dup-1", "score.submit", entry, domain.ScoreSubmit{Entry: entry, Value: "8.5"})
 	var calc *domain.Calculation
 	ts.Store.Read(ctx, func(tx *sql.Tx) error { calc, _ = ts.Model.Calculate(tx, entry); return nil })
-	if len(calc.Inputs.Scores) != 4 || calc.Final() != "8.68" {
+	if len(calc.Inputs.Scores) != 4 || calc.Final() != "8.67" {
 		t.Errorf("after duplicates and reordering: %d scores, %s", len(calc.Inputs.Scores), calc.Final())
 	}
 	// Delayed: a stale "next" from before the ring moved is refused, not

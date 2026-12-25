@@ -21,8 +21,8 @@ competitors:
   - { key: c9, name: "Tom Reed", experience: Advanced }
   - { key: c10, name: "Una Vale", experience: Open }
 events:
-  - { key: adv, name: "Advanced Changquan", ring: ring-1, ruleset: { id: uswu-ten-point, version: 1 }, labels: { experience: Advanced }, pairing: true }
-  - { key: open, name: "Open Changquan", ring: ring-1, ruleset: { id: uswu-ten-point, version: 1 }, labels: { experience: Open } }
+  - { key: adv, name: "Advanced Changquan", ring: ring-1, ruleset: { id: uswu-ten-point, version: 2 }, labels: { experience: Advanced }, pairing: true }
+  - { key: open, name: "Open Changquan", ring: ring-1, ruleset: { id: uswu-ten-point, version: 2 }, labels: { experience: Open } }
 entries:
   - { key: adv/c1, event: adv, competitor: c1 }
   - { key: adv/c2, event: adv, competitor: c2 }

@@ -113,12 +113,13 @@ component is shown with. It is absent for a judge whose panel under that routine
 and `diff` is absent while the routine is under review. Where that routine was half of a pair and its partner is
 published too, `last_partner` is the same for the partner, and both carry `floor` (23.5). Each current
 routine carries `last_to_submit` when every other position of the judge's panel has submitted and the
-judge's has not (7.13), and `reopened_panel` when the judge's input was reopened with the whole panel
+judge's has not (7.13), a checklist by having every element marked, and `reopened_panel` when the judge's input was reopened with the whole panel
 and not alone (7.14; the server keeps this in memory, as it does the asks to reopen). A checklist position
 sends `checklist.mark` (`element`, the index on the declared sheet, and `outcome`: `confirmed`,
 `failed` or `""` for not set) as each element is marked, and `checklist.submit` when the judge is done
-(9.2, 9.3); its inputs carry the checklist in progress as `ChecklistDrafts`, apart from the submitted
-`Checklists`. Where the ruleset makes connections depend on techniques, each element of `declaration`
+(9.2, 9.3); its inputs carry the marks the judge may still change as `ChecklistDrafts`, apart from the
+`Checklists` that *Submit* locked. A seat of the head judge's view is `submitted` once every element is marked. Each mark counts at once: a position counts by its checklist in `Checklists` while that is
+there and not `reopened`, and otherwise by the one in `ChecklistDrafts`. Where the ruleset makes connections depend on techniques, each element of `declaration`
 that is a connection lists as `fails_with` the indexes of the techniques immediately before and after
 it in its combination: a judge who fails one of them thereby fails the connection (9.2, D3). The
 checklist in progress holds what the judge set, so the application shows such a connection as failed
