@@ -82,16 +82,31 @@ test('organizer: getting ready, import in steps, badges, links between records, 
     await page.getByTestId('nav-roster').click();
     const nora = page.getByTestId('competitor-s-204');
     await expect(nora.getByTestId('entered-int-tjq')).toHaveCount(0);
-    await nora.getByTestId('enter-s-204').selectOption({ label: 'Intermediate Taijiquan' });
+    await nora.getByTestId('edit-s-204').click();
+    const form = page.getByTestId('competitor-form');
+    await form.getByTestId('form-team').fill('Not saved yet');
+    await form.getByTestId('enter-s-204').selectOption({ label: 'Intermediate Taijiquan' });
     await expect(nora.getByTestId('entered-int-tjq')).toHaveText('Intermediate Taijiquan');
-    // An event the competitor is in is no longer offered.
-    await expect(nora.getByTestId('enter-s-204').locator('option', { hasText: 'Intermediate Taijiquan' })).toHaveCount(0);
+    // The form stays open with what was typed, names the event, and no longer offers it.
+    await expect(form.getByTestId('form-entered')).toContainText('Intermediate Taijiquan');
+    await expect(form.getByTestId('enter-s-204').locator('option', { hasText: 'Intermediate Taijiquan' })).toHaveCount(0);
+    await expect(form.getByTestId('form-team')).toHaveValue('Not saved yet');
+    await page.keyboard.press('Escape');
     await nora.getByTestId('entered-int-ds').click();
     await expect(page).toHaveURL(/#events\/int-ds$/);
     await expect(org).toHaveAttribute('data-page', 'events');
     const detail = page.getByTestId('event-detail-int-ds');
     await expect(detail).toBeVisible();
     await expect(page.getByTestId('event-int-ds')).toBeInViewport();
+    // A click anywhere on an event's row opens and closes its card as its name does; one on a button of the row does not.
+    const board = page.getByTestId('event-int-ds');
+    await board.getByTestId('event-number').click();
+    await expect(detail).toHaveCount(0);
+    await board.getByTestId('event-move').click();
+    await page.getByTestId('move-dialog').getByRole('button', { name: 'Cancel' }).click();
+    await expect(detail).toHaveCount(0);
+    await board.getByTestId('event-start').click();
+    await expect(detail).toBeVisible();
 
     // ---- an entry goes straight to a place in the order, and back with Undo ----
     const rows = detail.getByTestId('entries').locator('tr');

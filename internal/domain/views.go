@@ -292,8 +292,8 @@ type RingView struct {
 	Seats     []ViewSeat   `json:"seats,omitempty"`
 	NextEvent *ViewEvent   `json:"next_event,omitempty"`
 	HasNext   bool         `json:"has_next"`
-	// RunningOrder is the ring's whole order, for the head judge and the
-	// organizer, whose screens show it; a judge's and the timekeeper's
+	// RunningOrder is the ring's whole order, the withdrawn entries in their
+	// places (5.13), for the head judge and the organizer, whose screens show it; a judge's and the timekeeper's
 	// views have none.
 	RunningOrder []ViewOrder `json:"running_order,omitempty"`
 	// OrderEvents names the events of the running order, in the order they
@@ -323,6 +323,9 @@ type ViewOrder struct {
 	Competitor string `json:"competitor"`
 	State      string `json:"state"`
 	Current    bool   `json:"current,omitempty"`
+	// Withdrawn marks an entry that is only shown: it cannot be called, and
+	// "next" passes it (5.13).
+	Withdrawn bool `json:"withdrawn,omitempty"`
 	// Pairable says that the head judge may pair the ring's current entry
 	// with this one now (23.1): pair.form would accept it as the partner.
 	// It is set only for the viewers who are told Pairing.
@@ -445,10 +448,12 @@ func (m *Model) ReadRing(q DB, ringID string) (*RingState, error) {
 	}
 	// The order comes with the states and names of all of it: a ring has some
 	// hundreds of entries (22.2).
-	order, err := RunningOrder(q, ringID)
+	whole, err := wholeOrder(q, ringID)
 	if err != nil {
 		return nil, err
 	}
+	// The ring moves among the active ones; the withdrawn are only shown (5.13).
+	order := activeOf(whole)
 	i, onFloor, err := StandsAt(q, order, cur)
 	if err != nil {
 		return nil, err
@@ -460,15 +465,16 @@ func (m *Model) ReadRing(q DB, ringID string) (*RingState, error) {
 	// The current entry can take a partner while pairing is open and its own
 	// routine is unpublished (23.1).
 	if s.pairing && onFloor && order[i].State != RoutinePublished {
-		s.pairable = make([]bool, len(order))
+		s.pairable = make([]bool, len(whole))
 	}
-	for j, o := range order {
-		s.order = append(s.order, ViewOrder{Entry: o.Entry.ID, Event: o.Event.ID, Competitor: o.Competitor, State: o.State, Current: onFloor && j == i})
+	for j, o := range whole {
+		current, withdrawn := onFloor && o.Entry.ID == cur.EntryID, o.Entry.Status != StatusActive
+		s.order = append(s.order, ViewOrder{Entry: o.Entry.ID, Event: o.Event.ID, Competitor: o.Competitor, State: o.State, Current: current, Withdrawn: withdrawn})
 		if n := len(s.orderEvents); n == 0 || s.orderEvents[n-1].ID != o.Event.ID {
 			s.orderEvents = append(s.orderEvents, ViewOrderEvent{ID: o.Event.ID, Name: o.Event.Name})
 		}
 		if s.pairable != nil {
-			s.pairable[j] = j != i && o.State != RoutinePublished && pairableEvents(order[i].Event, o.Event)
+			s.pairable[j] = !current && !withdrawn && o.State != RoutinePublished && pairableEvents(order[i].Event, o.Event)
 		}
 	}
 	if j := nextInOrder(order, i, skip); j >= 0 {
@@ -1471,9 +1477,12 @@ func (b *displayResults) ring(ring Ring) (*DisplayView, error) {
 
 // OpsRing is one ring in the operations view (19.1).
 type OpsRing struct {
-	Ring      Ring          `json:"ring"`
-	Event     *ViewEvent    `json:"event,omitempty"`
-	Current   []ViewOrder   `json:"current,omitempty"`
+	Ring    Ring        `json:"ring"`
+	Event   *ViewEvent  `json:"event,omitempty"`
+	Current []ViewOrder `json:"current,omitempty"`
+	// Behind lists the entries the ring has passed without a published
+	// result, which "next" does not come to again (13.11).
+	Behind    []ViewOrder   `json:"behind,omitempty"`
 	Pair      bool          `json:"pair,omitempty"`
 	Published int           `json:"published"`
 	Total     int           `json:"total"`
@@ -1532,6 +1541,13 @@ func (m *Model) BuildOpsView(q DB) (*OpsView, error) {
 					layout, _ = LayoutFor(q, m.rulesets, r.ID, o.Event.Ruleset)
 				}
 			}
+		}
+		behind, err := leftBehind(q, order, cur, current)
+		if err != nil {
+			return nil, err
+		}
+		for _, o := range behind {
+			or.Behind = append(or.Behind, ViewOrder{Entry: o.Entry.ID, Event: o.Event.ID, Competitor: o.Competitor, State: o.State})
 		}
 		seats, _ := ListSeats(q, r.ID)
 		for _, s := range seats {

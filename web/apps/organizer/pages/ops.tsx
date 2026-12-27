@@ -15,7 +15,8 @@ import { ago, api, command, deviceLabel, openAlerts as countOpen, state, sync } 
 import { useReadiness, worstOf } from '../readiness';
 import { ReleaseSeat, SeatAssign } from '../assign';
 import { RelayList } from '../relays';
-import { clock, secs, useTiming } from '../timingdata';
+import { clock, lasting, secs, useTiming } from '../timingdata';
+import { RingFinish } from '../ringtimes';
 
 function ms(ns: number): string { return (ns / 1e6).toFixed(0) + ' ms'; }
 
@@ -47,7 +48,7 @@ export function OpsPage(props: { tab?: string }) {
           <Button key={x} kind={tab === x ? 'primary' : 'plain'} onClick={() => setTab(x)} testid={'ops-tab-' + x}>{t('org.ops.tab.' + x)}{x === 'alerts' && openAlerts ? ` (${openAlerts})` : ''}</Button>
         ))}
       </div>
-      {tab === 'rings' ? (ops.rings || []).map((r) => <RingCard key={r.ring.id} ring={r} health={health} estimate={estimates.get(r.ring.id)} />) : null}
+      {tab === 'rings' ? (ops.rings || []).map((r) => <RingCard key={r.ring.id} ring={r} health={health} estimate={estimates.get(r.ring.id)} at={timing ? timing.at : ''} />) : null}
       {tab === 'rings' && relays.length ? (
         <section class="card" data-testid="ops-relays">
           <div class="row-fields">
@@ -65,7 +66,7 @@ export function OpsPage(props: { tab?: string }) {
   );
 }
 
-function RingCard(props: { ring: OpsRing; health: Map<string, HealthStatus>; estimate?: RingEstimate }) {
+function RingCard(props: { ring: OpsRing; health: Map<string, HealthStatus>; estimate?: RingEstimate; at: string }) {
   const r = props.ring;
   // The controls stand at what the display is set to, whoever set it, until another is chosen.
   const [mode, setMode] = useDraft(r.display_mode);
@@ -94,7 +95,8 @@ function RingCard(props: { ring: OpsRing; health: Map<string, HealthStatus>; est
       </div>
       {(r.standby || []).length ? <p class="muted">{t('org.rings.standby')}: {(r.standby || []).map((d) => d.label).join(', ')}</p> : null}
       {(r.pending_moves || []).length ? <p class="muted">{t('org.ops.pending_moves')}: {(r.pending_moves || []).map((p) => deviceLabel(p.device)).join(', ')}</p> : null}
-      <RingTiming ring={r.ring.id} estimate={props.estimate} />
+      {(r.behind || []).length ? <p class="warn" data-testid="ops-behind">{t('org.ops.behind')}: {(r.behind || []).map((b, i) => [i ? ', ' : '', b.competitor, ' (', <EventLink key={b.entry} id={b.event} />, ')'])}</p> : null}
+      <RingTiming ring={r.ring.id} estimate={props.estimate} at={props.at} />
       <div class="row-fields">
         <span>{t('org.ops.display')}</span>
         <select value={mode} onChange={(e) => setMode(e.currentTarget.value)} data-testid="display-mode">
@@ -106,6 +108,12 @@ function RingCard(props: { ring: OpsRing; health: Map<string, HealthStatus>; est
       </div>
     </section>
   );
+}
+
+/** An event's name, leading to its card on the events board (20.14). */
+function EventLink(props: { id: string }) {
+  const e = (state.get().manage!.events || []).find((x) => x.id === props.id);
+  return e ? <a href={'#events/' + e.key}>{e.name}</a> : null;
 }
 
 function DeviceList(props: { statuses: HealthStatus[]; devices: Device[]; rings: OpsRing[] }) {
@@ -191,7 +199,7 @@ function DeviceList(props: { statuses: HealthStatus[]; devices: Device[]; rings:
  * time of each entry and event still to come with what the estimate rests on
  * (26.1, 26.5, 26.7). The schedule is folded away until it is asked for.
  */
-function RingTiming(props: { ring: string; estimate?: RingEstimate }) {
+function RingTiming(props: { ring: string; estimate?: RingEstimate; at: string }) {
   const e = props.estimate;
   const [adding, setAdding] = useState(false);
   const [brk, setBrk] = useState({ label: t('org.timing.break.default'), from: '', minutes: 45 });
@@ -204,7 +212,7 @@ function RingTiming(props: { ring: string; estimate?: RingEstimate }) {
     <div class="ring-timing" data-testid={'timing-ring-' + props.ring}>
       <div class="row-fields">
         {e.floor_finish ? <span>{t('org.timing.floor_finish')}: <strong data-testid="floor-finish">{clock(e.floor_finish)}</strong></span> : null}
-        {e.finish ? <span>{t('org.timing.ring_finish')}: <strong data-testid="ring-finish">{clock(e.finish)}</strong></span> : <span class="muted">{t('org.timing.nothing_left')}</span>}
+        {e.finish || e.length ? <RingFinish estimate={e} at={props.at} /> : <span class="muted">{t('org.timing.nothing_left')}</span>}
         {(e.breaks || []).map((b) => (
           <span key={b.id} class="mg-badge" data-testid="break">{b.label} {clock(b.from)} · {secs(b.for)}
             <button type="button" class="mg-badge-x" title={t('org.timing.break.remove')} aria-label={t('org.timing.break.remove')} onClick={() => void command('ring.break.remove', props.ring, { ring: props.ring, id: b.id })} data-testid="break-remove">×</button>
@@ -228,13 +236,13 @@ function RingTiming(props: { ring: string; estimate?: RingEstimate }) {
             <div>
               <h3>{t('org.timing.entries')}</h3>
               <table class="board small"><tbody>
-                {(e.entries || []).map((x) => <tr key={x.entry} class={x.changeover ? 'changeover' : ''}><td>{clock(x.start)}</td><td>{x.competitor}{x.paired ? ' (' + t('org.ops.pair') + ')' : ''}</td><td class="muted">{x.event_name}</td><td class="muted small">{x.basis} · {t('org.timing.samples', { n: x.samples })}</td></tr>)}
+                {(e.entries || []).map((x) => <tr key={x.entry} class={x.changeover ? 'changeover' : ''}><td>{x.start ? clock(x.start) : ''}</td><td>{x.competitor}{x.paired ? ' (' + t('org.ops.pair') + ')' : ''}</td><td class="muted">{x.event_name}</td><td class="muted small">{x.basis} · {t('org.timing.samples', { n: x.samples })}</td></tr>)}
               </tbody></table>
             </div>
             <div>
               <h3>{t('org.timing.events')}</h3>
               <table class="board small"><tbody>
-                {(e.events || []).map((x) => <tr key={x.event}><td>{clock(x.start)}</td><td>{x.event_name}</td><td class="muted small">{x.basis} · {t('org.timing.samples', { n: x.samples })}</td></tr>)}
+                {(e.events || []).map((x) => <tr key={x.event}><td>{x.start ? clock(x.start) : ''}</td><td>{x.event_name}</td><td>{lasting(x.length || 0)}</td><td class="muted small">{x.basis} · {t('org.timing.samples', { n: x.samples })}</td></tr>)}
               </tbody></table>
             </div>
           </div>

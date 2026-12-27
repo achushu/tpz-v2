@@ -244,7 +244,8 @@ test('a double tap on the card is one press, and a corrected declaration starts 
     await signIn(org);
     await org.getByTestId('event-adv-cq').getByTestId('event-open').click();
     const correct = async (sections: string[]) => {
-      await org.getByTestId('entry-adv-cq/c1').getByTestId('entry-declare').click();
+      await org.getByTestId('entry-adv-cq/c1').getByTestId('entry-more').click();
+      await org.getByTestId('entry-declare').click();
       for (let i = 0; i < sections.length; i++) await org.getByTestId('decl-' + i).fill(sections[i]);
       await org.getByTestId('decl-save').click();
       await org.getByTestId('guard-confirm').getByTestId('confirm-yes').click();

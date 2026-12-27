@@ -18,7 +18,9 @@ reads `--`, and a panel without one reads 0 among the components (`A: 5 B: 0 C: 
 a score panel's heading showing the spread between its highest and lowest score, and the publish
 control again; either **Publish** opens the same confirmation, and once the routine is published
 **Reopen** stands in its place. The running order is at the side under **Event order**, numbered down the list, with each routine's state;
-it follows the current competitor when the ring moves on. When a routine is published and the ring is about to move on by itself, the line under **Previous** and **Next**
+it follows the current competitor when the ring moves on. A withdrawn competitor stays in the list, greyed out
+with its name struck through, so that the numbers still agree with an order printed earlier; the row cannot be chosen
+and the ring passes over it (5.13). When a routine is published and the ring is about to move on by itself, the line under **Previous** and **Next**
 counts down: *Next competitor in 8 seconds.*, or *Next event in 8 seconds.*
 after the last routine of an event (5.12);
 press **Next**, **Previous** or a row first and the move is yours. Tick **Hide completed events**, under **Previous** and **Next**, to leave out the events whose every routine is published, with their competitors (5.11); the

@@ -149,7 +149,8 @@ function HeadBody(props: { ring: RingView }) {
   };
 
   // Rows are numbered down the whole list, not per event: the number is the routine's place in the
-  // ring's running order.
+  // ring's running order, the withdrawn ones counted, so that it agrees with an order printed
+  // before they withdrew (5.13).
   const eventNames: Record<string, string> = {};
   for (const e of r.order_events || []) eventNames[e.id] = e.name;
   const byEvent: { event: string; name: string; rows: { n: number; o: Order }[] }[] = [];
@@ -160,11 +161,11 @@ function HeadBody(props: { ring: RingView }) {
     place += 1;
     g.rows.push({ n: place, o });
   }
-  // Hide completed events: an event whose every routine is published leaves the list with its
+  // Hide completed events: an event whose every routine is published, withdrawn ones aside, leaves the list with its
   // competitors, unless the ring's current routine is one of them. The rows that stay keep their
   // numbers, which are places in the whole order.
   const open: Record<string, boolean> = {};
-  for (const o of r.running_order || []) if (o.state !== 'published' || o.current) open[o.event] = true;
+  for (const o of r.running_order || []) if ((o.state !== 'published' && !o.withdrawn) || o.current) open[o.event] = true;
   const shown = hideDone ? byEvent.filter((g) => open[g.event]) : byEvent;
   const hidden = new Set(byEvent.filter((g) => !open[g.event]).map((g) => g.event)).size;
 
@@ -190,10 +191,10 @@ function HeadBody(props: { ring: RingView }) {
             <div key={g.event}>
               <div class="event-head" data-testid="order-event">{g.name}</div>
               {g.rows.map(({ n, o }) => (
-                <div class={`row ${o.current ? 'current' : ''} ${o.state === 'published' ? 'published' : ''}`} key={o.entry} data-testid={'order-' + o.entry} data-state={o.state}
-                  onClick={() => { if (!o.current) void move('ring.goto', o.entry); }}>
+                <div class={`row ${o.current ? 'current' : ''} ${o.state === 'published' ? 'published' : ''} ${o.withdrawn ? 'withdrawn' : ''}`} key={o.entry} data-testid={'order-' + o.entry} data-state={o.state}
+                  onClick={() => { if (!o.current && !o.withdrawn) void move('ring.goto', o.entry); }}>
                   <span class="n" data-testid="order-n">{n}</span>
-                  <span>{o.competitor}</span>
+                  <span>{o.withdrawn ? <s>{o.competitor}</s> : o.competitor}</span>
                   <span class="spacer" />
                   {o.pairable ? (
                     <button type="button" class="btn pair" title={t('head.pair.with', { name: o.competitor })} data-testid={'order-pair-' + o.entry}

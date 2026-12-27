@@ -26,7 +26,9 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     await expect(org.page.getByTestId('connection')).toHaveAttribute('data-state', 'connected', { timeout: 15_000 });
 
     // ---- import: check, preview, confirm (2.4, 2.14) ----
-    await org.page.goto(server.url + '/admin#import');
+    // Until there is a competition, its own page leads to the import that can create it.
+    await org.page.getByTestId('comp-import').click();
+    await expect(org.page.getByTestId('import')).toBeVisible();
     const file = readFileSync(scenario('scenario.yaml'), 'utf8');
     await org.page.getByTestId('import-source').fill(file);
     await org.page.getByTestId('import-check').click();
@@ -70,6 +72,7 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     // ---- setup: name, a setting, labels ----
     await org.page.goto(server.url + '/admin#setup');
     await expect(org.page.getByTestId('comp-name')).toHaveValue('Scenario Cup');
+    await expect(org.page.getByTestId('comp-import')).toHaveCount(0);
     // The displays' settings have a page of their own (14.10): each reads as
     // it stands until the organizer sets it, and a saved one is set.
     await org.page.getByTestId('nav-display').click();
@@ -224,7 +227,8 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     // The edit card opens in the row under the event's own.
     await expect(org.page.locator('[data-testid="event-adv-cq"] + tr').getByTestId('event-detail-adv-cq')).toBeVisible();
     await expect(detail.getByTestId('entry-adv-cq/c1')).toContainText('on the floor');
-    await detail.getByTestId('entry-adv-cq/c1').getByTestId('entry-withdraw').click();
+    await detail.getByTestId('entry-adv-cq/c1').getByTestId('entry-more').click();
+    await org.page.getByTestId('entry-withdraw').click();
     await expect(org.page.getByTestId('guard-confirm')).toContainText('on the floor');
     await org.page.getByTestId('guard-confirm').getByTestId('confirm-yes').click();
     await expect(detail.getByTestId('entry-adv-cq/c1')).toContainText('withdrawn');
@@ -288,7 +292,7 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     await expect(org.page.getByTestId('timing-stats')).toContainText('0 excluded');
     await org.page.goto(server.url + '/admin#ops');
     const timed = org.page.getByTestId('timing-ring-' + ring.id);
-    await expect(timed).toContainText('default cycle time');
+    await expect(timed).toContainText('typical for ');
     await timed.getByTestId('break-new').click();
     await timed.getByTestId('break-from').fill('2026-11-07T12:30');
     await timed.getByTestId('break-add').click();

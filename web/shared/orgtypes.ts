@@ -21,15 +21,15 @@ export interface ManageRing extends Ring { seats: Seat[] | null; layouts: Layout
 
 export interface Entry { id: string; key: string; event: string; competitor: string; order: string; status: string; declared?: string[] }
 
-/** An entry with its routine's state. Its competitor is the identifier in `competitor`, found in the view's `competitors`. */
-export interface ManageEntry extends Entry { state: string; has_inputs: boolean; result?: string; current: boolean }
+/** An entry with its routine's state; `behind` when its ring has passed it without a published result (13.11). Its competitor is the identifier in `competitor`, found in the view's `competitors`. */
+export interface ManageEntry extends Entry { state: string; has_inputs: boolean; result?: string; current: boolean; behind?: boolean }
 
 export interface ManageEvent extends Event {
   key: string; ring: string; order: string; labels: Record<string, string>; pairing_allowed: boolean; status: string;
   ring_name: string; entries: ManageEntry[] | null; layout?: Layout;
 }
 
-export interface ManageRuleset extends RulesetRef { name: string; shipped: boolean; pairing: boolean }
+export interface ManageRuleset extends RulesetRef { name: string; shipped: boolean; pairing: boolean; difficulty: boolean }
 
 export interface Device { id: string; label: string; ring?: string; standby?: boolean; language?: string }
 
@@ -57,6 +57,8 @@ export interface OpsOrder { entry: string; event: string; competitor: string; st
 
 export interface OpsRing {
   ring: Ring; event?: Event; current?: OpsOrder[]; pair?: boolean; published: number; total: number; seats: ViewSeat[] | null;
+  /** The entries the ring has passed without a published result (13.11). */
+  behind?: OpsOrder[];
   standby?: Device[]; layouts?: Layout[]; pending_moves?: { device: string; seat: string; ring: string }[];
   /** What the ring's display was set to show (14.5). */
   display_mode: string; display_message?: string;
@@ -97,6 +99,10 @@ export interface TimingStats {
   group: string; key: string; count: number; mean: number; median: number; min: number; max: number; spread: number; timed: number;
   mean_duration: number; mean_remainder: number;
 }
-export interface Estimate { entry?: string; competitor?: string; event: string; event_name: string; start: string; basis: string; samples: number; paired?: boolean; changeover?: boolean }
-export interface RingEstimate { ring: string; ring_name: string; floor_finish?: string; entries: Estimate[] | null; events: Estimate[] | null; finish?: string; breaks?: Break[] }
-export interface TimingPage { at: string; measurements: Measurement[] | null; excluded: number; statistics: TimingStats[] | null; estimates: RingEstimate[] | null; default_cycle: number; outlier: number }
+/** An entry's or event's start, absent where the ring's times count from nothing; `length` is an event's, in nanoseconds. */
+export interface Estimate { entry?: string; competitor?: string; event: string; event_name: string; start?: string; basis: string; samples: number; paired?: boolean; changeover?: boolean; length?: number }
+/** `from` is the instant the ring's times count from; without one there are lengths alone (26.13). */
+export interface RingEstimate { ring: string; ring_name: string; from?: string; length: number; floor_finish?: string; entries: Estimate[] | null; events: Estimate[] | null; finish?: string; breaks?: Break[] }
+/** Of an entry whose competitor is due in another ring too close to it (26.12): where, and when. */
+export interface Clash { entry: string; ring_name: string; event_name: string; start: string; on_floor?: boolean }
+export interface TimingPage { at: string; measurements: Measurement[] | null; excluded: number; statistics: TimingStats[] | null; estimates: RingEstimate[] | null; clashes: Clash[] | null; default_cycle: number; outlier: number }

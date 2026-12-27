@@ -293,6 +293,9 @@ type ManageEntry struct {
 	HasInputs bool   `json:"has_inputs"`
 	Result    string `json:"result,omitempty"`
 	Current   bool   `json:"current"`
+	// Behind marks an entry its ring has passed without a published result,
+	// which "next" does not come to again (13.11).
+	Behind bool `json:"behind,omitempty"`
 }
 
 // ManageRing is a ring with its seats, layouts and breaks.
@@ -310,6 +313,8 @@ type ManageRuleset struct {
 	Name    string `json:"name"`
 	Shipped bool   `json:"shipped"`
 	Pairing bool   `json:"pairing"`
+	// Difficulty says whether its entries declare difficulty (2.10).
+	Difficulty bool `json:"difficulty"`
 }
 
 // ManageView is everything the organizer's boards show (Requirement 13,
@@ -341,6 +346,7 @@ func (m *Model) BuildManageView(q DB) (*ManageView, error) {
 	}
 	ringNames := map[string]string{}
 	current := map[string][]string{} // the entries on the floor, by ring
+	behind := map[string]bool{}      // the entries their ring has left behind
 	for _, r := range rings {
 		ringNames[r.ID] = r.Name
 		current[r.ID], _ = CurrentEntries(q, r.ID)
@@ -356,8 +362,21 @@ func (m *Model) BuildManageView(q DB) (*ManageView, error) {
 		if mr.Breaks, err = ListBreaks(q, r.ID); err != nil {
 			return nil, err
 		}
-		if cur, err := GetCursor(q, r.ID); err == nil && cur != nil {
-			mr.Cursor = *cur
+		cur, err := GetCursor(q, r.ID)
+		if err != nil {
+			return nil, err
+		}
+		mr.Cursor = *cur
+		order, err := RunningOrder(q, r.ID)
+		if err != nil {
+			return nil, err
+		}
+		passed, err := leftBehind(q, order, cur, current[r.ID])
+		if err != nil {
+			return nil, err
+		}
+		for _, o := range passed {
+			behind[o.Entry.ID] = true
 		}
 		v.Rings = append(v.Rings, mr)
 	}
@@ -390,7 +409,7 @@ func (m *Model) BuildManageView(q DB) (*ManageView, error) {
 		me := ManageEvent{Event: ev, RingName: ringNames[ev.RingID]}
 		for _, e := range entries[ev.ID] {
 			me.Entries = append(me.Entries, ManageEntry{Entry: e, State: stateIn(states, e.ID),
-				HasInputs: inputs[e.ID], Result: values[e.ID], Current: slices.Contains(current[ev.RingID], e.ID)})
+				HasInputs: inputs[e.ID], Result: values[e.ID], Current: slices.Contains(current[ev.RingID], e.ID), Behind: behind[e.ID]})
 		}
 		if ev.Status == StatusActive {
 			me.Layout, _ = LayoutFor(q, m.rulesets, ev.RingID, ev.Ruleset)
@@ -403,14 +422,14 @@ func (m *Model) BuildManageView(q DB) (*ManageView, error) {
 }
 
 // ManageRulesets lists the ruleset versions an event may reference, each with
-// its name, whether it allows pairing and whether it was shipped with the
-// program: the manage view's list, and the rulesets page's.
+// its name, whether it allows pairing, whether it has difficulty and whether it
+// was shipped with the program: the manage view's list, and the rulesets page's.
 func (m *Model) ManageRulesets(q DB) []ManageRuleset {
 	var out []ManageRuleset
 	for _, ref := range m.rulesets.Refs(q) {
 		mr := ManageRuleset{RulesetRef: ref, Shipped: m.rulesets.Shipped(ref)}
 		if d, _ := m.rulesets.Get(q, ref); d != nil {
-			mr.Name, mr.Pairing = d.Name, d.Pairing
+			mr.Name, mr.Pairing, mr.Difficulty = d.Name, d.Pairing, d.Declared != nil
 		}
 		out = append(out, mr)
 	}

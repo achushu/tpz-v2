@@ -583,6 +583,84 @@ func TestRunningOrderStatesAndNamesMatchTheRecords(t *testing.T) {
 	})
 }
 
+// A withdrawn entry stays in the order the head judge sees, in its place and
+// marked, so that the order still reads as one printed before (5.13). It cannot
+// be called or paired, and "next", "previous" and auto-advance pass it.
+func TestWithdrawnEntriesStayInTheOrderShown(t *testing.T) {
+	r := newRing(t)
+	r.goTo(r.entries["a"])
+	head := r.seats["Head judge"]
+	shown := func() (string, *RingView) {
+		var view *RingView
+		r.read(func(tx *sql.Tx) (err error) {
+			view, err = r.m.BuildRingView(tx, r.ring, Viewer{Seat: &head})
+			return err
+		})
+		s := ""
+		for _, o := range view.RunningOrder {
+			s += r.letterOf(o.Entry)
+			if o.Withdrawn {
+				s += "-"
+			}
+			if o.Current {
+				s += "*"
+			}
+			if o.Withdrawn && (o.Current || o.Pairable) {
+				t.Errorf("the withdrawn %s reads current %v, pairable %v", r.letterOf(o.Entry), o.Current, o.Pairable)
+			}
+		}
+		return s, view
+	}
+	is := func(want string, hasNext bool) {
+		t.Helper()
+		if got, view := shown(); got != want || view.HasNext != hasNext {
+			t.Errorf("the order reads %s with next %v, want %s with next %v", got, view.HasNext, want, hasNext)
+		}
+	}
+	at := func(letter string) cursorCommon {
+		return cursorCommon{Ring: r.ring, Expect: r.entries[letter], Confirm: Confirmed}
+	}
+	is("a*bcde", true)
+	r.do(&EntryUpdate{ID: r.entries["b"], Status: ptr(StatusWithdrawn)})
+	is("a*b-cde", true)
+	rejectedWith(t, r.as(r.head, "", &RingGoto{cursorCommon: at("a"), Entry: r.entries["b"]}), CodeNotFound, "not in this ring")
+	if err := r.as(r.head, "", &RingNext{cursorCommon: at("a"), Auto: true}); err != nil {
+		t.Fatal(err)
+	}
+	is("ab-c*de", true)
+	if err := r.as(r.head, "", &RingPrevious{at("c")}); err != nil {
+		t.Fatal(err)
+	}
+	is("a*b-cde", true)
+
+	// In the event that takes pairs, a partner is offered until withdrawn.
+	r.goTo(r.entries["d"])
+	pairable := func() (out string) {
+		_, view := shown()
+		for _, o := range view.RunningOrder {
+			if o.Pairable {
+				out += r.letterOf(o.Entry)
+			}
+		}
+		return out
+	}
+	if got := pairable(); got != "e" {
+		t.Errorf("offered as a partner of d: %q, want e", got)
+	}
+	r.do(&EntryUpdate{ID: r.entries["e"], Status: ptr(StatusWithdrawn)})
+	if got := pairable(); got != "" {
+		t.Errorf("offered as a partner of d with e withdrawn: %q", got)
+	}
+	is("ab-cd*e-", false)
+
+	// The one on the floor withdrawn is marked and no longer current; reinstated, it is as it was.
+	r.do(&EntryUpdate{ID: r.entries["d"], Status: ptr(StatusWithdrawn), Confirm: Confirmed})
+	is("ab-cd-e-", false)
+	r.do(&EntryUpdate{ID: r.entries["d"], Status: ptr(StatusActive)})
+	r.do(&EntryUpdate{ID: r.entries["b"], Status: ptr(StatusActive)})
+	is("abcd*e-", false)
+}
+
 // An entry that leaves the ring's order while it is current leaves the ring
 // where it stood: "next" goes on from there and does not go back to an entry
 // passed before it, and "previous" goes to the one before (5.3).
@@ -655,6 +733,84 @@ func TestNavigationAfterTheCurrentEntryLeft(t *testing.T) {
 				}
 				r.verify()
 			}
+		})
+	}
+}
+
+// The entries a ring has passed without a published result, which "next" does
+// not come to again (5.3), in the operations view and flagged in the manage view.
+func TestEntriesLeftBehind(t *testing.T) {
+	type step func(r *ringFixture)
+	goTo := func(letter string) step { return func(r *ringFixture) { r.goTo(r.entries[letter]) } }
+	published := func(letters ...string) step {
+		return func(r *ringFixture) {
+			for _, l := range letters {
+				r.setState(r.entries[l], RoutinePublished)
+			}
+		}
+	}
+	withdraw := func(letter string) step {
+		return func(r *ringFixture) {
+			r.do(&EntryUpdate{ID: r.entries[letter], Status: ptr(StatusWithdrawn), Confirm: Confirmed})
+		}
+	}
+	add := func(r *ringFixture) {
+		r.entries["n"] = r.do(&EntryCreate{Key: "iw/n", Event: r.iw, Competitor: r.competitor("cn", "Competitor N"), Declared: []string{"312A+324B", "", "", ""}})
+	}
+	for _, c := range []struct {
+		name  string
+		steps []step
+		want  string
+	}{
+		{"not started", nil, ""},
+		{"at the first", []step{goTo("a")}, ""},
+		{"one passed", []step{published("a"), goTo("c")}, "b"},
+		{"all before published", []step{published("a", "b"), goTo("c")}, ""},
+		{"the one on the floor published", []step{published("a", "b", "c"), goTo("c")}, ""},
+		{"the current one withdrawn", []step{published("a"), goTo("c"), withdraw("c")}, "b"},
+		{"the first withdrawn while current", []step{goTo("a"), withdraw("a")}, ""},
+		{"one passed withdrawn", []step{published("a"), goTo("c"), withdraw("b")}, ""},
+		{"one added to an earlier event", []step{published("a", "b", "c"), goTo("d"), add}, "n"},
+		{"one added to the event on the floor", []step{published("a", "b"), goTo("c"), add}, ""},
+		{"an event moved in front of the current one", []step{published("a"), goTo("b"), func(r *ringFixture) {
+			r.do(&EventUpdate{ID: r.us, Place: &Place{Before: r.iw}, Confirm: Confirmed})
+		}}, "de"},
+		{"all published", []step{published("a", "b", "c", "d", "e"), goTo("e")}, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRing(t)
+			for _, s := range c.steps {
+				s(r)
+			}
+			r.read(func(tx *sql.Tx) error {
+				ops, err := r.m.BuildOpsView(tx)
+				if err != nil {
+					return err
+				}
+				listed := ""
+				for _, o := range ops.Rings[0].Behind {
+					listed += r.letterOf(o.Entry)
+				}
+				if listed != c.want {
+					t.Errorf("the operations view lists %q, want %q", listed, c.want)
+				}
+				manage, err := r.m.BuildManageView(tx)
+				if err != nil {
+					return err
+				}
+				flagged := ""
+				for _, ev := range manage.Events {
+					for _, e := range ev.Entries {
+						if e.Behind {
+							flagged += r.letterOf(e.ID)
+						}
+					}
+				}
+				if flagged != c.want {
+					t.Errorf("the manage view flags %q, want %q", flagged, c.want)
+				}
+				return nil
+			})
 		})
 	}
 }

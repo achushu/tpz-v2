@@ -9,16 +9,19 @@
 // events are given stand under the board (3.3–3.6). The address can name an
 // event by its key (`#events/adv-cq`), which opens its card (20.14).
 import type { ComponentChildren } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { t } from '../../../shared/i18n';
 import { useDraft, useStore } from '../../../shared/store';
-import { Button, Confirm, Field, Modal } from '../../../shared/ui';
-import type { CompetitorRecord, ManageEntry, ManageEvent, ManageRing } from '../../../shared/orgtypes';
+import { Button, Field, Modal } from '../../../shared/ui';
+import type { Clash, CompetitorRecord, Estimate, ManageEntry, ManageEvent, ManageRing, ManageRuleset, RingEstimate } from '../../../shared/orgtypes';
 import { rejection } from '../../../sync/sync';
-import type { Answer } from '../../../sync/sync';
-import { command, competitorName, competitorOf, create, enter, labelCategories, offerUndo, showError, slug, state } from '../org';
-import type { Step, Undo } from '../org';
+import { competitorName, competitorOf, create, enter, labelCategories, offerUndo, showError, slug, state } from '../org';
+import type { Step } from '../org';
 import { useScrollTo } from '../address';
+import { EntryState, setEntryStatus, useGuarded } from '../entry';
+import type { Guarded } from '../entry';
+import { clock, lasting, useTiming } from '../timingdata';
+import { PlannedStart, RingFinish } from '../ringtimes';
 import { CompetitorChoice } from '../choice';
 import { Rulesets } from './rulesets';
 
@@ -36,7 +39,55 @@ function numberOf(events: ManageEvent[], e: ManageEvent): number | '' {
   return e.status === 'active' ? events.filter((o) => o.ring === e.ring && o.status === 'active').indexOf(e) + 1 : '';
 }
 
-type Pending = { text: string; yes: string; run: (confirm: string) => Promise<unknown>; cancel: () => void; options?: { label: string; confirm: string }[] };
+/** How far an event is: on the floor, done, not begun, or how many of its results are published; the entries its ring has passed (13.11), and those `clashing` with another ring (26.12). */
+function Progress(props: { event: ManageEvent; clashing: number }) {
+  const entries = (props.event.entries || []).filter((x) => x.status === 'active');
+  if (!entries.length || props.event.status !== 'active') return null;
+  const published = entries.filter((x) => x.state === 'published').length;
+  const behind = entries.filter((x) => x.behind).length;
+  const current = entries.some((x) => x.current);
+  const count = t('org.ops.progress', { published, total: entries.length });
+  return (
+    <span data-testid="event-progress">
+      {current ? [' · ', <strong key="floor" class="warn">{t('org.events.on_floor')}</strong>] : null}
+      {' · '}{current ? count : published === entries.length ? <span class="ok">{t('org.events.done')}</span> : published || behind ? count : t('org.events.upcoming')}
+      {behind ? [' · ', <span key="behind" class="warn">{t('org.events.behind.count', { n: behind })}</span>] : null}
+      {props.clashing ? [' · ', <span key="clash" class="warn">{t('org.events.clashes', { n: props.clashing })}</span>] : null}
+    </span>
+  );
+}
+
+// How long a moved row pulses: the animation of the stylesheet, `moved-a`.
+const pulseTime = 1600;
+
+/**
+ * The class of a row whose event or entry has just changed its place (20.23),
+ * whoever moved it, and by an undo too. A record's order key changes only when
+ * it is moved itself (design §3), so the rows it passed do not pulse. Two
+ * names for one animation, so that the next move starts it again.
+ */
+function useMoved(events: ManageEvent[]): (id: string) => string {
+  const places = useRef<Map<string, string> | null>(null);
+  const [moved, setMoved] = useState<{ ids: Set<string>; n: number }>({ ids: new Set(), n: 0 });
+  useLayoutEffect(() => {
+    const before = places.current;
+    const now = new Map<string, string>();
+    for (const e of events) {
+      now.set(e.id, e.ring + ' ' + e.order);
+      for (const x of e.entries || []) now.set(x.id, e.id + ' ' + x.order);
+    }
+    places.current = now;
+    const ids = [...now.keys()].filter((id) => before && before.has(id) && before.get(id) !== now.get(id));
+    if (ids.length) setMoved((m) => ({ ids: new Set(ids), n: m.n + 1 }));
+  }, [events]);
+  // Over, the class goes, or a row drawn anew later would pulse again.
+  useEffect(() => {
+    if (!moved.n) return;
+    const id = window.setTimeout(() => setMoved((m) => ({ ...m, ids: new Set() })), pulseTime);
+    return () => window.clearTimeout(id);
+  }, [moved.n]);
+  return (id) => (moved.ids.has(id) ? (moved.n % 2 ? 'moved-a' : 'moved-b') : '');
+}
 
 /**
  * `part` is what the address names after the page: an event's key, whose card
@@ -47,7 +98,8 @@ export function EventsPage(props: { part?: string }) {
   const m = s.manage!;
   const rings = (m.rings || []);
   const events = (m.events || []);
-  const [pending, setPending] = useState<Pending | null>(null);
+  const [guarded, guardDialog] = useGuarded();
+  const moved = useMoved(events);
   const [newRing, setNewRing] = useState('');
   const [newEvent, setNewEvent] = useState<{ ring: string; name: string; ruleset: string; style: string } | null>(null);
   const named = props.part && props.part !== 'rulesets' ? events.find((e) => e.key === props.part) : undefined;
@@ -59,39 +111,17 @@ export function EventsPage(props: { part?: string }) {
   useEffect(() => { if (named) { setSelected(named.id); if (named.status !== 'active') setShowRetired(true); } }, [named && named.id]);
   useScrollTo(props.part === 'rulesets' ? 'rulesets' : named ? 'event-' + named.key : '');
 
-  // A command that may need one confirmation (5.4-style, 13.4, 13.6, 3.6).
-  // It answers once the organizer has: with the confirmed command's answer, or
-  // with the question itself when they cancelled. `agreed` collects what was
-  // confirmed, by the field the question is about, so that one of many like
-  // commands asks for all of them.
-  const guarded: Guarded = async (kind, target, payload, undo, agreed) => {
-    const a = await command(kind, target, payload, undo);
-    if (a.code !== 'needs-confirmation') return a;
-    const about = a.field || '';
-    if (agreed && agreed.has(about)) return command(kind, target, { ...payload, confirm: 'confirmed' }, undo);
-    return new Promise<Answer>((resolve) => {
-      const options = a.field === 'ruleset' && String(a.message).includes('keep') ? [{ label: t('org.events.ruleset.keep'), confirm: 'keep' }, { label: t('org.events.ruleset.discard'), confirm: 'discard' }]
-        : a.field === 'ruleset' ? [{ label: t('org.events.ruleset.discard'), confirm: 'discard' }] : undefined;
-      setPending({ text: a.message || '', yes: t('head.confirm'), options, cancel: () => resolve(a),
-        run: async (confirm) => {
-          if (agreed) agreed.add(about);
-          // Inputs discarded (3.6) do not come back, so that change has no undo; one that kept them is undone keeping them.
-          const back = confirm === 'discard' ? undefined : confirm === 'keep' && undo ? { ...undo, steps: undo.steps.map((x) => ({ ...x, payload: { ...x.payload, confirm } })) } : undo;
-          resolve(await command(kind, target, { ...payload, confirm }, back));
-        } });
-    });
-  };
   // An event moved in its ring's order or to another ring's (13.2).
   const moveEvent = (e: ManageEvent, to: { ring?: string; place?: Place }) => {
     const place = placeIn(events.filter((o) => o.ring === e.ring), e.id);
     void guarded('event.update', e.id, { id: e.id, ...to }, { label: t('org.undo.move', { name: e.name }), steps: [{ kind: 'event.update', target: e.id, payload: { id: e.id, ring: e.ring, place } }] });
   };
-  // One step: "confirmed", or for a ruleset change the chosen handling of
-  // the inputs, "keep" or "discard" (3.6).
-  const confirmWith = async (confirm: string) => {
-    const p = pending!; setPending(null);
-    await p.run(confirm);
-  };
+  const unfinished = !!m.competition && m.competition.status !== 'finished';
+  const timing = useTiming(unfinished);
+  const estimates = new Map(((unfinished && timing && timing.estimates) || []).map((e) => [e.ring, e]));
+
+  const clashes = new Map<string, Clash[]>();
+  for (const c of (unfinished && timing && timing.clashes) || []) clashes.set(c.entry, (clashes.get(c.entry) || []).concat(c));
 
   const toMove = events.find((e) => e.id === moving);
   const ringEvents = (ring: string) => events.filter((e) => e.ring === ring && (showRetired || e.status === 'active'));
@@ -105,13 +135,14 @@ export function EventsPage(props: { part?: string }) {
           <Button kind="primary" disabled={!newRing.trim()} onClick={() => { const name = newRing.trim(); void create('ring.create', { key: slug(name), name }, t('org.undo.add', { name })); setNewRing(''); }} testid="ring-create">{t('org.events.ring.create')}</Button>
           <label><input type="checkbox" checked={showRetired} onChange={(e) => setShowRetired(e.currentTarget.checked)} data-testid="show-retired" /> {t('org.roster.retired')}</label>
           <a href="#rulesets" data-testid="to-rulesets">{t('org.rulesets.title')}</a>
+          {unfinished && rings.some((r) => r.status === 'active' && !r.cursor.entry) ? <PlannedStart /> : null}
         </div>
         {rings.filter((r) => showRetired || r.status === 'active').map((r, i, all) => (
-          <RingBlock key={r.id} ring={r} events={ringEvents(r.id)} place={placeIn(rings, r.id)}
+          <RingBlock key={r.id} ring={r} events={ringEvents(r.id)} place={placeIn(rings, r.id)} estimate={estimates.get(r.id)} at={timing ? timing.at : ''} clashes={clashes} planning={unfinished} moved={moved}
             prev={i > 0 ? all[i - 1] : null} next={i < all.length - 1 ? all[i + 1] : null}
             onNewEvent={() => setNewEvent({ ring: r.id, name: '', ruleset: m.rulesets && m.rulesets[0] ? m.rulesets[0].id + '/' + m.rulesets[0].version : '', style: '' })}
             selected={selected} onSelect={(e) => setSelected(selected === e.id ? '' : e.id)} guarded={guarded} onMove={moveEvent} onMoveTo={(e) => setMoving(e.id)}
-            detail={(e) => <EventDetail key={e.id} event={e} rings={rings} rulesets={m.rulesets || []} labels={m.labels} competitors={m.competitors || []} events={events} guarded={guarded} onRing={(ring) => moveEvent(e, { ring })} onClose={() => setSelected('')} />} />
+            detail={(e) => <EventDetail key={e.id} event={e} rings={rings} rulesets={m.rulesets || []} labels={m.labels} competitors={m.competitors || []} events={events} clashes={clashes} moved={moved} guarded={guarded} onRing={(ring) => moveEvent(e, { ring })} onClose={() => setSelected('')} />} />
         ))}
       </section>
       <Rulesets />
@@ -136,17 +167,10 @@ export function EventsPage(props: { part?: string }) {
         </Modal>
       ) : null}
       {toMove ? <MoveDialog event={toMove} rings={rings.filter((r) => r.status === 'active')} events={events} onMove={(to) => { setMoving(''); moveEvent(toMove, to); }} onClose={() => setMoving('')} /> : null}
-      {pending ? (
-        <Confirm text={pending.text} yes={pending.options ? pending.options[pending.options.length - 1].label : pending.yes} danger testid="guard-confirm" onNo={() => { pending.cancel(); setPending(null); }}
-          onYes={() => void confirmWith(pending.options ? pending.options[pending.options.length - 1].confirm : 'confirmed')}>
-          {pending.options && pending.options.length > 1 ? <div class="actions">{pending.options.slice(0, -1).map((o) => <Button key={o.confirm} kind="danger" onClick={() => void confirmWith(o.confirm)} testid={'confirm-' + o.confirm}>{o.label}</Button>)}</div> : null}
-        </Confirm>
-      ) : null}
+      {guardDialog}
     </div>
   );
 }
-
-type Guarded = (kind: string, target: string, payload: Record<string, unknown>, undo?: Undo, agreed?: Set<string>) => Promise<Answer>;
 
 /**
  * An event moved straight to a place in the order of any ring (13.2, 20.17):
@@ -179,9 +203,10 @@ function MoveDialog(props: { event: ManageEvent; rings: ManageRing[]; events: Ma
 }
 
 /** A ring with its events. `place` is where it stands among all the rings, for its undo. */
-function RingBlock(props: { ring: ManageRing; events: ManageEvent[]; place?: Place; prev: ManageRing | null; next: ManageRing | null; onNewEvent: () => void; selected: string; onSelect: (e: ManageEvent) => void; detail: (e: ManageEvent) => ComponentChildren; guarded: Guarded; onMove: (e: ManageEvent, to: { place: Place }) => void; onMoveTo: (e: ManageEvent) => void }) {
+function RingBlock(props: { ring: ManageRing; events: ManageEvent[]; place?: Place; estimate?: RingEstimate; at: string; clashes: Map<string, Clash[]>; planning: boolean; moved: (id: string) => string; prev: ManageRing | null; next: ManageRing | null; onNewEvent: () => void; selected: string; onSelect: (e: ManageEvent) => void; detail: (e: ManageEvent) => ComponentChildren; guarded: Guarded; onMove: (e: ManageEvent, to: { place: Place }) => void; onMoveTo: (e: ManageEvent) => void }) {
   const r = props.ring;
   const [name, setName] = useDraft(r.name);
+  const starts = new Map(((props.estimate && props.estimate.events) || []).map((x) => [x.event, x]));
   const update = (patch: Record<string, unknown>, label: string, before: Record<string, unknown>) =>
     void props.guarded('ring.update', r.id, { id: r.id, ...patch }, { label, steps: [{ kind: 'ring.update', target: r.id, payload: { id: r.id, ...before } }] });
   const rename = () => update({ name }, t('org.undo.rename', { name: r.name }), { name: r.name });
@@ -192,6 +217,8 @@ function RingBlock(props: { ring: ManageRing; events: ManageEvent[]; place?: Pla
         <input type="text" value={name} onInput={(e) => setName(e.currentTarget.value)} data-testid="ring-name" />
         {name !== r.name ? <Button onClick={rename} testid="ring-rename">{t('org.setup.save')}</Button> : null}
         <small class="muted">{r.key} · {r.status}</small>
+        {props.planning && r.status === 'active' && !r.cursor.entry ? <PlannedStart ring={r} /> : null}
+        {props.estimate ? <RingFinish estimate={props.estimate} at={props.at} /> : null}
         {/* A row that can be moved has both arrows, so that they keep their places down the list; the one with nowhere to go is disabled (20.21). */}
         <Button disabled={!props.prev} onClick={() => move({ before: props.prev!.id })} testid="ring-up">↑</Button>
         <Button disabled={!props.next} onClick={() => move({ after: props.next!.id })} testid="ring-down">↓</Button>
@@ -201,18 +228,20 @@ function RingBlock(props: { ring: ManageRing; events: ManageEvent[]; place?: Pla
       <table class="board">
         <tbody>
           {props.events.map((e, i) => [
-            <tr key={e.id} data-testid={'event-' + e.key} id={'event-' + e.key} class={`${e.status !== 'active' ? 'retired' : ''} ${props.selected === e.id ? 'open' : ''}`}>
+            <tr key={e.id} data-testid={'event-' + e.key} id={'event-' + e.key} class={`clickable ${e.status !== 'active' ? 'retired' : ''} ${props.selected === e.id ? 'open' : ''} ${props.moved(e.id)}`}
+              onClick={(ev) => { if (!(ev.target as Element).closest('a, button')) props.onSelect(e); }}>
               <td class="muted" data-testid="event-number">{numberOf(props.events, e)}</td>
               <td><a href="#events" onClick={(ev) => { ev.preventDefault(); props.onSelect(e); }} data-testid="event-open">{e.name}</a> {e.status !== 'active' ? <small class="muted">({e.status})</small> : null}</td>
               <td class="muted">{e.ruleset.id} v{e.ruleset.version}{e.style ? ' · ' + e.style : ''}</td>
-              <td class="muted">{(e.entries || []).filter((x) => x.status === 'active').length} {t('org.events.entries')}{e.layout && !e.layout.valid ? <span class="bad"> · <a href={'#rings/' + r.key} class="bad" data-testid="to-seats">{t('org.events.layout.invalid')}</a></span> : null}</td>
+              <td class="muted">{(e.entries || []).filter((x) => x.status === 'active').length} {t('org.events.entries')}<Progress event={e} clashing={(e.entries || []).filter((x) => props.clashes.has(x.id)).length} />{e.layout && !e.layout.valid ? <span class="bad"> · <a href={'#rings/' + r.key} class="bad" data-testid="to-seats">{t('org.events.layout.invalid')}</a></span> : null}</td>
+              <EventStart estimate={starts.get(e.id)} />
               <td>
                 <Button disabled={i === 0} onClick={() => props.onMove(e, { place: { before: props.events[i - 1].id } })} testid="event-up">↑</Button>
                 <Button disabled={i === props.events.length - 1} onClick={() => props.onMove(e, { place: { after: props.events[i + 1].id } })} testid="event-down">↓</Button>
                 {e.status === 'active' ? <Button onClick={() => props.onMoveTo(e)} testid="event-move">{t('org.events.move')}</Button> : null}
               </td>
             </tr>,
-            props.selected === e.id ? <tr key={e.id + '/detail'} class="event-detail-row"><td colSpan={5}>{props.detail(e)}</td></tr> : null,
+            props.selected === e.id ? <tr key={e.id + '/detail'} class="event-detail-row"><td colSpan={6}>{props.detail(e)}</td></tr> : null,
           ])}
         </tbody>
       </table>
@@ -220,22 +249,29 @@ function RingBlock(props: { ring: ManageRing; events: ManageEvent[]; place?: Pla
   );
 }
 
-function EventDetail(props: { event: ManageEvent; rings: ManageRing[]; rulesets: { id: string; version: number; name: string; pairing: boolean }[]; labels: Record<string, string[]>; competitors: CompetitorRecord[]; events: ManageEvent[]; guarded: Guarded; onRing: (ring: string) => void; onClose: () => void }) {
+/** When an event still to come is estimated to start and how long it takes, with what the estimate rests on (26.1, 26.5, 26.13). */
+function EventStart(props: { estimate?: Estimate }) {
+  const x = props.estimate;
+  return <td class="muted" title={x ? `${x.basis} · ${t('org.timing.samples', { n: x.samples })}` : undefined} data-testid="event-start">{x ? (x.start ? t('org.events.starts', { time: clock(x.start) }) + ' · ' + lasting(x.length || 0) : t('org.timing.about', { time: lasting(x.length || 0) })) : ''}</td>;
+}
+
+function EventDetail(props: { event: ManageEvent; rings: ManageRing[]; rulesets: ManageRuleset[]; labels: Record<string, string[]>; competitors: CompetitorRecord[]; events: ManageEvent[]; clashes: Map<string, Clash[]>; moved: (id: string) => string; guarded: Guarded; onRing: (ring: string) => void; onClose: () => void }) {
   const e = props.event;
   const [name, setName] = useDraft(e.name);
   const [style, setStyle] = useDraft(e.style || '');
   const [addCompetitor, setAddCompetitor] = useState('');
+  // The entry whose actions are open.
+  const [acting, setActing] = useState('');
   const [declaring, setDeclaring] = useState<ManageEntry | null>(null);
   const [split, setSplit] = useState<{ name: string; entries: Set<string> } | null>(null);
   const [mergeInto, setMergeInto] = useState('');
   const entries = (e.entries || []);
   const active = entries.filter((x) => x.status === 'active');
+  const actingOn = active.find((x) => x.id === acting);
   const rs = props.rulesets.find((r) => r.id === e.ruleset.id && r.version === e.ruleset.version);
   const ring = props.rings.find((r) => r.id === e.ring);
   const update = (payload: Record<string, unknown>, undo?: Record<string, unknown>, label?: string) =>
     props.guarded('event.update', e.id, { id: e.id, ...payload }, undo ? { label: label || t('org.undo.edit', { name: e.name }), steps: [{ kind: 'event.update', target: e.id, payload: { id: e.id, ...undo } }] } : undefined);
-  const setStatus = (x: ManageEntry, status: string, before: string, label: string) =>
-    void props.guarded('entry.update', x.id, { id: x.id, status }, { label, steps: [{ kind: 'entry.update', target: x.id, payload: { id: x.id, status: before } }] });
   // Puts an entry back in this event, at the place it has among the entries given.
   const back = (x: ManageEntry, among: ManageEntry[]): Step => ({ kind: 'entry.update', target: x.id, payload: { id: x.id, event: e.id, place: placeIn(among, x.id) } });
   // An entry moved in the order, or to another event.
@@ -322,27 +358,20 @@ function EventDetail(props: { event: ManageEvent; rings: ManageRing[]; rulesets:
       <table class="board" data-testid="entries">
         <tbody>
           {entries.map((x, i) => (
-            <tr key={x.id} data-testid={'entry-' + x.key} class={`${x.status !== 'active' ? 'retired' : ''} ${x.current ? 'current' : ''}`} data-state={x.state}>
+            <tr key={x.id} data-testid={'entry-' + x.key} class={`${x.status !== 'active' ? 'retired' : ''} ${x.current ? 'current' : ''} ${props.moved(x.id)}`} data-state={x.state}>
               <td>{x.status === 'active' && entries.length > 1 ? (
                 <select class="place" value={String(i)} onChange={(ev) => moveTo(x, i, Number(ev.currentTarget.value))} data-testid="entry-place" aria-label={t('org.events.place')} title={t('org.events.place')}>
                   {entries.map((_, j) => <option key={j} value={String(j)}>{j + 1}</option>)}
                 </select>
               ) : i + 1}</td>
               <td>{competitorName(x)}{bibOf(x)} {x.current ? <strong class="warn">· {t('org.events.on_floor')}</strong> : null}</td>
-              <td class="muted">{x.status !== 'active' ? x.status : x.state}{x.result ? ' ' + x.result : ''}{x.has_inputs && x.state !== 'published' ? ' · ' + t('org.events.has_inputs') : ''}</td>
+              <td class="muted"><EntryState entry={x} />{(props.clashes.get(x.id) || []).map((c) => <div key={c.ring_name + c.event_name} class="warn" data-testid="entry-clash">{t('org.events.clash', { ring: c.ring_name, event: c.event_name, time: c.on_floor ? t('org.events.on_floor') : clock(c.start) })}</div>)}</td>
               <td class="muted">{x.declared ? x.declared.join(' | ') : ''}</td>
               <td>
                 {x.status === 'active' ? <Button disabled={i === 0} onClick={() => moveTo(x, i, i - 1)} testid="entry-up">↑</Button> : null}
                 {x.status === 'active' ? <Button disabled={i === entries.length - 1} onClick={() => moveTo(x, i, i + 1)} testid="entry-down">↓</Button> : null}
-                {x.status === 'active' ? <Button onClick={() => setStatus(x, 'withdrawn', 'active', t('org.undo.withdraw', { name: competitorName(x) }))} testid="entry-withdraw">{t('org.events.withdraw')}</Button>
-                  : <Button onClick={() => setStatus(x, 'active', 'withdrawn', t('org.undo.reinstate', { name: competitorName(x) }))} testid="entry-reinstate">{t('org.events.reinstate')}</Button>}
-                {x.status === 'active' ? (
-                  <select value="" onChange={(ev) => { const to = ev.currentTarget.value; if (to) moveEntry(x, { event: to }); }} data-testid="entry-move" aria-label={t('org.events.move')}>
-                    <option value="">{t('org.events.move')}</option>
-                    {props.events.filter((o) => o.id !== e.id && o.status === 'active').map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-                  </select>
-                ) : null}
-                {x.state !== 'published' ? <Button onClick={() => setDeclaring(x)} testid="entry-declare">{t('org.events.declaration')}</Button> : null}
+                {x.status !== 'active' ? <Button onClick={() => setEntryStatus(props.guarded, x, 'active')} testid="entry-reinstate">{t('org.events.reinstate')}</Button> : null}
+                {x.status === 'active' ? <Button onClick={() => setActing(x.id)} title={t('org.events.entry.more')} testid="entry-more">⋮</Button> : null}
               </td>
             </tr>
           ))}
@@ -367,6 +396,23 @@ function EventDetail(props: { event: ManageEvent; rings: ManageRing[]; rulesets:
           <Field label={t('org.events.event.name')}><input type="text" value={split.name} onInput={(ev) => setSplit({ ...split, name: ev.currentTarget.value })} data-testid="split-name" /></Field>
           {active.map((x) => <label key={x.id} class="check"><input type="checkbox" checked={split.entries.has(x.id)} onChange={(ev) => { const set = new Set(split.entries); if (ev.currentTarget.checked) set.add(x.id); else set.delete(x.id); setSplit({ ...split, entries: set }); }} data-testid={'split-' + x.key} /> {competitorName(x)}</label>)}
           <div class="actions"><Button onClick={() => setSplit(null)}>{t('head.cancel')}</Button><Button kind="primary" disabled={!split.entries.size || !split.name.trim()} onClick={() => void doSplit()} testid="split-go">{t('org.events.split')}</Button></div>
+        </Modal>
+      ) : null}
+      {actingOn ? (
+        <Modal onClose={() => setActing('')} testid="entry-actions">
+          <h2>{e.name} · {competitorName(actingOn)}</h2>
+          <div class="places">
+            {rs && rs.difficulty && actingOn.state !== 'published' ? <Button onClick={() => { setActing(''); setDeclaring(actingOn); }} testid="entry-declare">{t('org.events.declaration')}</Button> : null}
+            {/* What was scored under this event stays in it (13.1). */}
+            {!actingOn.has_inputs && actingOn.state !== 'published' ? (
+              <select value="" onChange={(ev) => { const to = ev.currentTarget.value; if (to) { setActing(''); moveEntry(actingOn, { event: to }); } }} data-testid="entry-move" aria-label={t('org.events.move')}>
+                <option value="">{t('org.events.move')}</option>
+                {props.events.filter((o) => o.id !== e.id && o.status === 'active').map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+              </select>
+            ) : null}
+            <Button onClick={() => { setActing(''); setEntryStatus(props.guarded, actingOn, 'withdrawn'); }} testid="entry-withdraw">{t('org.events.withdraw')}</Button>
+          </div>
+          <div class="actions"><Button onClick={() => setActing('')}>{t('head.cancel')}</Button></div>
         </Modal>
       ) : null}
       {declaring ? <DeclarationDialog entry={declaring} guarded={props.guarded} onClose={() => setDeclaring(null)} /> : null}

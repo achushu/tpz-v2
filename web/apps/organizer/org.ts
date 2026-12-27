@@ -124,8 +124,8 @@ export async function create(kind: string, payload: Record<string, unknown>, und
 }
 
 /** Sets settings of the competition, whichever page they are edited on. */
-export function saveSettings(patch: Record<string, unknown>): Promise<Answer> {
-  return command('competition.update', 'competition', { settings: patch });
+export function saveSettings(patch: Record<string, unknown>, undo?: Undo): Promise<Answer> {
+  return command('competition.update', 'competition', { settings: patch }, undo);
 }
 
 /**
@@ -246,9 +246,11 @@ export function pendingTies(results: ResultsView | null): { events: number; allA
 /**
  * The key of a new entry: its event's and its competitor's, as in a
  * competition file. One already used, by an entry since moved elsewhere, is
- * left to the server to replace.
+ * left to the server to replace, and so is that of a competitor just added
+ * whose key the server made.
  */
-export function entryKey(event: { key: string }, competitor: CompetitorRecord): string {
+export function entryKey(event: { key: string }, competitor: { key: string }): string {
+  if (!competitor.key) return '';
   const key = event.key + '/' + competitor.key;
   const m = state.get().manage;
   return ((m && m.events) || []).some((o) => (o.entries || []).some((x) => x.key === key)) ? '' : key;

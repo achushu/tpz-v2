@@ -194,6 +194,12 @@ func TestManageView(t *testing.T) {
 	if !v.Rulesets[0].Shipped || v.Rulesets[0].Name == "" {
 		t.Errorf("rulesets %+v", v.Rulesets)
 	}
+	// Only IWUF with difficulty has a declaration to edit.
+	for _, rs := range v.Rulesets {
+		if rs.Difficulty != (rs.ID == "iwuf-2024") {
+			t.Errorf("%s: difficulty %v", rs.ID, rs.Difficulty)
+		}
+	}
 }
 
 // A merge is taken back (13.9): the entries that moved return, the source is

@@ -88,21 +88,43 @@ type OrderedEntry struct {
 // reads every entry of the competition.
 const ringEntries = "FROM entries WHERE event_id IN (SELECT id FROM events WHERE ring_id=?)"
 
-// runningOrderQuery reads the entries of a ring's events that have a given
-// status, an event at a time and each event's in running order, each with its
-// routine's state and its competitor's name. The ring is named as in
-// ringEntries; the routine and the competitor are reached from the entry by
-// their keys.
+// runningOrderQuery reads the entries of a ring's events, an event at a time and
+// each event's in running order, each with its routine's state and its
+// competitor's name. The ring is named as in ringEntries; the routine and the
+// competitor are reached from the entry by their keys.
 var runningOrderQuery = "SELECT e." + strings.ReplaceAll(entryColumns, ", ", ", e.") + `, r.state, c.name
 	FROM entries e LEFT JOIN routines r ON r.entry_id = e.id LEFT JOIN competitors c ON c.id = e.competitor_id
-	WHERE e.event_id IN (SELECT id FROM events WHERE ring_id=?) AND e.status=? ORDER BY e.event_id, e.ord`
+	WHERE e.event_id IN (SELECT id FROM events WHERE ring_id=?) ORDER BY e.event_id, e.ord`
 
 // RunningOrder is the ring's active entries in order: active events in ring
-// order, each with its active entries in running order (5.9). It asks twice,
-// for the ring's events and for their entries: the entries of each event, the
-// states and the names were seven queries more over the same rows, for every
-// command of the ring (22.2).
+// order, each with its active entries in running order (5.9).
 func RunningOrder(q DB, ringID string) ([]OrderedEntry, error) {
+	whole, err := wholeOrder(q, ringID)
+	return activeOf(whole), err
+}
+
+// activeOf is the running order within the whole one: the entries that are not
+// withdrawn.
+func activeOf(whole []OrderedEntry) []OrderedEntry {
+	withdrawn := func(o OrderedEntry) bool { return o.Entry.Status != StatusActive }
+	if !slices.ContainsFunc(whole, withdrawn) {
+		return whole
+	}
+	var out []OrderedEntry
+	for _, o := range whole {
+		if !withdrawn(o) {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// wholeOrder is the running order with the withdrawn entries in the places
+// they had, which only the order shown to the head judge has (5.13). It asks
+// twice, for the ring's events and for their entries: the entries of each
+// event, the states and the names were seven queries more over the same rows,
+// for every command of the ring (22.2).
+func wholeOrder(q DB, ringID string) ([]OrderedEntry, error) {
 	events, err := ListEvents(q, ringID)
 	if err != nil {
 		return nil, err
@@ -115,7 +137,7 @@ func RunningOrder(q DB, ringID string) ([]OrderedEntry, error) {
 			o.State = state.String
 		}
 		return o, err
-	}, runningOrderQuery, ringID, StatusActive)
+	}, runningOrderQuery, ringID)
 	if err != nil {
 		return nil, err
 	}
@@ -437,6 +459,26 @@ func nextInOrder(order []OrderedEntry, i int, skip map[string]bool) int {
 		}
 	}
 	return -1
+}
+
+// leftBehind is what a ring has passed without a result: the entries at or
+// before where it stands (StandsAt) that are unpublished and not on the floor.
+// "Next" does not come to them again (5.3) and the estimates leave them out
+// (26.1), so the organizer is shown them (13.11): one the head judge passed
+// over, one added or moved in front of the ring's place, or a result reopened
+// after the ring moved on.
+func leftBehind(q DB, order []OrderedEntry, cur *Cursor, current []string) ([]OrderedEntry, error) {
+	i, _, err := StandsAt(q, order, cur)
+	if err != nil {
+		return nil, err
+	}
+	var out []OrderedEntry
+	for _, o := range order[:i+1] {
+		if o.State != RoutinePublished && !slices.Contains(current, o.Entry.ID) {
+			out = append(out, o)
+		}
+	}
+	return out, nil
 }
 
 // NextEvent is the event a ring is at or comes to: that of the first entry in

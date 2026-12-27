@@ -45,7 +45,13 @@ test('organizer: the first and last rows keep both arrows, one of them disabled'
     await expect(entries.nth(n - 1).locator('td').nth(1)).toHaveText(moved);
     await arrows(entries, 'entry-up', 'entry-down');
     // An entry withdrawn is not moved, and has no arrows.
-    await entries.nth(0).getByTestId('entry-withdraw').click();
+    // What else is done to an entry is behind its ⋮ button: this ruleset has no difficulty, so no nandu to edit.
+    await entries.nth(0).getByTestId('entry-more').click();
+    const actions = page.getByTestId('entry-actions');
+    await expect(actions.getByTestId('entry-withdraw')).toBeVisible();
+    await expect(actions.getByTestId('entry-declare')).toHaveCount(0);
+    await actions.getByTestId('entry-withdraw').click();
+    await expect(actions).toHaveCount(0);
     await expect(entries.nth(0).getByTestId('entry-reinstate')).toBeVisible();
     await expect(entries.nth(0).getByTestId('entry-up')).toHaveCount(0);
     await expect(entries.nth(0).getByTestId('entry-down')).toHaveCount(0);

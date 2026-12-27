@@ -43,15 +43,18 @@ test('organizer: rulesets with the events, timing on the ring cards, one relay l
     await page.getByTestId('timing-elsewhere').locator('a').click();
     await expect(org).toHaveAttribute('data-page', 'ops');
 
-    // ---- each ring's card: when it finishes, its schedule, its own breaks ----
+    // ---- each ring's card: how long it takes, and once the day runs when it finishes, its schedule, its own breaks ----
     await expect(page.locator('[data-testid^="timing-ring-"]')).toHaveCount(rings.length);
     const timed = page.getByTestId('ops-ring-ring-1').getByTestId('timing-ring-' + ring1.id);
+    await expect(timed.getByTestId('ring-length')).toHaveText(/^about /);
+    await expect(timed.getByTestId('ring-finish')).toHaveCount(0);
+    await page.getByTestId('status-running').click();
     await expect(timed.getByTestId('ring-finish')).toHaveText(/\d/);
     const schedule = timed.getByTestId('ring-schedule');
     await expect(schedule.locator('table').first()).toBeHidden();
     await schedule.locator('summary').click();
     await expect(schedule.locator('table').first()).toBeVisible();
-    await expect(schedule).toContainText('default cycle time');
+    await expect(schedule).toContainText('typical for ');
     const finish = await timed.getByTestId('ring-finish').textContent();
     await expect(timed.getByTestId('break-form')).toHaveCount(0);
     await timed.getByTestId('break-new').click();

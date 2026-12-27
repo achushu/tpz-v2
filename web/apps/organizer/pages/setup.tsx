@@ -41,6 +41,7 @@ export function SetupPage() {
             <select value={theme} onChange={(e) => setTheme(e.currentTarget.value)} data-testid="comp-theme">{themes.map((x) => <option key={x} value={x}>{textOr('theme.' + x, x)}</option>)}</select></Field>
           {!comp ? <Button kind="primary" disabled={!name.trim()} onClick={create} testid="comp-create">{t('org.setup.create')}</Button>
             : <Button kind="primary" disabled={!name.trim() || (name === comp.name && theme === comp.theme)} onClick={() => update({ name, theme })} testid="comp-save">{t('org.setup.save')}</Button>}
+          {!comp ? <a href="#import" data-testid="comp-import">{t('org.setup.import')}</a> : null}
         </div>
       </section>
       {comp ? (

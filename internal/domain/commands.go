@@ -60,6 +60,9 @@ func (c *CompetitionCreate) prepare(p *prep) error {
 	if err := checkScoreUndo(c.Settings); err != nil {
 		return err
 	}
+	if err := checkPlannedStart(c.Settings); err != nil {
+		return err
+	}
 	return checkCompression(c.Settings)
 }
 
@@ -99,6 +102,9 @@ func (c *CompetitionUpdate) prepare(p *prep) error {
 		}
 	}
 	if err := checkScoreUndo(c.Settings); err != nil {
+		return err
+	}
+	if err := checkPlannedStart(c.Settings); err != nil {
 		return err
 	}
 	return checkCompression(c.Settings)

@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"time"
 
@@ -26,6 +27,10 @@ const (
 	DefaultCycle               = 150 * time.Second
 	DefaultOutlier             = 15 * time.Minute
 )
+
+// clashGap is the least time a competitor needs between the end of a routine
+// in one ring and the start of the next in another (26.12).
+const clashGap = 10 * time.Minute
 
 // Measurement is one routine's cycle (26.2), with what it is grouped by.
 type Measurement struct {
@@ -73,27 +78,56 @@ type Stats struct {
 }
 
 // Estimate is one upcoming entry's or event's start with its basis (26.5).
+// Start is left out where the ring's times count from nothing.
 type Estimate struct {
 	Entry      string    `json:"entry,omitempty"`
 	Competitor string    `json:"competitor,omitempty"`
 	Event      string    `json:"event"`
 	EventName  string    `json:"event_name"`
-	Start      time.Time `json:"start"`
+	Start      time.Time `json:"start,omitzero"`
 	Basis      string    `json:"basis"`
 	Samples    int       `json:"samples"`
 	Paired     bool      `json:"paired,omitempty"`
 	Changeover bool      `json:"changeover,omitempty"`
+	// Length is how long an event takes, without breaks (26.13).
+	Length time.Duration `json:"length,omitempty"`
 }
 
-// RingEstimate is a ring's timeline from now (26.1).
+// RingEstimate is a ring's timeline (26.1). From is the instant its times
+// count from; without one it has lengths and no times (26.13). Length is the
+// time from there to its finish.
 type RingEstimate struct {
 	Ring        string         `json:"ring"`
 	RingName    string         `json:"ring_name"`
+	From        *time.Time     `json:"from,omitempty"`
+	Length      time.Duration  `json:"length"`
 	FloorFinish *time.Time     `json:"floor_finish,omitempty"`
 	Entries     []Estimate     `json:"entries"`
 	Events      []Estimate     `json:"events"`
 	Finish      *time.Time     `json:"finish,omitempty"`
 	Breaks      []domain.Break `json:"breaks,omitempty"`
+	turns       []turn
+}
+
+// turn is one competitor's time on a ring's floor, on it now or estimated.
+type turn struct {
+	entry      string
+	competitor string // the identifier: two competitors can share a name
+	ring       string
+	ringName   string
+	event      string // its name
+	from, to   time.Time
+	onFloor    bool
+}
+
+// Clash says of an entry that its competitor is due in another ring too close
+// to it (26.12), and where and when. Each of the two entries has its own.
+type Clash struct {
+	Entry     string    `json:"entry"`
+	RingName  string    `json:"ring_name"`
+	EventName string    `json:"event_name"`
+	Start     time.Time `json:"start"`
+	OnFloor   bool      `json:"on_floor,omitempty"`
 }
 
 // Page is the timing page (26.1, 26.5, 26.8, 26.9).
@@ -103,6 +137,7 @@ type Page struct {
 	Excluded     int            `json:"excluded"`
 	Statistics   []Stats        `json:"statistics"`
 	Estimates    []RingEstimate `json:"estimates"`
+	Clashes      []Clash        `json:"clashes"`
 	DefaultCycle time.Duration  `json:"default_cycle"`
 	Outlier      time.Duration  `json:"outlier"`
 }
@@ -141,7 +176,10 @@ func (page *Page) build(q domain.DB, log []store.Entry, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	var settings domain.Settings
+	inSetup := true
 	if comp != nil {
+		settings, inSetup = comp.Settings, comp.Status == domain.StatusSetup
 		if v, ok := comp.Settings[SettingDefaultCycleSeconds].(float64); ok && v > 0 {
 			page.DefaultCycle = time.Duration(v * float64(time.Second))
 		}
@@ -333,13 +371,37 @@ func (page *Page) build(q domain.DB, log []store.Entry, now time.Time) error {
 		if r.Status != domain.StatusActive {
 			continue
 		}
-		est, err := page.estimate(q, r, competitors, byRing[r.ID], breaks[r.ID], now)
+		est, err := page.estimate(q, r, domain.PlannedStartOf(settings, r.ID), inSetup, competitors, byRing[r.ID], breaks[r.ID], now)
 		if err != nil {
 			return err
 		}
 		page.Estimates = append(page.Estimates, *est)
 	}
+	page.Clashes = clashes(page.Estimates)
 	return nil
+}
+
+// clashes finds the turns of one competitor in two rings that overlap or have
+// less than clashGap between them.
+func clashes(rings []RingEstimate) []Clash {
+	var out []Clash
+	seen := map[string][]turn{}
+	for _, r := range rings {
+		for _, b := range r.turns {
+			for _, a := range seen[b.competitor] {
+				if a.ring != b.ring && b.from.Sub(a.to) < clashGap && a.from.Sub(b.to) < clashGap {
+					out = append(out, a.with(b), b.with(a))
+				}
+			}
+			seen[b.competitor] = append(seen[b.competitor], b)
+		}
+	}
+	return out
+}
+
+// with is the clash of a turn with another, as the first one's entry shows it.
+func (a turn) with(b turn) Clash {
+	return Clash{Entry: a.entry, RingName: b.ringName, EventName: b.event, Start: b.from, OnFloor: b.onFloor}
 }
 
 // ---- statistics (26.8) ----
@@ -437,52 +499,72 @@ func median(ds []time.Duration) time.Duration {
 	return (s[len(s)/2-1] + s[len(s)/2]) / 2
 }
 
-// ---- estimates (26.1, 26.4, 26.5, 26.7) ----
+// ---- estimates (26.1, 26.4, 26.5, 26.7, 26.13) ----
 
-// expected picks the expected cycle for an entry by the fallback order in
-// 26.4: same experience and style in the ring, then across rings, then the
-// experience, then the style, then everything; the default before any.
-func (page *Page) expected(ring, experience, style string, paired, changeover bool) (time.Duration, string, int) {
-	type level struct {
-		basis string
-		match func(Measurement) bool
-	}
-	same := func(m Measurement) bool { return m.Paired == paired && m.Changeover == changeover }
-	levels := []level{
-		{"same level and style in this ring", func(m Measurement) bool {
-			return same(m) && m.Ring == ring && m.Experience == experience && m.Style == style
-		}},
-		{"same level and style, all rings", func(m Measurement) bool { return same(m) && m.Experience == experience && m.Style == style }},
-		{"same level", func(m Measurement) bool { return same(m) && m.Experience == experience }},
-		{"same style", func(m Measurement) bool { return same(m) && m.Style == style }},
-		{"whole competition", func(m Measurement) bool { return same(m) }},
-	}
-	if changeover {
-		levels = []level{
-			{"changeovers in this ring", func(m Measurement) bool { return m.Changeover && m.Ring == ring }},
-			{"changeovers, all rings", func(m Measurement) bool { return m.Changeover }},
-		}
-	}
-	for _, l := range levels {
-		var ds []time.Duration
-		for _, m := range page.Measurements {
-			if !m.NoCycle && m.Excluded == "" && l.match(m) {
-				ds = append(ds, m.Cycle)
-			}
-		}
-		if len(ds) > 0 {
-			return median(ds), l.basis, len(ds)
-		}
-	}
-	if paired {
-		// No paired samples yet: a pair is taken as one cycle (26.4).
-		d, basis, n := page.expected(ring, experience, style, false, false)
-		return d, basis + " (unpaired samples)", n
-	}
-	return page.DefaultCycle, "default cycle time", 0
+// seed is the typical cycle for a ruleset before an event has any of its own
+// (26.4), by the experience level. A taiji style takes one time at every level.
+type seed struct {
+	name         string
+	levels       map[string]time.Duration
+	other, taiji time.Duration
 }
 
-func (page *Page) estimate(q domain.DB, ring domain.Ring, competitors map[string]domain.Competitor, pubs []publication, breaks []domain.Break, now time.Time) (*RingEstimate, error) {
+// seeds are the typical cycles by ruleset, whatever its version. How they were
+// measured, and how far to trust each, is in time-estimate-seeding-design.md.
+var seeds = map[string]seed{
+	"uswu-ten-point": {
+		name:   "USWU",
+		levels: map[string]time.Duration{"Beginner": 105 * time.Second, "Intermediate": 140 * time.Second, "Advanced": 135 * time.Second},
+		other:  125 * time.Second, taiji: 245 * time.Second,
+	},
+	"iwuf-2024-ab": {
+		name:   "IWUF without difficulty",
+		levels: map[string]time.Duration{"Beginner": 120 * time.Second, "Intermediate": 130 * time.Second, "Advanced": 155 * time.Second},
+		other:  150 * time.Second, taiji: 300 * time.Second,
+	},
+	"iwuf-2024": {name: "IWUF with difficulty", other: 175 * time.Second, taiji: 300 * time.Second},
+}
+
+var taijiStyles = []string{"taijiquan", "taijijian", "taijishan"}
+
+// seedWeight is how many cycles of an event's own the seed counts as.
+const seedWeight = 3
+
+// typical is the seed's cycle for a level and style, and its basis in words.
+func (s seed) typical(level, style string) (time.Duration, string) {
+	if slices.Contains(taijiStyles, style) {
+		return s.taiji, "typical for " + s.name + " taiji"
+	}
+	if d, ok := s.levels[level]; ok {
+		return d, "typical for " + s.name + " " + level
+	}
+	return s.other, "typical for " + s.name
+}
+
+// expected is the expected cycle of a routine of an event (26.4): the median of
+// the event's own cycles and of seedWeight copies of the typical one, or of the
+// default cycle for a ruleset that has none. With it go what it rests on and
+// how many cycles were measured (26.5). An event's first cycle, its changeover,
+// is not used, since it may hold more than the routine.
+func (page *Page) expected(ev domain.Event, level string, paired bool) (time.Duration, string, int) {
+	d, basis := page.DefaultCycle, "default cycle time"
+	if s, ok := seeds[ev.Ruleset.ID]; ok {
+		d, basis = s.typical(level, ev.Style)
+	}
+	cycles := slices.Repeat([]time.Duration{d}, seedWeight)
+	for _, m := range page.Measurements {
+		if m.Event == ev.ID && m.Paired == paired && !m.NoCycle && !m.Changeover && m.Excluded == "" {
+			cycles = append(cycles, m.Cycle)
+		}
+	}
+	n := len(cycles) - seedWeight
+	if n > 0 {
+		basis = "this event"
+	}
+	return median(cycles), basis, n
+}
+
+func (page *Page) estimate(q domain.DB, ring domain.Ring, planned time.Time, inSetup bool, competitors map[string]domain.Competitor, pubs []publication, breaks []domain.Break, now time.Time) (*RingEstimate, error) {
 	est := &RingEstimate{Ring: ring.ID, RingName: ring.Name, Breaks: breaks}
 	order, err := domain.RunningOrder(q, ring.ID)
 	if err != nil {
@@ -505,7 +587,24 @@ func (page *Page) estimate(q domain.DB, ring domain.Ring, competitors map[string
 		}
 		pairedShare[m.Event] = c
 	}
+	// What the ring's times count from (26.13): a planned start still to come
+	// until the ring has begun, else now, but nothing in setup while no start
+	// is planned and nothing judged.
+	begun := cur.EntryID != ""
+	judged := slices.ContainsFunc(order, func(o domain.OrderedEntry) bool { return o.State == domain.RoutinePublished })
+	switch {
+	case !begun && planned.After(now):
+		est.From = &planned
+	case begun || !planned.IsZero() || judged || !inSetup:
+		est.From = &now
+	default:
+		breaks = nil // a time of day has no place in a length
+	}
 	t := now
+	if est.From != nil {
+		t = *est.From
+	}
+	begin := t
 	i, onFloor, err := domain.StandsAt(q, order, cur)
 	if err != nil {
 		return nil, err
@@ -516,8 +615,7 @@ func (page *Page) estimate(q domain.DB, ring domain.Ring, competitors map[string
 		// The floor finishes at the later of now and the last publication plus a cycle (26.1).
 		if r, _ := domain.GetRoutine(q, cur.EntryID); r != nil && r.State != domain.RoutinePublished {
 			ev := order[i].Event
-			d, _, _ := page.expected(ring.ID, experienceOf(ev, competitors[order[i].Entry.CompetitorID]), ev.Style, cur.PairID != "", false)
-			t = now
+			d, _, _ := page.expected(ev, experienceOf(ev, competitors[order[i].Entry.CompetitorID]), cur.PairID != "")
 			if n := len(pubs); n > 0 {
 				if last := pubs[n-1].stamp.Wall.Add(d); last.After(t) {
 					t = last
@@ -527,6 +625,21 @@ func (page *Page) estimate(q domain.DB, ring domain.Ring, competitors map[string
 			est.FloorFinish = &ff
 		}
 	}
+	take := func(o domain.OrderedEntry, from, to time.Time, onFloor bool) {
+		if est.From == nil {
+			return // no clash is known without times
+		}
+		est.turns = append(est.turns, turn{entry: o.Entry.ID, competitor: o.Entry.CompetitorID, ring: ring.ID, ringName: ring.Name, event: o.Event.Name, from: from, to: to, onFloor: onFloor})
+	}
+	current, err := domain.CurrentEntries(q, ring.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, o := range order {
+		if o.State != domain.RoutinePublished && slices.Contains(current, o.Entry.ID) {
+			take(o, now, t, true)
+		}
+	}
 	advance := func(d time.Duration) {
 		for _, b := range breaks {
 			if !b.From.Before(t) && b.From.Before(t.Add(d)) {
@@ -534,6 +647,12 @@ func (page *Page) estimate(q domain.DB, ring domain.Ring, competitors map[string
 			}
 		}
 		t = t.Add(d)
+	}
+	start := func() time.Time {
+		if est.From == nil {
+			return time.Time{}
+		}
+		return t
 	}
 	lastEvent := currentEvent
 	for j := i + 1; j < len(order); j++ {
@@ -551,27 +670,33 @@ func (page *Page) estimate(q domain.DB, ring domain.Ring, competitors map[string
 		share := pairedShare[ev.ID]
 		asPairs := ev.PairingAllowed && share[0] > 0 && share[1]*2 > share[0]
 		if ev.ID != lastEvent {
-			// The first entry of an upcoming event takes the changeover (26.3, 26.4).
-			d, basis, n := page.expected(ring.ID, exp, ev.Style, false, true)
-			est.Events = append(est.Events, Estimate{Event: ev.ID, EventName: ev.Name, Start: t, Basis: basis, Samples: n, Changeover: true})
-			est.Entries = append(est.Entries, Estimate{Entry: o.Entry.ID, Competitor: competitors[o.Entry.CompetitorID].Name, Event: ev.ID, EventName: ev.Name, Start: t, Basis: basis, Samples: n, Changeover: true})
+			d, basis, n := page.expected(ev, exp, false)
+			est.Events = append(est.Events, Estimate{Event: ev.ID, EventName: ev.Name, Start: start(), Basis: basis, Samples: n, Changeover: true, Length: d})
+			est.Entries = append(est.Entries, Estimate{Entry: o.Entry.ID, Competitor: competitors[o.Entry.CompetitorID].Name, Event: ev.ID, EventName: ev.Name, Start: start(), Basis: basis, Samples: n, Changeover: true})
+			take(o, t, t.Add(d), false)
 			advance(d)
 			lastEvent = ev.ID
 			continue
 		}
-		d, basis, n := page.expected(ring.ID, exp, ev.Style, asPairs, false)
-		est.Entries = append(est.Entries, Estimate{Entry: o.Entry.ID, Competitor: competitors[o.Entry.CompetitorID].Name, Event: ev.ID, EventName: ev.Name, Start: t, Basis: basis, Samples: n, Paired: asPairs})
+		d, basis, n := page.expected(ev, exp, asPairs)
+		if k := len(est.Events) - 1; k >= 0 && est.Events[k].Event == ev.ID {
+			est.Events[k].Length += d
+		}
+		est.Entries = append(est.Entries, Estimate{Entry: o.Entry.ID, Competitor: competitors[o.Entry.CompetitorID].Name, Event: ev.ID, EventName: ev.Name, Start: start(), Basis: basis, Samples: n, Paired: asPairs})
+		take(o, t, t.Add(d), false)
 		if asPairs {
 			// The partner shares the pair's cycle.
 			if j+1 < len(order) && order[j+1].Event.ID == ev.ID {
 				j++
 				p := order[j]
-				est.Entries = append(est.Entries, Estimate{Entry: p.Entry.ID, Competitor: competitors[p.Entry.CompetitorID].Name, Event: ev.ID, EventName: ev.Name, Start: t, Basis: basis, Samples: n, Paired: true})
+				est.Entries = append(est.Entries, Estimate{Entry: p.Entry.ID, Competitor: competitors[p.Entry.CompetitorID].Name, Event: ev.ID, EventName: ev.Name, Start: start(), Basis: basis, Samples: n, Paired: true})
+				take(p, t, t.Add(d), false)
 			}
 		}
 		advance(d)
 	}
-	if len(est.Entries) > 0 || est.FloorFinish != nil {
+	est.Length = t.Sub(begin)
+	if est.From != nil && (len(est.Entries) > 0 || est.FloorFinish != nil) {
 		f := t
 		est.Finish = &f
 	}

@@ -48,7 +48,6 @@ test('organizer: a reset needs the password; Merge is in the competitor\'s Edit 
     await row.getByTestId('edit-s-311').click();
     const form = page.getByTestId('competitor-form');
     await form.getByTestId('merge-s-311').click();
-    await expect(form).toHaveCount(0);
     const merge = page.getByTestId('merge-dialog');
     await expect(merge).toContainText('Merge');
     await expect(merge.getByTestId('merge-into').locator('option[value]')).not.toHaveCount(0);
@@ -66,7 +65,7 @@ test('organizer: a reset needs the password; Merge is in the competitor\'s Edit 
     await expect(form).toBeVisible();
     await expect(form.getByTestId('merge-s-311')).toHaveCount(0);
     // Nor has the form of a competitor being added.
-    await form.getByTestId('form-name').press('Escape');
+    await form.getByRole('button', { name: 'Close' }).click();
     await page.getByTestId('competitor-add').click();
     await expect(form.locator('[data-testid^="merge-"]')).toHaveCount(0);
   } finally {

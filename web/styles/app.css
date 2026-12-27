@@ -463,6 +463,9 @@ body.head { font-size: 16px; }
 .order .row.current { background: var(--accent); color: var(--accent-fg); }
 .order .row.published { color: var(--muted); }
 .order .row.current.published { color: var(--accent-fg); }
+/* one withdrawn keeps its place and number, and cannot be called (5.13) */
+.order .row.withdrawn { opacity: .55; cursor: default; }
+.order .row.withdrawn:hover { background: none; }
 .order .event-head { font-size: .8rem; color: var(--muted); text-transform: uppercase; margin-top: 8px; }
 /* the count down to an advance into the next event, under the event order's Previous and Next (5.12): its line
    is kept while it has nothing to say, so that the controls below do not move */
@@ -745,11 +748,21 @@ body.organizer { font-size: 15px; }
 .form-grid .field { margin: 0; }
 .field.inline { flex-direction: row; align-items: center; gap: 8px; }
 .field.inline input { width: 80px; }
+/* A ring's planned start is grey while it is the competition's (26.13). */
+.field.inline input[type="datetime-local"] { width: auto; min-height: 36px; padding: 2px 8px; font-size: .95rem; border-width: 1px; }
+.field.inline input.muted { color: var(--muted); }
 .board { border-collapse: collapse; width: 100%; }
 .board th, .board td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .board.small { font-size: .85rem; }
+.board tr.clickable { cursor: pointer; }
 .board tr.retired { opacity: .55; }
 .board tr.current { background: #fff6d6; }
+/* The row of an event or an entry whose place in the order has changed (20.23) pulses twice. A change
+   of colour and no movement, so it is the same where motion is reduced. */
+.board tr.moved-a > td { animation: moved-a .8s ease-in-out 2; }
+.board tr.moved-b > td { animation: moved-b .8s ease-in-out 2; }
+@keyframes moved-a { 50% { background: #ffe66d; color: #000; } }
+@keyframes moved-b { 50% { background: #ffe66d; color: #000; } }
 .board tr.excluded { opacity: .5; }
 .board tr.changeover td:first-child { font-weight: 600; }
 .board .btn { min-height: 32px; padding: 0 10px; font-size: .9rem; }
@@ -760,10 +773,10 @@ body.organizer { font-size: 15px; }
 .signin { gap: 12px; }
 .signin .field { width: 320px; }
 .ring-block { border-top: 1px solid var(--line); padding: 10px 0; }
-.event-detail { border-left: 6px solid var(--accent); }
-/* The open event's edit card, in the row under the event's own. */
-.event-detail-row > td { padding: 4px 0 16px 16px; }
-.event-detail-row .event-detail { margin: 0; }
+.event-detail, .competitor-detail { border-left: 6px solid var(--accent); }
+/* The edit card of the open event or competitor, in the row under its own. */
+.event-detail-row > td, .competitor-detail-row > td { padding: 4px 0 16px 16px; }
+.event-detail-row .event-detail, .competitor-detail-row .competitor-detail { margin: 0; }
 .problems li { color: var(--bad); }
 .count.create { color: var(--ok); } .count.conflict { color: var(--warn); } .count.error { color: var(--bad); }
 .preview-table tr.action-error td { color: var(--bad); } .preview-table tr.action-conflict td { background: #fff6d6; }
@@ -797,10 +810,10 @@ body.organizer { font-size: 15px; }
 .board tr.open > td { border-bottom-color: transparent; }
 .places { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
 .places .btn { text-align: left; min-height: 36px; }
+.places select { min-height: 36px; padding: 0 8px; border-width: 2px; border-radius: var(--radius); }
 .board select.place { min-height: 0; padding: 2px 4px; }
 .choice { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .choice input[type="search"] { width: 14em; }
-.entered select { margin-left: 8px; min-height: 0; padding: 2px 4px; max-width: 11em; }
 .import-source summary { cursor: pointer; color: var(--muted); margin: 8px 0; }
 .import-source textarea { width: 100%; }
 .card.waiting h2 { color: var(--muted); }
@@ -834,7 +847,6 @@ body.results { font-size: 16px; }
 .standings-table td.num, .standings-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .standings-table td.rank { width: 3.5em; font-weight: 700; }
 .standings-table td.value { font-weight: 700; }
-.standings-table tr.clickable { cursor: pointer; }
 .standings-table tr.not-qualified { opacity: .7; }
 .standings-table .name { font-weight: 500; }
 .standings-table td.codes .code { display: inline-block; margin: 1px 4px 1px 0; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; font-variant-numeric: tabular-nums; }

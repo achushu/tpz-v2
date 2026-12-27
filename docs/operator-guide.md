@@ -62,18 +62,50 @@ disables its controls while offline and says so: an organizer change is never qu
 ### Day-of changes (13)
 
 The **Roster** and **Events & rings** boards edit everything that can be imported: add, rename,
-reorder, withdraw and reinstate, split and merge events. **Move to…** on an event's row takes it to a
-place in any ring: choose the ring, then the event it goes before, by the number it has on the board. A competitor entered twice is merged
-into the other from its **Edit** form. A change that touches a ring's current routine asks for
-confirmation and is told to that ring's head judge (13.4). If the current competitor is withdrawn or
-goes to another ring, the head judge's *Next* goes on from where the ring stood (5.3). Every change on
-these boards has an **Undo** in the header, which puts what was moved back where it was (13.9); only a
-ruleset change that discarded inputs has none. Changes appear on the devices without any action by the
-judges (20.10).
+reorder, withdraw and reinstate, split and merge events. A click on an event's row opens its card, and
+**Move to…** on the row takes it to a place in any ring: choose the ring, then the event it goes before, by
+the number it has on the board. The row of an event or a competitor that has moved pulses for a moment at its
+new place.
 
-A wrong **declared difficulty** is yours to correct, on the **Events** page: the head judge sees the
-declaration but cannot change it. Correcting it for a routine on the floor discards the checklists
-given against the old one, after a warning, and tells the head judge (9.5).
+A click on a competitor's row, or its **Edit**, opens their card under it. It lists every event they are
+entered in, each with **Withdraw**, or **Reinstate** once withdrawn; **Withdraw from all…** withdraws them from
+every event still to come, and results already published stay. An entry can also be withdrawn with **⋮** on its
+row in the event, or taken to another event with **Move to…** there, until it has its first score. A late
+competitor is entered in events, ticked in the form, as they are added; one already on the roster with
+**Enter in…** in their card, which takes effect as the event is chosen. A competitor entered twice is merged
+into the other from its card. What is typed in the card is kept only with **Save**.
+
+A change that touches a ring's current routine asks for confirmation and is told to
+that ring's head judge (13.4). If the current competitor is withdrawn or goes to another ring, the head
+judge's *Next* goes on from where the ring stood (5.3). Every change on these boards has an **Undo** in the
+header, which puts what was moved back where it was (13.9); only a ruleset change that discarded inputs has
+none. Changes appear on the devices without any action by the judges (20.10).
+
+An event's row on the board says how far it is: upcoming, on the floor, how many of its results are
+published, or done. It also shows when the event is estimated to start and how long it takes, and each ring
+when it finishes, so that a move shows at once whether it balances the rings (26.1). Before the day, enter a
+**Planned start** at the top of the page to see times; a ring that starts at another hour is given its own, and
+clearing that gives it the competition's again. Without a planned start the page shows only how long each event
+and ring takes, until the competition starts. A ring that has begun, or whose planned start has passed, is
+counted from now (26.13).
+
+The estimates start from typical times for the ruleset and level and follow each event's own pace as it runs
+(26.4). They cannot foresee a pause between events: enter every **break** you plan on the ring's card on
+**Operations**, not only lunch, or the ring will finish later than it says.
+
+Two things are marked in orange, on the event's row and on the entry's in its card:
+
+- **passed, not published**: the ring has gone past the entry, because the competitor was absent, was entered
+  late in an event already passed, or had their result reopened. *Next* does not come to it again (5.3): move
+  the entry or its event behind the ring's place, withdraw it, or have the head judge choose it in the event
+  order. The ring's card on **Operations** lists them too (13.11).
+- **due in two rings**: the competitor's estimated times in two rings overlap or leave less than ten minutes
+  between. The entry's row names the other ring, event and time (26.12).
+
+A wrong **declared difficulty** is yours to correct, on the **Events & rings** page: open the event,
+press **⋮** on the competitor's row and choose **Edit nandu**, which is there only where the ruleset has
+difficulty. The head judge sees the declaration but cannot change it. Correcting it for a routine on the
+floor discards the checklists given against the old one, after a warning, and tells the head judge (9.5).
 
 ### A corrected roster from the host (2.6)
 

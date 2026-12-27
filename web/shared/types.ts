@@ -148,7 +148,7 @@ export interface JudgedResult { entry: string; competitor: string; own?: string;
 export interface JudgedEvent { id: string; name: string; results: JudgedResult[] }
 export interface JudgedView { events: JudgedEvent[] }
 
-export interface Order { entry: string; event: string; competitor: string; state: string; current?: boolean; pairable?: boolean }
+export interface Order { entry: string; event: string; competitor: string; state: string; current?: boolean; /** Only shown: it cannot be called (5.13). */ withdrawn?: boolean; pairable?: boolean }
 
 export interface RingView {
   ring: Ring; cursor: Cursor; current: Routine[] | null; pair?: Pair;

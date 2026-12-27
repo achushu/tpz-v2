@@ -158,7 +158,8 @@ test('a pair published in turn, a typed adjustment, devices changed over, age gr
     await signIn(admin);
     await admin.getByTestId('nav-events').click();
     await admin.getByTestId('event-beg-cq-y').getByTestId('event-open').click();
-    await admin.locator('[data-testid^="entry-beg-cq-y"][data-state="published"]').first().getByTestId('entry-withdraw').click();
+    await admin.locator('[data-testid^="entry-beg-cq-y"][data-state="published"]').first().getByTestId('entry-more').click();
+    await admin.getByTestId('entry-withdraw').click();
     await admin.getByTestId('guard-confirm').getByTestId('confirm-yes').click();
     const fourth = await next();
     await publish(fourth);
@@ -249,7 +250,7 @@ test('undo, merging events, entry keys, failed checks, empty settings, an outage
     await server.start();
     await expect(timekeeper.getByTestId('connection')).toHaveAttribute('data-state', 'connected', { timeout: 20_000 });
 
-    // ---- undoing the move of a published entry asks first, and can be left (13.4, 13.9) ----
+    // ---- undoing a split that moved a published entry asks first, and can be left (13.4, 13.9) ----
     const org = await open(server.url + '/admin');
     await signIn(org);
     await org.getByTestId('nav-events').click();
@@ -258,7 +259,10 @@ test('undo, merging events, entry keys, failed checks, empty settings, an outage
       return org.getByTestId('event-detail-' + key);
     };
     const moved = (await card('beg-cq-y')).locator('[data-state="published"]');
-    await moved.getByTestId('entry-move').selectOption({ label: 'Beginner Changquan Adult' });
+    const published = (await moved.getAttribute('data-testid'))!.replace('entry-', '');
+    await org.getByTestId('event-split').click();
+    await org.getByTestId('split-' + published).check();
+    await org.getByTestId('split-go').click();
     await org.getByTestId('guard-confirm').getByTestId('confirm-yes').click();
     await expect(moved).toHaveCount(0);
     await org.getByTestId('undo').click();
@@ -269,6 +273,21 @@ test('undo, merging events, entry keys, failed checks, empty settings, an outage
     await org.getByTestId('undo-confirm').getByTestId('confirm-yes').click();
     await expect(moved).toHaveCount(1);
     await expect(org.getByTestId('error')).toHaveCount(0);
+
+    // ---- an entry is moved to another event only until it has a score, the open dialog included (13.1) ----
+    const actions = org.getByTestId('entry-actions');
+    await moved.getByTestId('entry-more').click();
+    await expect(actions.getByTestId('entry-withdraw')).toBeVisible();
+    await expect(actions.getByTestId('entry-move')).toHaveCount(0);
+    await actions.getByRole('button', { name: 'Cancel' }).click();
+    const floor = (await card('beg-cq-y')).locator('tr.current');
+    await floor.getByTestId('entry-more').click();
+    await expect(actions.getByTestId('entry-move')).toBeVisible();
+    for (const ch of '850') await judges[0].locator(`[data-key="${ch}"]`).click();
+    await judges[0].getByTestId('submit').click();
+    await expect(actions.getByTestId('entry-move')).toHaveCount(0);
+    await expect(actions.getByTestId('entry-withdraw')).toBeVisible();
+    await actions.getByRole('button', { name: 'Cancel' }).click();
 
     // ---- merging events: a competitor in both stops it before anything moves; otherwise all move (13.2) ----
     const youth = await card('beg-cq-y');
