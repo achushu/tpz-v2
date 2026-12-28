@@ -29,9 +29,8 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     // Until there is a competition, its own page leads to the import that can create it.
     await org.page.getByTestId('comp-import').click();
     await expect(org.page.getByTestId('import')).toBeVisible();
-    const file = readFileSync(scenario('scenario.yaml'), 'utf8');
-    await org.page.getByTestId('import-source').fill(file);
-    await org.page.getByTestId('import-check').click();
+    // A file is checked as soon as it is chosen.
+    await org.page.getByTestId('import-file').setInputFiles(scenario('scenario.yaml'));
     await expect(org.page.getByTestId('check-result')).toContainText('no problems');
     await org.page.getByTestId('import-preview').click();
     // The first import into a competition with no records is counted by
@@ -59,9 +58,9 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     await expect(org.page.getByTestId('csv-key-rule')).toContainText('normalised name');
     await org.page.getByTestId('csv-ring').fill('Ring 1');
     await org.page.getByTestId('csv-convert').click();
-    await expect(org.page.getByTestId('import-source')).toHaveValue(/format: tpz-competition/);
-    await expect(org.page.getByTestId('import-source')).toHaveValue(/key: mei-chen-northgate/);
+    await expect(org.page.getByTestId('check-result')).toContainText('no problems');
     await org.page.getByTestId('import-preview').click();
+    await expect(org.page.getByTestId('item-competitor-mei-chen-northgate')).toHaveAttribute('data-action', 'create');
     await expect(org.page.getByTestId('preview-counts')).toContainText(/create: [5-9]/);
     await org.page.getByTestId('import-apply').click();
     await expect(org.page.getByTestId('import-done')).toBeVisible();
@@ -277,6 +276,7 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     // ---- rulesets: an invalid definition is refused with its problems (3.3) ----
     await org.page.goto(server.url + '/admin#rulesets');
     await expect(org.page.getByTestId('ruleset-uswu-ten-point-2')).toContainText('shipped');
+    await org.page.getByTestId('ruleset-add-fold').locator('summary').click();
     await org.page.getByTestId('ruleset-source').fill('format: 1\nid: local\nversion: 1\nname: Local\n');
     await org.page.getByTestId('ruleset-add').click();
     await expect(org.page.getByTestId('ruleset-error')).toContainText('problem');

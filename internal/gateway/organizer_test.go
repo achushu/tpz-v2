@@ -139,6 +139,11 @@ func TestImportPreviewApplyAndCheck(t *testing.T) {
 	if p := check.Problems[0]; p.Record != "event" || p.Key != "us2" || !strings.Contains(p.Message, "nope") {
 		t.Errorf("problem %+v", p)
 	}
+	// What several records lack is said once.
+	bad = strings.Replace(bad, "entries:\n", "  - { key: us3, name: \"USWU 3\", ring: ring-2, ruleset: { id: nope, version: 2 } }\nentries:\n", 1)
+	if code := c.postJSON("/api/check", map[string]any{"source": bad}, &check); code != 200 || len(check.Problems) != 1 || check.Problems[0].Message != "ruleset nope v2 is not loaded" {
+		t.Errorf("check with a shared cause: %d %+v", code, check)
+	}
 	// Exports: the setup as a competition file, the whole competition as a log file (2.12).
 	code, body := c.do("GET", "/api/export/competition-file", "")
 	if code != 200 || !strings.Contains(string(body), "format: tpz-competition") || !strings.Contains(string(body), "reg-9") {

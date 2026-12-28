@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -135,6 +136,45 @@ func TestProblemsNameTheRecord(t *testing.T) {
 	}
 	if !strings.Contains(ps.Error(), "line 5:") {
 		t.Errorf("Error() = %q", ps.Error())
+	}
+}
+
+// What many records refer to and is not there is one problem in the summary;
+// what is wrong with one record, or alike in several, stays with each (2.14).
+func TestSummaryStatesASharedCauseOnce(t *testing.T) {
+	src := []byte(`
+format: tpz-competition
+version: 1
+rings:
+  - { key: r, name: R }
+competitors:
+  - { key: a, name: A }
+  - { key: b, name: B }
+  - { key: b, name: B }
+  - { key: a, name: A }
+events:
+  - { key: ev, name: One, ring: r, ruleset: { id: iwuf-2024, version: 1 } }
+  - { key: ev2, name: Two, ring: nowhere, ruleset: { id: uswu-ten-point, version: 2 } }
+entries:
+  - { key: x, event: ev, competitor: a, declared: { sections: ["312A", "", "", ""] } }
+  - { key: y, event: ev, competitor: b, declared: { sections: ["312A", "", "", ""] } }
+`)
+	_, ps := Check(src, standalone(t))
+	if len(ps) != 6 {
+		t.Fatalf("%d problems, not 6:\n%v", len(ps), ps)
+	}
+	var got []string
+	for _, p := range ps.Summary() {
+		got = append(got, fmt.Sprintf("%d %s %s", p.Line, p.Key, p.Message))
+	}
+	want := []string{
+		`9 b competitor "b": record key is used twice`,
+		`10 a competitor "a": record key is used twice`,
+		`0  ruleset iwuf-2024 v1 is not loaded`,
+		`13 ev2 event "ev2": ring "nowhere" is neither in this file nor in the competition`,
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("summary:\n%s\nnot:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 

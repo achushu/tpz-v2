@@ -334,13 +334,13 @@ test('undo, merging events, entry keys, failed checks, empty settings, an outage
 
     // ---- a check that could not be made is no clean file, and can be made again (2.4) ----
     await org.getByTestId('nav-import').click();
-    await org.getByTestId('import-source').fill('format: tpz-competition\nversion: 1\n');
+    const unfinished = { name: 'unfinished.yaml', mimeType: 'application/yaml', buffer: Buffer.from('format: tpz-competition\nversion: 1\n') };
     await org.route('**/api/check', (r) => r.abort());
-    await org.getByTestId('import-check').click();
+    await org.getByTestId('import-file').setInputFiles(unfinished);
     await expect(org.getByTestId('import-error')).toHaveText('The server could not be reached.');
     await expect(org.getByTestId('check-result')).toHaveCount(0);
     await org.unroute('**/api/check');
-    await org.getByTestId('import-check').click();
+    await org.getByTestId('import-file').setInputFiles(unfinished);
     await expect(org.getByTestId('check-result')).toBeVisible();
     await expect(org.getByTestId('import-error')).toHaveCount(0);
 

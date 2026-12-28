@@ -1,8 +1,8 @@
 // The competition's own page (2.1, 1.4): the address devices open; until
 // the start, the steps of getting ready (20.16); its name
 // and theme; its labels; the settings that steer the judging (auto-advance,
-// the score's undo window, head judge abandonment); and the reset to before
-// any event was judged (13.10). The status and its commands are in the
+// the score's undo window, head judge abandonment); the rulesets (3.3); and the
+// reset to before any event was judged (13.10). The status and its commands are in the
 // header (19.10), the join code is with the seats it guards, the timing
 // defaults are on the Timing page, the displays' settings on the Display
 // page, and what looks after the server is on the System page.
@@ -14,8 +14,11 @@ import { Button, Field, Modal } from '../../../shared/ui';
 import { api, command, labelCategories, newID, saveSettings, state } from '../org';
 import { Setting } from '../setting';
 import { GettingReady } from '../checklist';
+import { useScrollTo } from '../address';
+import { Rulesets } from './rulesets';
 
-export function SetupPage() {
+/** `part` is what the address names of the page: `rulesets`, or nothing. */
+export function SetupPage(props: { part?: string }) {
   const s = useStore(state);
   const m = s.manage!;
   const comp = m.competition;
@@ -23,6 +26,7 @@ export function SetupPage() {
   const [theme, setTheme] = useState(comp ? comp.theme : 'red');
   const settings = (comp && comp.settings) || {};
   const [labelText, setLabelText] = useState<Record<string, string>>({});
+  useScrollTo(props.part === 'rulesets' ? 'rulesets' : '');
 
   const create = () => void command('competition.create', 'competition', { name, theme });
   const update = (patch: Record<string, unknown>) => void command('competition.update', 'competition', patch);
@@ -73,6 +77,7 @@ export function SetupPage() {
           <p class="muted small" data-testid="settings-elsewhere">{t('org.setup.settings.elsewhere')} <a href="#rings">{t('org.nav.rings')}</a> · <a href="#timing">{t('org.nav.timing')}</a> · <a href="#display">{t('org.nav.display')}</a> · <a href="#system">{t('org.nav.system')}</a></p>
         </section>
       ) : null}
+      <Rulesets />
       {comp ? <ResetCard name={comp.name} /> : null}
     </div>
   );

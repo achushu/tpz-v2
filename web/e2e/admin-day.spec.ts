@@ -8,7 +8,7 @@
 // whose competitor is due in two rings at about the same time (26.12).
 import { resolve } from 'node:path';
 import { test, expect, type Browser, type Locator, type Page } from '@playwright/test';
-import { Server, device, joinInfo, root, signIn } from './server';
+import { Server, device, joinInfo, minutesApart, root, signIn } from './server';
 
 const laptop = { width: 1366, height: 768 };
 
@@ -483,10 +483,11 @@ test('organizer: the board shows how far each event is, when it starts and who w
 
     // ---- a move shows its effect at once, not at the next half minute (26.6) ----
     const before = await start('beg-nq').textContent();
+    const movedBy = async () => minutesApart((await start('beg-nq').textContent())!, before!);
     await page.getByTestId('event-beg-nq').getByTestId('event-up').click();
-    await expect(start('beg-nq')).not.toHaveText(before!, { timeout: 5_000 });
+    await expect.poll(movedBy, { timeout: 5_000 }).toBeGreaterThan(1);
     await page.getByTestId('undo').click();
-    await expect(start('beg-nq')).toHaveText(before!, { timeout: 5_000 });
+    await expect.poll(movedBy, { timeout: 5_000 }).toBeLessThanOrEqual(1);
 
     // ---- an event on the floor, begun, and done ----
     for (const x of ['s-304', 's-305', 's-307', 's-309', 's-310']) {

@@ -18,8 +18,8 @@ import { SystemPage } from './pages/system';
 // The pages by what the organizer is doing: preparing the competition,
 // running the day, reading its results, and looking after the server. Every
 // page is one click away whatever page is open. The last group is its one
-// page and needs no heading. The rulesets are a part of the events page:
-// their old address, `#rulesets`, opens that page at them. What follows a
+// page and needs no heading. The rulesets are a part of the
+// competition's page, `setup`: `#rulesets` opens that page at them. What follows a
 // page's name in the address (`#results/public`, `#events/<event key>`,
 // `#audit/routine/<entry>`) is the page's own to read (20.14).
 const groups: { id: string; label?: string; pages: string[] }[] = [
@@ -67,7 +67,7 @@ export function App(props: { user: string; onSignOut: () => void }) {
   const cut = named.indexOf('/');
   const first = cut < 0 ? named : named.slice(0, cut);
   const part = first === 'rulesets' ? 'rulesets' : cut < 0 ? '' : named.slice(cut + 1);
-  const page = (first === 'rulesets' ? 'events' : first) || opening.current || 'setup';
+  const page = (first === 'rulesets' ? 'setup' : first) || opening.current || 'setup';
   // What waits for the organizer is flagged on the tab where it is dealt
   // with (20.15): a ring whose seats cannot run one of its events' rulesets
   // (4.3), the alerts that are open (19.5), the ties left to resolve (15.2,
@@ -108,7 +108,7 @@ export function App(props: { user: string; onSignOut: () => void }) {
       {s.error ? <div class="error-banner" data-testid="error"><span>{s.error}</span><Button onClick={clearError}>{t('notice.dismiss')}</Button></div> : null}
       <main class="org-main">
         {!open ? <p class="muted">{t('join.opening')}</p> :
-          page === 'setup' ? <SetupPage /> :
+          page === 'setup' ? <SetupPage part={part} /> :
           page === 'import' ? <ImportPage /> :
           page === 'roster' ? <RosterPage /> :
           page === 'events' ? <EventsPage part={part} /> :

@@ -19,6 +19,10 @@ type Problem struct {
 	// "" for the file as a whole; Key is the record's key when known.
 	Record string
 	Key    string
+	// Cause is what the file and the competition both lack, in words that
+	// name no record, where that is the problem: every record that refers to
+	// it has a problem with the same Cause. Empty for any other problem.
+	Cause string
 }
 
 // Problems is the list of problems a check found; it is the error Check
@@ -32,6 +36,26 @@ func (ps Problems) Error() string {
 		lines[i] = p.Error()
 	}
 	return strings.Join(lines, "\n")
+}
+
+// Summary is the list for a person to read (2.14): a cause that several
+// problems share is stated once, where the first of them stood.
+func (ps Problems) Summary() Problems {
+	count := map[string]int{}
+	for _, p := range ps {
+		count[p.Cause]++
+	}
+	var out Problems
+	stated := map[string]bool{}
+	for _, p := range ps {
+		if p.Cause == "" || count[p.Cause] == 1 {
+			out = append(out, p)
+		} else if !stated[p.Cause] {
+			stated[p.Cause] = true
+			out = append(out, Problem{Problem: yamldoc.Problem{Message: p.Cause}, Cause: p.Cause})
+		}
+	}
+	return out
 }
 
 var compiledSchema = sync.OnceValues(func() (*jsonschema.Schema, error) {

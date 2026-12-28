@@ -1,11 +1,12 @@
 // Import (task 36; 2.3–2.6, 2.8, 2.14): a competition file, or a CSV mapped
-// to fields and turned into one; the check; the preview with field-level
-// changes, errors with their source rows, and conflicts resolved as "same
-// record" or "different record"; nothing changes until confirmed. The first
-// import into a competition with no records is previewed as counts by record
-// type, not as a row for each record it creates. The page is the steps in
-// their order (2.3): the file, its columns when it is a CSV, the check and
-// the preview, the apply, and where to go next.
+// to fields and turned into one; the check, which is made as soon as there
+// is a competition file; the preview with field-level changes, errors with
+// their source rows, and conflicts resolved as "same record" or "different
+// record"; nothing changes until confirmed. The first import into a
+// competition with no records is previewed as counts by record type, not as
+// a row for each record it creates. The page is the steps in their order
+// (2.3): the file, its columns when it is a CSV, the check and the preview,
+// the apply, and where to go next.
 import { useState } from 'preact/hooks';
 import { t } from '../../../shared/i18n';
 import { saveBlob } from '../../../shared/net';
@@ -29,8 +30,6 @@ export function ImportPage() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState('');
   const [error, setError] = useState('');
-  // The source is in sight until a file is chosen: pasting one is the other way to give it.
-  const [showSource, setShowSource] = useState(true);
   // CSV
   const [csvRows, setCsvRows] = useState<string[][] | null>(null);
   const [mapping, setMapping] = useState<Field[]>([]);
@@ -42,12 +41,12 @@ export function ImportPage() {
     const r = new FileReader();
     r.onload = () => {
       const text = String(r.result || '');
-      setFileName(f.name); setPreview(null); setCheckProblems(null); setDone(''); setError(''); setShowSource(false);
+      setFileName(f.name); setPreview(null); setCheckProblems(null); setDone(''); setError('');
       if (/\.csv$/i.test(f.name)) {
         const rows = parseCSV(text);
         setCsvRows(rows); setMapping(proposeMapping(rows[0] || [])); setSource('');
       } else {
-        setCsvRows(null); setSource(text);
+        setCsvRows(null); setSource(text); void check(text);
       }
     };
     r.readAsText(f);
@@ -57,13 +56,13 @@ export function ImportPage() {
     if (!csvRows) return;
     const [id, version] = csvOpts.ruleset.split('/');
     const out = buildFile(csvRows, mapping, { ringKey: csvOpts.ringKey, ringName: csvOpts.ringName, rulesetID: id, rulesetVersion: Number(version), source: fileName, byRow: true });
-    setSource(out.yaml); setCsvProblems(out.problems); setPreview(null); setCheckProblems(null);
+    setSource(out.yaml); setCsvProblems(out.problems); setPreview(null); void check(out.yaml);
   };
 
   // A check that could not be made is an error, never a file without problems.
-  const check = async () => {
+  const check = async (file: string) => {
     setBusy(true); setError(''); setCheckProblems(null);
-    const r = await api<{ problems: { Record: string; Key: string; Path: string; Message: string; Line: number }[]; error?: string }>('POST', '/api/check', { source });
+    const r = await api<{ problems: { Record: string; Key: string; Path: string; Message: string; Line: number }[]; error?: string }>('POST', '/api/check', { source: file });
     setBusy(false);
     if (!r.ok) { setError(r.data.error || 'refused'); return; }
     setCheckProblems(r.data.problems || []);
@@ -97,13 +96,10 @@ export function ImportPage() {
         <h2>{t('org.import.step.file', { n: ++n })}</h2>
         <p class="muted">{t('org.import.text')}</p>
         <div class="row-fields">
-          <input type="file" accept=".yaml,.yml,.csv,.txt" onChange={(e) => { const f = e.currentTarget.files![0]; if (f) load(f); }} data-testid="import-file" />
+          {/* Emptied when it is opened, so that the same file, corrected, can be chosen again. */}
+          <input type="file" accept=".yaml,.yml,.csv,.txt" disabled={busy} onClick={(e) => { e.currentTarget.value = ''; }} onChange={(e) => { const f = e.currentTarget.files![0]; if (f) load(f); }} data-testid="import-file" />
           <span class="muted">{fileName}</span>
         </div>
-        <details class="import-source" open={showSource} onToggle={(e) => setShowSource((e.target as HTMLDetailsElement).open)} data-testid="import-source-fold">
-          <summary>{t('org.import.source.edit')}</summary>
-          <textarea value={source} onInput={(e) => { setSource(e.currentTarget.value); setPreview(null); setCheckProblems(null); }} rows={10} data-testid="import-source" spellcheck={false} aria-label={t('org.import.source')} />
-        </details>
       </section>
 
       {csvRows ? (
@@ -131,7 +127,7 @@ export function ImportPage() {
               <select value={csvOpts.ruleset} onChange={(e) => setCsvOpts({ ...csvOpts, ruleset: e.currentTarget.value })} data-testid="csv-ruleset">
                 {rulesets.map((r) => <option key={r.id + r.version} value={`${r.id}/${r.version}`}>{r.name} ({r.id} v{r.version})</option>)}
               </select></FormField>
-            <Button kind="primary" onClick={convert} testid="csv-convert">{t('org.import.csv.convert')}</Button>
+            <Button kind="primary" disabled={busy} onClick={convert} testid="csv-convert">{t('org.import.csv.convert')}</Button>
             {source ? <Button onClick={downloadYAML} testid="import-download">{t('org.import.download')}</Button> : null}
           </div>
           {source ? <p class="ok" data-testid="csv-converted">{t('org.import.csv.converted')}</p> : null}
@@ -142,7 +138,6 @@ export function ImportPage() {
       <section class={'card' + (source.trim() ? '' : ' waiting')} data-testid="import-step-check">
         <h2>{t('org.import.step.check', { n: ++n })}</h2>
         <div class="row-fields">
-          <Button disabled={!source.trim() || busy} onClick={() => void check()} testid="import-check">{t('org.import.check')}</Button>
           <Button kind="primary" disabled={!source.trim() || busy || !online()} onClick={() => void plan()} testid="import-preview">{t('org.import.preview')}</Button>
           {!source.trim() ? <span class="muted">{t(csvRows ? 'org.import.waits.convert' : 'org.import.waits.file')}</span> : null}
         </div>

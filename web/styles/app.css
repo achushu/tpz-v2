@@ -814,8 +814,8 @@ body.organizer { font-size: 15px; }
 .board select.place { min-height: 0; padding: 2px 4px; }
 .choice { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .choice input[type="search"] { width: 14em; }
-.import-source summary { cursor: pointer; color: var(--muted); margin: 8px 0; }
-.import-source textarea { width: 100%; }
+.source-fold summary { cursor: pointer; color: var(--muted); margin: 8px 0; }
+.source-fold textarea { width: 100%; }
 .card.waiting h2 { color: var(--muted); }
 .ready-steps { list-style: none; margin: 8px 0; padding: 0; }
 .ready-step { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 7px 0; border-top: 1px solid var(--line); }

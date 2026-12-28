@@ -159,7 +159,8 @@ func (g *Server) serveImportApply(w http.ResponseWriter, r *http.Request) {
 }
 
 // serveCheck validates a file against the open competition without
-// importing it (2.14): the problems with record, field and reason (2.5).
+// importing it (2.14): the problems with record, field and reason (2.5), a
+// cause that several records share stated once.
 func (g *Server) serveCheck(w http.ResponseWriter, r *http.Request) {
 	var req importRequest
 	if !readBody(w, r, &req) {
@@ -175,7 +176,7 @@ func (g *Server) serveCheck(w http.ResponseWriter, r *http.Request) {
 		Line, Column               int
 	}
 	out := make([]problem, 0, len(problems))
-	for _, p := range problems {
+	for _, p := range problems.Summary() {
 		out = append(out, problem{Record: p.Record, Key: p.Key, Path: p.Path, Message: p.Message, Line: p.Line, Column: p.Column})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"problems": out})

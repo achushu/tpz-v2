@@ -1,15 +1,15 @@
-// The organizer application's consolidations: the rulesets under the events
-// board (3.3), a ring's finish times, breaks and schedule on its card of the
-// operations view (26.1, 26.7) with the statistics left on the Timing page
-// (26.8), one list of the relays shown where they are watched and where
-// their keys are managed (25.5, 25.14), and a tab of the results page named
-// by the address.
+// The organizer application's consolidations: the rulesets on the
+// competition's own page (3.3), a ring's finish times, breaks and schedule
+// on its card of the operations view (26.1, 26.7) with the statistics left
+// on the Timing page (26.8), one list of the relays shown where they are
+// watched and where their keys are managed (25.5, 25.14), and a tab of the
+// results page named by the address.
 import { test, expect } from '@playwright/test';
-import { Server, joinInfo, openAdmin } from './server';
+import { Server, joinInfo, minutesApart, openAdmin } from './server';
 
 const laptop = { width: 1366, height: 768 };
 
-test('organizer: rulesets with the events, timing on the ring cards, one relay list', async ({ browser }) => {
+test('organizer: rulesets with the competition, timing on the ring cards, one relay list', async ({ browser }) => {
   test.setTimeout(120_000);
   const server = new Server(18210);
   const context = await browser.newContext({ viewport: laptop });
@@ -20,19 +20,24 @@ test('organizer: rulesets with the events, timing on the ring cards, one relay l
     const rings = (await joinInfo(server.url)).rings;
     const ring1 = rings.find((r) => r.name === 'Ring 1')!;
 
-    // ---- the rulesets are a part of the events page; their old address opens it there ----
+    // ---- the rulesets are a part of the competition's page, which the events page leads to; adding one is folded away ----
     await expect(page.getByTestId('nav-rulesets')).toHaveCount(0);
     await page.getByTestId('nav-events').click();
     await expect(page.getByTestId('events')).toBeVisible();
-    await expect(page.getByTestId('rulesets').getByTestId('ruleset-uswu-ten-point-2')).toContainText('shipped');
+    await expect(page.getByTestId('rulesets')).toHaveCount(0);
     await page.getByTestId('to-rulesets').click();
     await expect(page).toHaveURL(/#rulesets$/);
-    await expect(org).toHaveAttribute('data-page', 'events');
-    await expect(page.getByTestId('ruleset-source')).toBeInViewport();
+    await expect(org).toHaveAttribute('data-page', 'setup');
+    await expect(page.getByTestId('ruleset-uswu-ten-point-2')).toContainText('shipped');
+    await expect(page.getByTestId('ruleset-uswu-ten-point-2')).toBeInViewport();
     await page.reload();
-    await expect(org).toHaveAttribute('data-page', 'events');
-    await expect(page.getByTestId('nav-events')).toHaveClass(/on/);
-    await expect(page.getByTestId('ruleset-source')).toBeInViewport();
+    await expect(org).toHaveAttribute('data-page', 'setup');
+    await expect(page.getByTestId('nav-setup')).toHaveClass(/on/);
+    await expect(page.getByTestId('address')).toBeVisible();
+    await expect(page.getByTestId('ruleset-uswu-ten-point-2')).toBeInViewport();
+    await expect(page.getByTestId('ruleset-source')).toBeHidden();
+    await page.getByTestId('ruleset-add-fold').locator('summary').click();
+    await expect(page.getByTestId('ruleset-source')).toBeVisible();
 
     // ---- the Timing page keeps the settings and the statistics, and leads to the ring cards ----
     await page.getByTestId('nav-timing').click();
@@ -56,6 +61,7 @@ test('organizer: rulesets with the events, timing on the ring cards, one relay l
     await expect(schedule.locator('table').first()).toBeVisible();
     await expect(schedule).toContainText('typical for ');
     const finish = await timed.getByTestId('ring-finish').textContent();
+    const movedBy = async () => minutesApart((await timed.getByTestId('ring-finish').textContent())!, finish!);
     await expect(timed.getByTestId('break-form')).toHaveCount(0);
     await timed.getByTestId('break-new').click();
     await expect(timed.getByTestId('break-add')).toBeDisabled();
@@ -67,12 +73,12 @@ test('organizer: rulesets with the events, timing on the ring cards, one relay l
     await expect(timed.getByTestId('break-form')).toHaveCount(0);
     // The break is the ring's alone, and the ring's finish moves by it (26.7).
     await expect(page.getByTestId('ops-ring-ring-2').getByTestId('break')).toHaveCount(0);
-    await expect(timed.getByTestId('ring-finish')).not.toHaveText(finish!);
+    await expect.poll(movedBy).toBeGreaterThan(1);
     // The schedule the organizer opened stays open while the card is drawn again.
     await expect(schedule.locator('table').first()).toBeVisible();
     await timed.getByTestId('break-remove').click();
     await expect(timed.getByTestId('break')).toHaveCount(0);
-    await expect(timed.getByTestId('ring-finish')).toHaveText(finish!);
+    await expect.poll(movedBy).toBeLessThanOrEqual(1);
 
     // ---- a device is put in a seat with the same control on both pages ----
     await page.getByTestId('nav-rings').click();

@@ -423,7 +423,7 @@ func (m *Model) BuildManageView(q DB) (*ManageView, error) {
 
 // ManageRulesets lists the ruleset versions an event may reference, each with
 // its name, whether it allows pairing, whether it has difficulty and whether it
-// was shipped with the program: the manage view's list, and the rulesets page's.
+// was shipped with the program: the manage view's list, and the one of /api/rulesets.
 func (m *Model) ManageRulesets(q DB) []ManageRuleset {
 	var out []ManageRuleset
 	for _, ref := range m.rulesets.Refs(q) {

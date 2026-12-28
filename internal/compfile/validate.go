@@ -56,6 +56,13 @@ func (v *validator) add(record, key, path, format string, args ...any) {
 	v.ps = append(v.ps, Problem{Problem: yamldoc.Problem{Path: path, Message: msg}, Record: record, Key: key})
 }
 
+// lacks adds the problem of a record that refers to something that is not
+// there, which other records may refer to as well.
+func (v *validator) lacks(record, key, path, format string, args ...any) {
+	v.add(record, key, path, format, args...)
+	v.ps[len(v.ps)-1].Cause = fmt.Sprintf(format, args...)
+}
+
 func (v *validator) fail(err error) {
 	v.ps = append(v.ps, Problem{Problem: yamldoc.Problem{Message: "checking against the competition: " + err.Error()}})
 }
@@ -103,13 +110,13 @@ func (v *validator) run() {
 			if err != nil {
 				v.fail(err)
 			} else if !ok {
-				v.add("event", key, path+".ring", "ring %q is neither in this file nor in the competition", e.Ring)
+				v.lacks("event", key, path+".ring", "ring %q is neither in this file nor in the competition", e.Ring)
 			}
 		}
 		def := v.ruleset(e.Ruleset, "event", key, path+".ruleset")
 		if def != nil {
 			if e.Style != "" && len(def.StyleGroups) > 0 && def.StyleGroupOf(e.Style) == "" {
-				v.add("event", key, path+".style", "ruleset %s has no style %q (it has %s)", e.Ruleset, e.Style, strings.Join(styles(def), ", "))
+				v.lacks("event", key, path+".style", "ruleset %s has no style %q (it has %s)", e.Ruleset, e.Style, strings.Join(styles(def), ", "))
 			}
 			if e.Pairing != nil && *e.Pairing && !def.Pairing {
 				v.add("event", key, path+".pairing", "ruleset %s does not allow paired routines", e.Ruleset)
@@ -138,7 +145,7 @@ func (v *validator) run() {
 			if err != nil {
 				v.fail(err)
 			} else if !ok {
-				v.add("entry", key, path+".competitor", "competitor %q is neither in this file nor in the competition", en.Competitor)
+				v.lacks("entry", key, path+".competitor", "competitor %q is neither in this file nor in the competition", en.Competitor)
 			}
 		}
 		var ref domain.RulesetRef
@@ -152,7 +159,7 @@ func (v *validator) run() {
 				v.fail(err)
 				continue
 			case ex == nil:
-				v.add("entry", key, path+".event", "event %q is neither in this file nor in the competition", en.Event)
+				v.lacks("entry", key, path+".event", "event %q is neither in this file nor in the competition", en.Event)
 				continue
 			}
 			ref, style = ex.Ruleset, ex.Style
@@ -179,7 +186,7 @@ func (v *validator) run() {
 func (v *validator) ruleset(ref domain.RulesetRef, record, key, path string) *ruleset.Definition {
 	if def, seen := v.rulesets[ref]; seen {
 		if def == nil {
-			v.add(record, key, path, "ruleset %s is not loaded", ref)
+			v.lacks(record, key, path, "ruleset %s is not loaded", ref)
 		}
 		return def
 	}
@@ -190,7 +197,7 @@ func (v *validator) ruleset(ref domain.RulesetRef, record, key, path string) *ru
 	}
 	v.rulesets[ref] = def
 	if def == nil {
-		v.add(record, key, path, "ruleset %s is not loaded", ref)
+		v.lacks(record, key, path, "ruleset %s is not loaded", ref)
 	}
 	return def
 }
@@ -223,7 +230,7 @@ func (v *validator) checkLabel(record, key, path, category, value string) {
 			return
 		}
 	}
-	v.add(record, key, path, "%s %q is not in the file's %s labels", category, value, category)
+	v.lacks(record, key, path, "%s %q is not in the file's %s labels", category, value, category)
 }
 
 func styles(def *ruleset.Definition) []string {

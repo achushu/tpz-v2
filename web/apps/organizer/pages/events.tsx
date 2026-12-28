@@ -5,9 +5,8 @@
 // entries added, moved, reordered, withdrawn and reinstated, their
 // declarations corrected (9.5); split and merge as create plus move
 // (design §7). Every change is live and the current routine is guarded
-// (13.3, 13.4); every change can be undone (13.9). The rulesets the
-// events are given stand under the board (3.3–3.6). The address can name an
-// event by its key (`#events/adv-cq`), which opens its card (20.14).
+// (13.3, 13.4); every change can be undone (13.9). The address
+// can name an event by its key (`#events/adv-cq`), which opens its card (20.14).
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { t } from '../../../shared/i18n';
@@ -23,7 +22,6 @@ import type { Guarded } from '../entry';
 import { clock, lasting, useTiming } from '../timingdata';
 import { PlannedStart, RingFinish } from '../ringtimes';
 import { CompetitorChoice } from '../choice';
-import { Rulesets } from './rulesets';
 
 /** A place among siblings, as the server takes one; none is the last. */
 type Place = { before: string } | { after: string };
@@ -91,7 +89,7 @@ function useMoved(events: ManageEvent[]): (id: string) => string {
 
 /**
  * `part` is what the address names after the page: an event's key, whose card
- * is opened and brought into view, or `rulesets` for the part under the board.
+ * is opened and brought into view.
  */
 export function EventsPage(props: { part?: string }) {
   const s = useStore(state);
@@ -102,14 +100,14 @@ export function EventsPage(props: { part?: string }) {
   const moved = useMoved(events);
   const [newRing, setNewRing] = useState('');
   const [newEvent, setNewEvent] = useState<{ ring: string; name: string; ruleset: string; style: string } | null>(null);
-  const named = props.part && props.part !== 'rulesets' ? events.find((e) => e.key === props.part) : undefined;
+  const named = props.part ? events.find((e) => e.key === props.part) : undefined;
   // The event whose edit card is open; the card sits under its row.
   const [selected, setSelected] = useState(named ? named.id : '');
   const [moving, setMoving] = useState('');
   const [showRetired, setShowRetired] = useState(!!named && named.status !== 'active');
   // Another event named while the page is open is opened as the first was.
   useEffect(() => { if (named) { setSelected(named.id); if (named.status !== 'active') setShowRetired(true); } }, [named && named.id]);
-  useScrollTo(props.part === 'rulesets' ? 'rulesets' : named ? 'event-' + named.key : '');
+  useScrollTo(named ? 'event-' + named.key : '');
 
   // An event moved in its ring's order or to another ring's (13.2).
   const moveEvent = (e: ManageEvent, to: { ring?: string; place?: Place }) => {
@@ -145,7 +143,6 @@ export function EventsPage(props: { part?: string }) {
             detail={(e) => <EventDetail key={e.id} event={e} rings={rings} rulesets={m.rulesets || []} labels={m.labels} competitors={m.competitors || []} events={events} clashes={clashes} moved={moved} guarded={guarded} onRing={(ring) => moveEvent(e, { ring })} onClose={() => setSelected('')} />} />
         ))}
       </section>
-      <Rulesets />
       {newEvent ? (
         <Modal form onClose={() => setNewEvent(null)} testid="event-form">
           <h2>{t('org.events.event.new')}</h2>

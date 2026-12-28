@@ -141,15 +141,13 @@ test('organizer: getting ready, import in steps, badges, links between records, 
     await page.getByTestId('nav-import').click();
     await expect(page.getByTestId('import-step-file').locator('h2')).toHaveText('1. The file');
     await expect(page.getByTestId('import-step-check').locator('h2')).toHaveText('2. Check and preview');
-    await expect(page.getByTestId('import-source')).toBeVisible();
-    await expect(page.getByTestId('import-check')).toBeDisabled();
+    await expect(page.getByTestId('import-preview')).toBeDisabled();
     const csv = join(tmpdir(), 'tpz-e2e-flow.csv');
     writeFileSync(csv, 'First Name,Last Name,Gender,Experience,Event,School\nTessa,Varga,Female,Beginner,Beginner Nanquan,Jade Crane\n');
     await page.getByTestId('import-file').setInputFiles(csv);
-    // A CSV has a step of its own, above the check it feeds; the source folds away.
+    // A CSV has a step of its own, above the check it feeds.
     await expect(page.getByTestId('csv-mapping').locator('h2')).toHaveText('2. Map the columns');
     await expect(page.getByTestId('import-step-check').locator('h2')).toHaveText('3. Check and preview');
-    await expect(page.getByTestId('import-source')).toBeHidden();
     await expect(page.getByTestId('import-step-check')).toContainText('Map the columns and convert first.');
     expect(await page.evaluate(() => {
       const top = (id: string) => document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect().top;
@@ -158,9 +156,8 @@ test('organizer: getting ready, import in steps, badges, links between records, 
     await page.getByTestId('csv-ring').fill('Ring 2');
     await page.getByTestId('csv-convert').click();
     await expect(page.getByTestId('csv-converted')).toBeVisible();
-    await expect(page.getByTestId('import-source')).toHaveValue(/format: tpz-competition/);
-    await page.getByTestId('import-source-fold').locator('summary').click();
-    await expect(page.getByTestId('import-source')).toBeVisible();
+    // What was made of it is checked at once.
+    await expect(page.getByTestId('check-result')).toContainText('no problems');
     await page.getByTestId('import-preview').click();
     await expect(page.getByTestId('preview').locator('h2')).toHaveText('4. Apply');
     await page.getByTestId('import-apply').click();

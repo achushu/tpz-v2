@@ -183,3 +183,16 @@ export async function when<T>(read: () => Promise<T>, ok: (value: T) => boolean,
   await expect.poll(async () => ok(value = await read()), { message: 'waiting for ' + what }).toBe(true);
   return value;
 }
+
+/**
+ * How many minutes lie between the times of day two texts show ("starts 04:28 AM · 12 min"),
+ * past midnight too. An estimate counts from now, so one that is back where it was may read a
+ * minute later than it did: compare it with this, never as text.
+ */
+export function minutesApart(a: string, b: string): number {
+  const [x, y] = [a, b].map((text) => {
+    const [, h, m, half] = text.match(/(\d+):(\d+)(?: ([AP]M))?/)!;
+    return (half ? Number(h) % 12 + (half === 'PM' ? 12 : 0) : Number(h)) * 60 + Number(m);
+  });
+  return Math.min(Math.abs(x - y), 24 * 60 - Math.abs(x - y));
+}

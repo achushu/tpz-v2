@@ -87,7 +87,8 @@ device. Nothing it does touches a real competition's location.
 3. Create the competition: name, theme, rings; or import a competition file — the host's spreadsheet
    through the CSV mapping, or a converter's output ([competition-file.md](competition-file.md)).
    The **Import** page is its steps in order: the file, its columns when it is a CSV, the check and
-   the preview, the apply. Until the competition is started, the **Competition** page lists what is
+   the preview, the apply. A file is checked as soon as it is chosen; to correct one, edit it and
+   choose it again. Until the competition is started, the **Competition** page lists what is
    left under *Getting ready* — competitors, events with entries, seats and layouts, the join code,
    the backup location, devices in seats, the readiness check — each step with its state and a link
    to the page where it is done. None of it is required: *Start* works at any time.
