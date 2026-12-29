@@ -42,7 +42,7 @@ export function GettingReady(props: { manage: ManageView }) {
       <p class="muted">{t('org.ready.text')}</p>
       <ol class="ready-steps">
         <Step id="roster" done={is(competitors > 0)} label={t('org.ready.roster')} detail={t('org.ready.roster.detail', { n: competitors })}>
-          <a href="#import">{t('org.nav.import')}</a> · <a href="#roster">{t('org.nav.roster')}</a>
+          <a href="#import">{t('org.import.title')}</a> · <a href="#roster">{t('org.nav.roster')}</a>
         </Step>
         <Step id="events" done={is(events.length > 0 && empty === 0)} label={t('org.ready.events')}
           detail={t('org.ready.events.detail', { events: events.length, rings: rings.length }) + (empty ? ' · ' + t('org.ready.events.empty', { n: empty }) : '')}>
@@ -53,10 +53,11 @@ export function GettingReady(props: { manage: ManageView }) {
           {unseated.length ? unseated.map((r, i) => [i ? ' · ' : '', <a key={r.id} href={'#rings/' + r.key}>{r.name}</a>]) : <a href="#rings">{t('org.nav.rings')}</a>}
         </Step>
         <Step id="join-code" done={settings.join_code ? 'yes' : 'optional'} label={t('org.ready.join_code')} detail={t(settings.join_code ? 'org.ready.set' : 'org.ready.join_code.none')}>
-          <a href="#rings">{t('org.nav.rings')}</a>
+          <a href="#settings/join-code">{t('org.nav.settings')}</a>
         </Step>
-        <Step id="backup" done={is(!!settings.backup_location)} label={t('org.ready.backup')} detail={settings.backup_location ? String(settings.backup_location) : t('org.ready.backup.none')}>
-          <a href="#system">{t('org.nav.system')}</a>
+        {/* Backups are on until the location is emptied, but until one is set they are on the disk they are to guard against (17.5). */}
+        <Step id="backup" done={settings.backup_location === undefined ? 'optional' : is(settings.backup_location !== '')} label={t('org.ready.backup')} detail={settings.backup_location === undefined ? t('org.ready.backup.default') : String(settings.backup_location) || t('org.ready.backup.none')}>
+          <a href="#settings/backups">{t('org.nav.settings')}</a>
         </Step>
         <Step id="devices" done={is(seats.length > 0 && held === seats.length)} label={t('org.ready.devices')} detail={t('org.ready.devices.detail', { held, seats: seats.length })}>
           <a href="#rings">{t('org.nav.rings')}</a> · <a href="#ops/devices">{t('org.ops.tab.devices')}</a>

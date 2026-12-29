@@ -18,8 +18,8 @@ The relay works on a public network with no internet at all, such as a venue gue
 | Relay program | fetches `http://<server LAN address>:8081/feed` every 2 s with its key | serves viewers on `http://<interface B address>:8082/` |
 | Attendees' phones | not connected | open the relay's address, no login |
 
-1. On the organizer laptop, open the organizer application, **Results → Public results and feed**: turn the
-   public feed on, choose how names appear, and issue a relay key with a name for this relay. The key is
+1. On the organizer laptop, open the organizer application, **Settings → Public results**: turn the
+   public feed on, choose how names appear, and save; under *Relay keys* issue a key with a name for this relay. The key is
    shown once; copy it to the relay host only (25.5). Revoke it there if it leaks.
 2. Start the server with the feed bound to its LAN address, so the feed is never offered on another
    interface: `tpz serve -location <folder> -feed-listen 10.0.0.5:8081` (replace with the server's LAN
@@ -155,6 +155,6 @@ release candidate serves 500 simulated viewers (2,500 requests) from one relay i
 The feed's revision moves only when what the public sees does, so between published results the phones
 download nothing. When it does move, every phone asks for the new copy within one interval: the relay
 compresses it once and sends that to all of them (about a tenth of its size at capacity), and the
-page's files the same way. The organizer can turn this off on **System → Compression** in the organizer
+page's files the same way. The organizer can turn this off on **Settings → Compression** in the organizer
 application ("Compress the feed and what relays send") if a public network or a phone turns out not to
 take it; the relay follows with its next fetch, and compresses again whenever it is started.

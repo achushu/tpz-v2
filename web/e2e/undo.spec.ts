@@ -177,15 +177,16 @@ test('a score is held for the undo window: Undo takes it back, and a routine tha
     await signIn(org);
     await expect(org.getByTestId('organizer')).toBeVisible();
     await expect(org.getByTestId('connection')).toHaveAttribute('data-state', 'connected', { timeout: 15_000 });
+    await org.getByTestId('nav-settings').click();
     const setting = org.getByTestId('setting-score-undo');
     await expect(setting).toHaveValue('5');
     // A whole number of seconds from 0 to 10: anything else is not saved.
     for (const bad of ['11', '2.5', '-1', '']) {
       await setting.fill(bad);
-      await expect(org.getByTestId('setting-score-undo-save')).toBeDisabled();
+      await expect(org.getByTestId('judging-settings-save')).toBeDisabled();
     }
     await setting.fill('0');
-    await org.getByTestId('setting-score-undo-save').click();
+    await org.getByTestId('judging-settings-save').click();
     await expect(b4.getByTestId('score')).toHaveAttribute('data-undo', '0');
     await typeScore(b4, '270', '2.70');
     await b4.getByTestId('submit').click();

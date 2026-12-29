@@ -13,7 +13,7 @@ import { Server, joinInfo, openAdmin } from './server';
 
 const laptop = { width: 1366, height: 768 };
 
-test('organizer: getting ready, import in steps, badges, links between records, search and direct moves', async ({ browser }) => {
+test('organizer: getting ready, the import, badges, links between records, search and direct moves', async ({ browser }) => {
   test.setTimeout(240_000);
   const server = new Server(18213);
   const context = await browser.newContext({ viewport: laptop });
@@ -34,20 +34,27 @@ test('organizer: getting ready, import in steps, badges, links between records, 
     await expect(ready.getByTestId('ready-seats')).toHaveAttribute('data-done', 'no');
     await expect(ready.getByTestId('ready-seats')).toContainText('to set up: Ring 2');
     await expect(ready.getByTestId('ready-join-code')).toHaveAttribute('data-done', 'optional');
-    await expect(ready.getByTestId('ready-backup')).toHaveAttribute('data-done', 'no');
+    // Backups are on, but on the disk they are to guard against (17.5).
+    await expect(ready.getByTestId('ready-backup')).toHaveAttribute('data-done', 'optional');
+    await expect(ready.getByTestId('ready-backup')).toContainText("on this machine's disk");
     await expect(ready.getByTestId('ready-devices')).toContainText('0 of 12 seats');
     await expect(ready.getByTestId('ready-readiness').locator('.ready-detail')).toHaveText(/\S/);
     await ready.getByTestId('ready-seats').getByRole('link', { name: 'Ring 2' }).click();
     await expect(page).toHaveURL(/#rings\/ring-2$/);
     await expect(page.getByTestId('seats-ring-2')).toBeInViewport();
-    // A join code set there closes its step.
+    // A join code set closes its step, which leads to it.
+    await page.getByTestId('nav-setup').click();
+    await ready.getByTestId('ready-join-code').getByRole('link').click();
+    await expect(page).toHaveURL(/#settings\/join-code$/);
     await page.getByTestId('join-code').fill('wushu');
-    await page.getByTestId('join-code-save').click();
+    await page.getByTestId('join-code-card-save').click();
+    await expect(page.getByTestId('join-code-card')).toHaveAttribute('data-unsaved', 'no');
     await page.getByTestId('nav-setup').click();
     await expect(ready.getByTestId('ready-join-code')).toHaveAttribute('data-done', 'yes');
-    await page.getByTestId('nav-rings').click();
+    await page.getByTestId('nav-settings').click();
     await page.getByTestId('join-code').fill('');
-    await page.getByTestId('join-code-save').click();
+    await page.getByTestId('join-code-card-save').click();
+    await expect(page.getByTestId('join-code-card')).toHaveAttribute('data-unsaved', 'no');
 
     // ---- a device in a seat is counted, and its actions open under its own row ----
     const device = await tablet.newPage();
@@ -91,8 +98,10 @@ test('organizer: getting ready, import in steps, badges, links between records, 
     await expect(form.getByTestId('form-entered')).toContainText('Intermediate Taijiquan');
     await expect(form.getByTestId('enter-s-204').locator('option', { hasText: 'Intermediate Taijiquan' })).toHaveCount(0);
     await expect(form.getByTestId('form-team')).toHaveValue('Not saved yet');
-    await page.keyboard.press('Escape');
+    // What is not saved is asked about before the link is followed (20.19).
     await nora.getByTestId('entered-int-ds').click();
+    await expect(page.getByTestId('leave-cards').locator('li')).toHaveCount(1);
+    await page.getByTestId('leave-go').click();
     await expect(page).toHaveURL(/#events\/int-ds$/);
     await expect(org).toHaveAttribute('data-page', 'events');
     const detail = page.getByTestId('event-detail-int-ds');
@@ -102,9 +111,10 @@ test('organizer: getting ready, import in steps, badges, links between records, 
     const board = page.getByTestId('event-int-ds');
     await board.getByTestId('event-number').click();
     await expect(detail).toHaveCount(0);
-    await board.getByTestId('event-move').click();
-    await page.getByTestId('move-dialog').getByRole('button', { name: 'Cancel' }).click();
+    await board.getByTestId('event-up').click();
+    await expect(page.getByTestId('undo')).toContainText('move of');
     await expect(detail).toHaveCount(0);
+    await page.getByTestId('undo').click();
     await board.getByTestId('event-start').click();
     await expect(detail).toBeVisible();
 
@@ -137,29 +147,26 @@ test('organizer: getting ready, import in steps, badges, links between records, 
     await page.getByTestId('merge-dialog').getByTestId('confirm-no').click();
     await expect(page.getByTestId('competitor-s-311')).toBeVisible();
 
-    // ---- import: the steps in their order, numbered as they stand ----
-    await page.getByTestId('nav-import').click();
-    await expect(page.getByTestId('import-step-file').locator('h2')).toHaveText('1. The file');
-    await expect(page.getByTestId('import-step-check').locator('h2')).toHaveText('2. Check and preview');
-    await expect(page.getByTestId('import-preview')).toBeDisabled();
+    // ---- import: one card, which grows by what the file needs ----
+    // It is on the competition's own page, the file alone until one is chosen.
+    await page.goto(server.url + '/admin#import');
+    await expect(org).toHaveAttribute('data-page', 'setup');
+    const card = page.getByTestId('import');
+    await expect(card.locator('h2')).toHaveText('Import Competition');
+    await expect(card.getByTestId('import-file')).toBeInViewport();
+    await expect(card.getByTestId('preview')).toHaveCount(0);
     const csv = join(tmpdir(), 'tpz-e2e-flow.csv');
     writeFileSync(csv, 'First Name,Last Name,Gender,Experience,Event,School\nTessa,Varga,Female,Beginner,Beginner Nanquan,Jade Crane\n');
     await page.getByTestId('import-file').setInputFiles(csv);
-    // A CSV has a step of its own, above the check it feeds.
-    await expect(page.getByTestId('csv-mapping').locator('h2')).toHaveText('2. Map the columns');
-    await expect(page.getByTestId('import-step-check').locator('h2')).toHaveText('3. Check and preview');
-    await expect(page.getByTestId('import-step-check')).toContainText('Map the columns and convert first.');
-    expect(await page.evaluate(() => {
-      const top = (id: string) => document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect().top;
-      return top('import-step-file') < top('csv-mapping') && top('csv-mapping') < top('import-step-check');
-    })).toBe(true);
+    // A CSV has its columns to map before there is anything to preview.
+    await expect(card.getByTestId('csv-mapping').locator('h3')).toHaveText('Map the columns');
+    await expect(card.getByTestId('preview')).toHaveCount(0);
     await page.getByTestId('csv-ring').fill('Ring 2');
     await page.getByTestId('csv-convert').click();
     await expect(page.getByTestId('csv-converted')).toBeVisible();
-    // What was made of it is checked at once.
-    await expect(page.getByTestId('check-result')).toContainText('no problems');
-    await page.getByTestId('import-preview').click();
-    await expect(page.getByTestId('preview').locator('h2')).toHaveText('4. Apply');
+    // What was made of it is checked and previewed at once.
+    await expect(card.getByTestId('check-result')).toContainText('no problems');
+    await expect(card.getByTestId('preview').locator('h3')).toHaveText('Preview');
     await page.getByTestId('import-apply').click();
     await expect(page.getByTestId('import-done')).toContainText('created');
     await page.getByTestId('import-next').getByRole('link', { name: 'Roster' }).click();

@@ -1,16 +1,18 @@
 // Seats, layouts and judge assignment (task 40; 4.2, 4.3, 4.5, 4.14): seat
 // counts per ring, judge names, layouts per ruleset edited and reset to the
-// proposal, a device put in a seat now or at the next event, the join code,
-// and the per-seat scannable codes on screen and printable. The devices
-// standing by are on each ring's card of the operations view.
-import { useEffect, useState } from 'preact/hooks';
+// proposal, a device put in a seat now or at the next event, and the per-seat
+// scannable codes on screen and printable. The join code is a setting, and the
+// devices standing by are on each ring's card of the operations view.
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { t, textOr } from '../../../shared/i18n';
-import { useDraft, useStore } from '../../../shared/store';
-import { Button, Field, Modal, seatLabel } from '../../../shared/ui';
-import type { Layout, ManageRing } from '../../../shared/orgtypes';
+import { useStore } from '../../../shared/store';
+import { Button, Modal, seatLabel } from '../../../shared/ui';
+import type { HealthStatus, Layout, ManageRing } from '../../../shared/orgtypes';
 import type { Seat } from '../../../shared/types';
-import { command, deviceLabel, picture, saveSettings, state } from '../org';
+import { command, deviceLabel, discardCards, leave, picture, send, state, unsaved } from '../org';
 import { ReleaseSeat, SeatAssign } from '../assign';
+import { outcome, SaveCard, Setting, together, useCard } from '../setting';
+import type { CardField } from '../setting';
 import { useScrollTo } from '../address';
 
 /** `part` is the key of the ring the address names (`#rings/ring-1`), whose seats are brought into view. */
@@ -19,7 +21,9 @@ export function RingsPage(props: { part?: string }) {
   useScrollTo(props.part ? 'seats-' + props.part : '');
   const m = s.manage!;
   const ops = s.ops!;
-  const rings = (m.rings || []).filter((r) => r.status === 'active');
+  const unsavedCards = Object.keys(useStore(unsaved));
+  // One retired meanwhile stays while something in it is not saved (20.19).
+  const rings = (m.rings || []).filter((r) => r.status === 'active' || unsavedCards.some((id) => id === ringCard(r.id) || id.startsWith(layoutCards(r.id))));
   const devices = m.devices || [];
   const [printing, setPrinting] = useState<ManageRing | null>(null);
   const [shown, setShown] = useState<{ ring: ManageRing; seat: Seat } | null>(null);
@@ -31,40 +35,7 @@ export function RingsPage(props: { part?: string }) {
   if (printing) return <PrintCodes competition={m.competition ? m.competition.name : ''} ring={printing} joinCode={joinCode} onClose={() => setPrinting(null)} />;
   return (
     <div class="page rings" data-testid="rings">
-      <section class="card">
-        <h2>{t('org.rings.join_code')}</h2>
-        <p class="muted">{t('org.rings.join_code.text')}</p>
-        <JoinCode value={joinCode} />
-      </section>
-      {rings.map((r) => (
-        <section class="card" key={r.id} data-testid={'seats-' + r.key} id={'seats-' + r.key}>
-          <div class="row-fields">
-            <h2>{r.name}</h2>
-            <SeatCount ring={r} />
-            <Button onClick={() => setPrinting(r)} testid="seat-codes">{t('org.rings.codes')}</Button>
-          </div>
-          <table class="board" data-testid="seat-table">
-            <thead><tr><th>{t('org.rings.seat')}</th><th>{t('org.rings.judge_name')}</th><th>{t('org.rings.device')}</th><th>{t('org.rings.health')}</th><th /></tr></thead>
-            <tbody>
-              {(r.seats || []).map((x) => (
-                <tr key={x.id} data-testid={'seat-row-' + x.id}>
-                  <td>{seatLabel(x)} <Button class="small" onClick={() => setShown({ ring: r, seat: x })} testid="seat-code">{t('org.rings.code')}</Button></td>
-                  <td>{x.kind === 'judge' ? <JudgeName seat={x} /> : null}</td>
-                  <td>{x.device ? <span data-testid="seat-device">{deviceLabel(x.device)} <small class="muted">{x.device.slice(0, 6)}</small></span> : <span class="muted">{t('org.rings.free')}</span>}</td>
-                  <td>{x.device && health(x.device) ? <span class={'rating ' + health(x.device)!.rating}>{health(x.device)!.connected ? textOr('org.rating.' + health(x.device)!.rating, health(x.device)!.rating) : t('head.disconnected')}</span> : null}</td>
-                  <td>
-                    <SeatAssign seat={x.id} placeholder={t('org.rings.assign')} options={deviceOptions(x)} testids={{ choice: 'assign-device', when: 'assign-when', go: 'assign-go' }} />
-                    {x.device ? <ReleaseSeat seat={x.id} testid="seat-release" /> : null}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <h3>{t('org.rings.layouts')}</h3>
-          {(r.layouts || []).map((l) => <LayoutEditor key={l.ruleset.id + l.ruleset.version} ring={r} layout={l} />)}
-          {(r.layouts || []).length === 0 ? <p class="muted">{t('org.rings.layouts.none')}</p> : null}
-        </section>
-      ))}
+      {rings.map((r) => <RingSeats key={r.id} ring={r} health={health} deviceOptions={deviceOptions} onPrint={() => leave(null, () => setPrinting(r))} onShow={(seat) => setShown({ ring: r, seat })} />)}
       {shown ? <SeatCode ring={shown.ring} seat={shown.seat} joinCode={joinCode} onClose={() => setShown(null)} /> : null}
     </div>
   );
@@ -130,80 +101,115 @@ function SeatCode(props: { ring: ManageRing; seat: Seat; joinCode: string; onClo
   );
 }
 
-function JoinCode(props: { value: string }) {
-  const [v, setV] = useDraft(props.value);
-  return (
-    <div class="row-fields">
-      <input type="text" value={v} onInput={(e) => setV(e.currentTarget.value)} data-testid="join-code" placeholder={t('org.rings.join_code.none')} />
-      <Button disabled={v === props.value} onClick={() => void saveSettings({ join_code: v })} testid="join-code-save">{t('org.setup.save')}</Button>
-    </div>
-  );
-}
+const ringCard = (ring: string) => 'ring-seats:' + ring;
+const layoutCards = (ring: string) => 'layout:' + ring + ':';
 
-function SeatCount(props: { ring: ManageRing }) {
-  const judges = (props.ring.seats || []).filter((x) => x.kind === 'judge').length;
-  const tk = (props.ring.seats || []).some((x) => x.kind === 'timekeeper');
-  const [n, setN] = useDraft(judges);
-  const [hasTK, setTK] = useDraft(tk);
-  return (
-    <span class="row-fields">
-      <Field label={t('org.rings.judges')} inline><input type="number" min={0} max={20} value={n} onInput={(e) => setN(Number(e.currentTarget.value))} data-testid="judge-count" /></Field>
-      <label><input type="checkbox" checked={hasTK} onChange={(e) => setTK(e.currentTarget.checked)} data-testid="timekeeper-seat" /> {t('org.rings.timekeeper')}</label>
-      <Button disabled={n === judges && hasTK === tk} onClick={() => void command('ring.seats', props.ring.id, { ring: props.ring.id, judges: n, timekeeper: hasTK })} testid="seats-save">{t('org.setup.save')}</Button>
-    </span>
-  );
-}
-
-function JudgeName(props: { seat: Seat }) {
-  const [v, setV] = useDraft(props.seat.judge_name || '');
-  return (
-    <span class="row-fields">
-      <input type="text" value={v} onInput={(e) => setV(e.currentTarget.value)} data-testid="judge-name" placeholder={t('org.rings.judge_name')} />
-      {v !== (props.seat.judge_name || '') ? <Button onClick={() => void command('seat.name', props.seat.id, { seat: props.seat.id, name: v })} testid="judge-name-save">{t('org.setup.save')}</Button> : null}
-    </span>
-  );
-}
-
-function LayoutEditor(props: { ring: ManageRing; layout: Layout }) {
-  const l = props.layout;
-  const judges = (props.ring.seats || []).filter((x) => x.kind === 'judge');
-  const [edit, setEdit] = useState<Record<string, string> | null>(null);
-  const panels = Object.keys(l.sizes || {});
-  const current = (n: number) => { const a = l.assignments[String(n)]; return a && a.panel ? a.panel + a.position : ''; };
-  const options = panels.flatMap((p) => Array.from({ length: judges.length }, (_, i) => p + (i + 1)));
-  const save = () => {
-    const assignments: Record<string, { panel?: string; position?: number }> = {};
-    for (const j of judges) {
-      const v = edit![String(j.number)];
-      const m = v ? /^([A-Za-z]+)(\d+)$/.exec(v) : null;
-      assignments[String(j.number)] = m ? { panel: m[1], position: Number(m[2]) } : {};
+/**
+ * A ring's card: how many judges sit at it, its timekeeper's seat and the
+ * judges' names, saved together (20.19), with its layouts, each a card of its
+ * own. A seat that is removed, here or by another organizer, puts back what
+ * else is not saved in the ring, since the judges and their positions are no
+ * longer those it was entered for.
+ */
+function RingSeats(props: { ring: ManageRing; health: (device: string) => HealthStatus | undefined; deviceOptions: (x: Seat) => { value: string; label: string }[]; onPrint: () => void; onShow: (x: Seat) => void }) {
+  const { ring: r, health } = props;
+  const held = useStore(unsaved);
+  const seats = r.seats || [];
+  const judges = seats.filter((x) => x.kind === 'judge');
+  const timekeeper = seats.some((x) => x.kind === 'timekeeper');
+  const card = useCard(ringCard(r.id), r.name, {
+    judges: { label: t('org.rings.judges'), value: String(judges.length), figure: { min: 0, max: 20, whole: true } },
+    timekeeper: { label: t('org.rings.timekeeper'), value: timekeeper },
+    ...Object.fromEntries(judges.map((x): [string, CardField] => ['name:' + x.id, { label: seatLabel(x), value: x.judge_name || '' }])),
+  }, async (changed, v) => {
+    const parts = [];
+    const counts = changed.filter((key) => key === 'judges' || key === 'timekeeper');
+    if (counts.length) {
+      parts.push(outcome(await send('ring.seats', r.id, { ring: r.id, judges: Number(v.judges), timekeeper: v.timekeeper }), counts, t(changed.includes('judges') ? 'org.rings.judges' : 'org.rings.timekeeper')));
+      if (Number(v.judges) < judges.length || (timekeeper && !v.timekeeper)) return together(parts);
     }
-    void command('layout.set', props.ring.id, { ring: props.ring.id, ruleset: l.ruleset, assignments });
-    setEdit(null);
-  };
+    for (const x of judges) {
+      const key = 'name:' + x.id;
+      if (changed.includes(key)) parts.push(outcome(await send('seat.name', x.id, { seat: x.id, name: v[key] }), [key], seatLabel(x)));
+    }
+    return together(parts);
+  });
+  const before = useRef<string[]>([]);
+  useLayoutEffect(() => {
+    const now = seats.map((x) => x.id);
+    if (before.current.some((id) => !now.includes(id))) {
+      card.discard();
+      discardCards(Object.keys(unsaved.get()).filter((id) => id.startsWith(layoutCards(r.id))));
+    }
+    before.current = now;
+  }, [r.seats]);
+  // A layout the ring no longer needs stays while its card is unsaved.
+  const known = useRef(new Map<string, Layout>());
+  const cardOf = (l: Layout) => layoutCards(r.id) + l.ruleset.id + '/' + l.ruleset.version;
+  const needed = new Map((r.layouts || []).map((l): [string, Layout] => [cardOf(l), l]));
+  known.current.forEach((l, id) => { if (held[id] && !needed.has(id)) needed.set(id, l); });
+  known.current = needed;
   return (
-    <div class={`layout ${l.valid ? '' : 'invalid'}`} data-testid={'layout-' + l.ruleset.id}>
+    <SaveCard card={card} testid={'seats-' + r.key} id={'seats-' + r.key} head={<>
+      <Setting card={card} name="judges" testid="judge-count" inline />
+      <Setting card={card} name="timekeeper" testid="timekeeper-seat" />
+      <Button onClick={props.onPrint} testid="seat-codes">{t('org.rings.codes')}</Button>
+    </>}>
+      <table class="board" data-testid="seat-table">
+        <thead><tr><th>{t('org.rings.seat')}</th><th>{t('org.rings.judge_name')}</th><th>{t('org.rings.device')}</th><th>{t('org.rings.health')}</th><th /></tr></thead>
+        <tbody>
+          {seats.map((x) => (
+            <tr key={x.id} data-testid={'seat-row-' + x.id}>
+              <td>{seatLabel(x)} <Button class="small" onClick={() => props.onShow(x)} testid="seat-code">{t('org.rings.code')}</Button></td>
+              <td>{x.kind === 'judge' ? <input type="text" value={String(card.value('name:' + x.id))} onInput={(e) => card.set('name:' + x.id, e.currentTarget.value)} data-testid="judge-name" placeholder={t('org.rings.judge_name')} /> : null}</td>
+              <td>{x.device ? <span data-testid="seat-device">{deviceLabel(x.device)} <small class="muted">{x.device.slice(0, 6)}</small></span> : <span class="muted">{t('org.rings.free')}</span>}</td>
+              <td>{x.device && health(x.device) ? <span class={'rating ' + health(x.device)!.rating}>{health(x.device)!.connected ? textOr('org.rating.' + health(x.device)!.rating, health(x.device)!.rating) : t('head.disconnected')}</span> : null}</td>
+              <td>
+                <SeatAssign seat={x.id} placeholder={t('org.rings.assign')} options={props.deviceOptions(x)} testids={{ choice: 'assign-device', when: 'assign-when', go: 'assign-go' }} />
+                {x.device ? <ReleaseSeat seat={x.id} testid="seat-release" /> : null}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <h3>{t('org.rings.layouts')}</h3>
+      {[...needed].map(([id, l]) => <LayoutCard key={id} id={id} ring={r} judges={judges} layout={l} />)}
+      {needed.size === 0 ? <p class="muted">{t('org.rings.layouts.none')}</p> : null}
+    </SaveCard>
+  );
+}
+
+/** Which judge sits at which position under one ruleset (4.3), saved whole. */
+function LayoutCard(props: { id: string; ring: ManageRing; judges: Seat[]; layout: Layout }) {
+  const { ring: r, layout: l, judges } = props;
+  const name = `${l.ruleset.id} v${l.ruleset.version}`;
+  const panels = Object.keys(l.sizes || {});
+  const positions = panels.flatMap((p) => judges.map((_, i) => p + (i + 1)));
+  const card = useCard(props.id, r.name + ' · ' + name, Object.fromEntries(judges.map((j): [string, CardField] => {
+    const a = l.assignments[String(j.number)];
+    const now = a && a.panel ? a.panel + a.position : '';
+    // A position beyond the judges there are now is still shown as it is.
+    const choices = now && !positions.includes(now) ? positions.concat(now) : positions;
+    return [String(j.number), { label: seatLabel(j), value: now, options: [{ value: '', label: t('shell.standby') }].concat(choices.map((p) => ({ value: p, label: p }))) }];
+  })), async (changed, v) => {
+    const assignments: Record<string, { panel?: string; position?: number }> = {};
+    for (const n of Object.keys(v)) {
+      const m = /^([A-Za-z]+)(\d+)$/.exec(String(v[n]));
+      assignments[n] = m ? { panel: m[1], position: Number(m[2]) } : {};
+    }
+    return outcome(await send('layout.set', r.id, { ring: r.id, ruleset: l.ruleset, assignments }), changed);
+  });
+  return (
+    <SaveCard card={card} testid={'layout-' + l.ruleset.id} class={`layout ${l.valid ? '' : 'invalid'}`} title={null}>
       <div class="row-fields">
-        <strong>{l.ruleset.id} v{l.ruleset.version}</strong>
+        <strong>{name}</strong>
         <small class="muted">{l.edited ? t('org.rings.layout.edited') : t('org.rings.layout.proposed')} · {panels.map((p) => `${p}: ${l.sizes[p]}`).join(', ')}</small>
         {!l.valid ? <span class="bad" data-testid="layout-invalid">{(l.problems || []).join('; ')}</span> : <span class="ok">{t('org.rings.layout.valid')}</span>}
-        {!edit ? <Button onClick={() => { const e: Record<string, string> = {}; for (const j of judges) e[String(j.number)] = current(j.number!); setEdit(e); }} testid="layout-edit">{t('org.edit')}</Button> : null}
-        {l.edited ? <Button onClick={() => void command('layout.reset', props.ring.id, { ring: props.ring.id, ruleset: l.ruleset })} testid="layout-reset">{t('org.rings.layout.reset')}</Button> : null}
+        {l.edited ? <Button disabled={card.changed.length > 0} onClick={() => void command('layout.reset', r.id, { ring: r.id, ruleset: l.ruleset })} testid="layout-reset">{t('org.rings.layout.reset')}</Button> : null}
       </div>
       <div class="assignments">
-        {judges.map((j) => (
-          <span key={j.id} class="assignment">
-            {seatLabel(j)}:
-            {edit ? (
-              <select value={edit[String(j.number)]} onChange={(e) => setEdit({ ...edit, [String(j.number)]: e.currentTarget.value })} data-testid={'assign-' + j.number}>
-                <option value="">{t('shell.standby')}</option>
-                {options.map((o) => <option key={o} value={o}>{o}</option>)}
-              </select>
-            ) : <strong data-testid={'position-' + j.number}>{current(j.number!) || t('shell.standby')}</strong>}
-          </span>
-        ))}
+        {judges.map((j) => <Setting key={j.id} card={card} name={String(j.number)} testid={'assign-' + j.number} inline />)}
       </div>
-      {edit ? <div class="row-fields"><Button onClick={() => setEdit(null)}>{t('head.cancel')}</Button><Button kind="primary" onClick={save} testid="layout-save">{t('org.setup.save')}</Button></div> : null}
-    </div>
+    </SaveCard>
   );
 }

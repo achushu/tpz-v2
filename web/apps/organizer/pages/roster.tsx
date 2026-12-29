@@ -2,14 +2,15 @@
 // from one. A competitor is edited in a card under their row (20.22). Each
 // event a competitor is entered in leads to its card on the events board,
 // where the running order lives (20.14).
-import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { t } from '../../../shared/i18n';
-import { useDraft, useStore } from '../../../shared/store';
+import { useStore } from '../../../shared/store';
 import { Button, Confirm, Field, Modal } from '../../../shared/ui';
 import type { CompetitorRecord as Competitor, ManageEvent } from '../../../shared/orgtypes';
-import { command, create, enter, entryKey, labelCategories, offerUndo, slug, state } from '../org';
+import { command, create, enter, entryKey, labelCategories, leave, offerUndo, send, slug, state, unsaved } from '../org';
 import type { Step } from '../org';
+import { outcome, SaveCard, useCard } from '../setting';
+import type { Card, CardField } from '../setting';
 import { CompetitorChoice } from '../choice';
 import { EntryState, setEntryStatus, useGuarded } from '../entry';
 import type { Guarded } from '../entry';
@@ -24,12 +25,15 @@ export function RosterPage() {
   const [filter, setFilter] = useState('');
   // The competitor whose card is open; the card sits under their row.
   const [editing, setEditing] = useState('');
+  const card = useCompetitorCard(competitors.find((c) => c.id === editing));
+  const held = useStore(unsaved);
   const [guarded, guardDialog] = useGuarded();
   const [adding, setAdding] = useState(false);
   const [merge, setMerge] = useState<{ from: Competitor; into: string } | null>(null);
   const [leaving, setLeaving] = useState<Competitor | null>(null);
   const [showRetired, setShowRetired] = useState(false);
-  const shown = competitors.filter((c) => (showRetired || c.status === 'active') && (!filter || (c.name + ' ' + c.bib + ' ' + c.team).toLowerCase().includes(filter.toLowerCase())));
+  // One with an unsaved card stays in the list whatever is searched for (20.19).
+  const shown = competitors.filter((c) => held[cardID(c.id)] || ((showRetired || c.status === 'active') && (!filter || (c.name + ' ' + c.bib + ' ' + c.team).toLowerCase().includes(filter.toLowerCase()))));
   const events = (m.events || []).filter((e) => e.status === 'active');
   // The events of each competitor, from one pass over the entries.
   const entered = new Map<string, typeof events>();
@@ -54,7 +58,9 @@ export function RosterPage() {
     }
     if (steps.length) offerUndo({ label: t('org.undo.withdraw', { name: c.name }), steps });
   };
-  const edit = (c: Competitor) => setEditing(editing === c.id ? '' : c.id);
+  // Another competitor's card in place of the open one, or none.
+  const select = (id: string) => leave([cardID(editing)], () => setEditing(id));
+  const edit = (c: Competitor) => select(editing === c.id ? '' : c.id);
   return (
     <div class="page roster" data-testid="roster">
       <section class="card">
@@ -82,8 +88,8 @@ export function RosterPage() {
               </tr>,
               editing === c.id ? (
                 <tr key={c.id + '/detail'} class="competitor-detail-row"><td colSpan={5 + labelCategories.length}>
-                  <CompetitorDetail competitor={c} labels={m.labels} events={events} guarded={guarded} onClose={() => setEditing('')}
-                    onMerge={c.status === 'active' ? () => setMerge({ from: c, into: '' }) : undefined}
+                  <CompetitorDetail competitor={c} card={card} labels={m.labels} events={events} guarded={guarded} onClose={() => select('')}
+                    onMerge={c.status === 'active' ? () => leave([cardID(c.id)], () => setMerge({ from: c, into: '' })) : undefined}
                     onWithdraw={remaining(c.id).length ? () => setLeaving(c) : undefined} />
                 </td></tr>
               ) : null,
@@ -116,21 +122,23 @@ type Text = typeof texts[number];
 type Values = Pick<Competitor, Text | 'public_bib_only'>;
 type SetValue = <K extends keyof Values>(k: K, v: Values[K]) => void;
 
-/**
- * A competitor's fields as they are being edited, empty for one being added.
- * Each is a draft of its own, so that a change from elsewhere, an undo too,
- * replaces the field it is about and leaves what was typed in the others.
- */
-function useValues(c?: Competitor): [Values, SetValue] {
-  const drafts = texts.map((k) => useDraft(c ? c[k] : ''));
-  const [publicBibOnly, setPublicBibOnly] = useDraft(!!c && c.public_bib_only);
-  const values = { public_bib_only: publicBibOnly } as Values;
-  texts.forEach((k, i) => { values[k] = drafts[i][0]; });
-  return [values, (k, v) => { if (k === 'public_bib_only') setPublicBibOnly(v as boolean); else drafts[texts.indexOf(k as Text)][1](v as string); }];
+const fieldKeys = [...texts, 'public_bib_only'] as const;
+const blank: Values = { key: '', name: '', bib: '', team: '', gender: '', age_group: '', experience: '', contact: '', public_bib_only: false };
+
+const cardID = (id: string) => 'competitor:' + id;
+
+/** The card of the competitor that is open (none while there is none), saved in one command (20.19). */
+function useCompetitorCard(c: Competitor | undefined): Card {
+  return useCard(c ? cardID(c.id) : '', c ? c.name : '', c ? Object.fromEntries(fieldKeys.map((k): [string, CardField] =>
+    [k, { label: t((labelCategories.some((l) => l.field === k) ? 'org.label.' : 'org.roster.') + k), value: c[k], required: k === 'name' }])) : {}, async (changed, v) => {
+    if (!c) return { saved: [] };
+    const patch = (from: Record<string, unknown>) => ({ id: c.id, ...Object.fromEntries(changed.map((k) => [k, from[k]])) });
+    return outcome(await send('competitor.update', c.id, patch(v), { label: t('org.undo.edit', { name: c.name }), steps: [{ kind: 'competitor.update', target: c.id, payload: patch(c as unknown as Record<string, unknown>) }] }), changed);
+  });
 }
 
 /** The fields of a competitor, in the form of one added and in the card of one edited. */
-function CompetitorFields(props: { values: Values; set: SetValue; labels: Record<string, string[]>; children?: ComponentChildren }) {
+function CompetitorFields(props: { values: Values; set: SetValue; labels: Record<string, string[]> }) {
   const { values: v, set } = props;
   const text = (k: Text, placeholder?: string) => <Field label={t('org.roster.' + k)}><input type="text" value={v[k]} onInput={(e) => set(k, e.currentTarget.value)} data-testid={'form-' + k} placeholder={placeholder} /></Field>;
   return (
@@ -148,14 +156,13 @@ function CompetitorFields(props: { values: Values; set: SetValue; labels: Record
       ))}
       {text('contact')}
       <label><input type="checkbox" checked={v.public_bib_only} onChange={(e) => set('public_bib_only', e.currentTarget.checked)} /> {t('org.roster.public_bib_only')}</label>
-      {props.children}
     </div>
   );
 }
 
 /** A competitor added, and entered in the events ticked, the whole undone as one change (13.9, 20.17). */
 function AddCompetitor(props: { labels: Record<string, string[]>; events: ManageEvent[]; onClose: () => void }) {
-  const [v, set] = useValues();
+  const [v, setV] = useState(blank);
   const [enterIn, setEnterIn] = useState<Set<string>>(new Set());
   const save = async () => {
     const key = v.key || slug(v.name);
@@ -174,7 +181,7 @@ function AddCompetitor(props: { labels: Record<string, string[]>; events: Manage
   return (
     <Modal form onClose={props.onClose} testid="competitor-form">
       <h2>{t('org.roster.add')}</h2>
-      <CompetitorFields values={v} set={set} labels={props.labels} />
+      <CompetitorFields values={v} set={(k, x) => setV((was) => ({ ...was, [k]: x }))} labels={props.labels} />
       {props.events.length ? <h3>{t('org.roster.enter')}</h3> : null}
       <div class="form-grid" data-testid="form-events">
         {props.events.map((e) => <label key={e.id} class="check"><input type="checkbox" checked={enterIn.has(e.id)} onChange={(ev) => { const next = new Set(enterIn); if (ev.currentTarget.checked) next.add(e.id); else next.delete(e.id); setEnterIn(next); }} data-testid={'form-enter-' + e.key} /> {e.name} <small class="muted">{e.ring_name}</small></label>)}
@@ -194,27 +201,17 @@ function AddCompetitor(props: { labels: Record<string, string[]>; events: Manage
  * another starts here too (13.1), in the card of the one that is to go, and so
  * does withdrawing one from every event still to come (13.5).
  */
-function CompetitorDetail(props: { competitor: Competitor; labels: Record<string, string[]>; events: ManageEvent[]; guarded: Guarded; onClose: () => void; onMerge?: () => void; onWithdraw?: () => void }) {
-  const c = props.competitor;
+function CompetitorDetail(props: { competitor: Competitor; card: Card; labels: Record<string, string[]>; events: ManageEvent[]; guarded: Guarded; onClose: () => void; onMerge?: () => void; onWithdraw?: () => void }) {
+  const { competitor: c, card } = props;
   const active = c.status === 'active';
-  const [v, set] = useValues(c);
-  const changed = ([...texts, 'public_bib_only'] as const).filter((k) => v[k] !== c[k]);
-  const save = () => {
-    const patch = (from: Values) => ({ id: c.id, ...Object.fromEntries(changed.map((k) => [k, from[k]])) });
-    void command('competitor.update', c.id, patch(v), { label: t('org.undo.edit', { name: c.name }), steps: [{ kind: 'competitor.update', target: c.id, payload: patch(c) }] });
-  };
   const entries = props.events.flatMap((e) => (e.entries || []).filter((x) => x.competitor === c.id).map((x) => ({ e, x })));
   return (
-    <section class="card competitor-detail" data-testid="competitor-form">
-      <div class="row-fields">
-        <h2>{c.name}</h2>
-        <span class="spacer" />
-        {props.onMerge ? <Button onClick={props.onMerge} testid={'merge-' + c.key}>{t('org.roster.merge.open')}</Button> : null}
-        <Button onClick={props.onClose}>{t('org.close')}</Button>
-      </div>
-      <CompetitorFields values={v} set={set} labels={props.labels}>
-        <Button kind="primary" disabled={!changed.length || !v.name.trim()} onClick={save} testid="form-save">{t('org.setup.save')}</Button>
-      </CompetitorFields>
+    <SaveCard card={card} testid="competitor-form" class="competitor-detail" head={<>
+      <span class="spacer" />
+      {props.onMerge ? <Button onClick={props.onMerge} testid={'merge-' + c.key}>{t('org.roster.merge.open')}</Button> : null}
+      <Button onClick={props.onClose}>{t('org.close')}</Button>
+    </>}>
+      <CompetitorFields values={Object.fromEntries(fieldKeys.map((k) => [k, card.value(k)])) as unknown as Values} set={card.set} labels={props.labels} />
       <div data-testid="form-entered">
         <h3>{t('org.roster.entries')} ({entries.filter(({ x }) => x.status === 'active').length})</h3>
         <table class="board" data-testid="entries">
@@ -241,6 +238,6 @@ function CompetitorDetail(props: { competitor: Competitor; labels: Record<string
           {props.onWithdraw ? <Button onClick={props.onWithdraw} testid={'withdraw-' + c.key}>{t('org.roster.withdraw.open')}</Button> : null}
         </div>
       </div>
-    </section>
+    </SaveCard>
   );
 }

@@ -1,32 +1,32 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { language, t, textOr } from '../../shared/i18n';
 import { useStore } from '../../shared/store';
-import { Button, Confirm, ConnectionBadge, LanguageSwitch, NoticeArea } from '../../shared/ui';
-import { api, clearError, command, keepChange, online, openAlerts, pendingTies, state, sync, undoLast } from './org';
+import { Button, Confirm, ConnectionBadge, LanguageSwitch, Modal, NoticeArea } from '../../shared/ui';
+import { api, clearError, command, dismissNote, keepChange, leave, leaving, notes, online, openAlerts, pendingTies, state, sync, undoLast, unsaved } from './org';
 import { SetupPage } from './pages/setup';
-import { ImportPage } from './pages/import';
 import { RosterPage } from './pages/roster';
 import { EventsPage } from './pages/events';
 import { RingsPage } from './pages/rings';
 import { OpsPage } from './pages/ops';
-import { DisplayPage } from './pages/display';
 import { AuditPage } from './pages/audit';
 import { TimingPage } from './pages/timing';
 import { ResultsPage } from './pages/results';
-import { SystemPage } from './pages/system';
+import { SettingsPage } from './pages/settings';
+import { AboutPage } from './pages/about';
 
 // The pages by what the organizer is doing: preparing the competition,
-// running the day, reading its results, and looking after the server. Every
-// page is one click away whatever page is open. The last group is its one
-// page and needs no heading. The rulesets are a part of the
-// competition's page, `setup`: `#rulesets` opens that page at them. What follows a
-// page's name in the address (`#results/public`, `#events/<event key>`,
-// `#audit/routine/<entry>`) is the page's own to read (20.14).
+// running the day, reading its results, and last the settings of the competition
+// and the server and what the program is. Every page is one click away whatever
+// page is open. The last group needs no heading. The import and the rulesets are
+// parts of the competition's page, `setup`: `#import` and `#rulesets` open that
+// page at them. What follows a page's name in the address
+// (`#settings/backups`, `#events/<event key>`, `#audit/routine/<entry>`) is the
+// page's own to read (20.14).
 const groups: { id: string; label?: string; pages: string[] }[] = [
-  { id: 'prepare', label: 'org.nav.group.prepare', pages: ['setup', 'import', 'roster', 'events', 'rings'] },
-  { id: 'run', label: 'org.nav.group.run', pages: ['ops', 'timing', 'display'] },
+  { id: 'prepare', label: 'org.nav.group.prepare', pages: ['setup', 'roster', 'events', 'rings'] },
+  { id: 'run', label: 'org.nav.group.run', pages: ['ops', 'timing'] },
   { id: 'results', label: 'org.nav.group.results', pages: ['results', 'audit'] },
-  { id: 'system', pages: ['system'] },
+  { id: 'settings', pages: ['settings', 'about'] },
 ];
 
 /**
@@ -39,35 +39,77 @@ export function openingPage(status: string): string {
   return status === 'running' || status === 'paused' ? 'ops' : status === 'finished' ? 'results' : 'setup';
 }
 
-/** The page the address names, or '' when it names none. */
-export function usePage(): [string, (p: string) => void] {
-  const [page, setPage] = useState(location.hash.replace('#', ''));
+/** The page an address names ('' when it names none) and what follows it: the page's name ends at the first stroke, and a record's identifier after it may hold more. */
+function parse(address: string): { page: string; part: string } {
+  const cut = address.indexOf('/');
+  const first = cut < 0 ? address : address.slice(0, cut);
+  if (first === 'rulesets' || first === 'import') return { page: 'setup', part: first };
+  return { page: first, part: cut < 0 ? '' : address.slice(cut + 1) };
+}
+
+/** The cards an address takes off the page drawn, null for all of them: those of another page or tab go, and an event's when another event is named. */
+function cardsGone(from: { page: string; part: string }, to: { page: string; part: string }): string[] | null {
+  if (from.page !== to.page) return null;
+  if (to.page === 'results' || to.page === 'ops') return from.part === to.part ? [] : null;
+  if (to.page !== 'events') return [];
+  const m = state.get().manage;
+  const named = ((m && m.events) || []).find((e) => e.key === to.part);
+  return named ? Object.keys(unsaved.get()).filter((id) => id.startsWith('event:') && id !== 'event:' + named.id) : [];
+}
+
+/** The number this entry of the browser's history was given, or null for one not seen before. */
+function entryNumber(): number | null {
+  const s = history.state as { entry?: number } | null;
+  return s && typeof s.entry === 'number' ? s.entry : null;
+}
+
+/**
+ * The address the page is drawn from. A change of address is told of only
+ * once it has happened, and the browser does not say whether a link, Back or
+ * a typed address made it. So where it would take unsaved cards away (20.19)
+ * the page stays as it is drawn and the organizer is asked, and to stay is to
+ * step back to the entry of the history that was drawn. The entries are
+ * numbered for this: one without a number is new and follows the last seen.
+ * `opening` is the page drawn when an address names none.
+ */
+function usePage(opening: () => string): string {
+  const [address, setAddress] = useState(location.hash.replace('#', ''));
+  const drawn = useRef({ address, entry: entryNumber() || 0 });
   useEffect(() => {
-    const on = () => setPage(location.hash.replace('#', ''));
+    let seen = drawn.current.entry;
+    if (entryNumber() === null) history.replaceState({ entry: seen }, '');
+    const at = (a: string) => { const p = parse(a); return { ...p, page: p.page || opening() }; };
+    const on = () => {
+      const to = location.hash.replace('#', '');
+      let entry = entryNumber();
+      if (entry === null) { entry = seen + 1; history.replaceState({ entry }, ''); }
+      seen = entry;
+      const now = entry;
+      const draw = () => { drawn.current = { address: to, entry: now }; setAddress(to); };
+      if (now === drawn.current.entry && to === drawn.current.address) { leaving.set(null); return; }
+      leave(cardsGone(at(drawn.current.address), at(to)), draw, () => history.go(drawn.current.entry - now));
+    };
     window.addEventListener('hashchange', on);
     on(); // the address may have changed since the page was drawn, before this listened
     return () => window.removeEventListener('hashchange', on);
   }, []);
-  return [page, (p) => { location.hash = p; }];
+  return address;
 }
 
 export function App(props: { user: string; onSignOut: () => void }) {
   const s = useStore(state);
   useStore(language);
-  const [named] = usePage();
   const live = online();
-  const signOut = async () => { await api('POST', '/api/logout'); props.onSignOut(); };
+  const signOut = () => leave(null, () => void api('POST', '/api/logout').then(props.onSignOut));
   const open = s.ops && s.manage;
   const comp = s.manage ? s.manage.competition : null;
   // Chosen once, when the views arrive: a status changed afterwards (Pause in
   // the header) does not take the organizer off the page they are on.
   const opening = useRef('');
   if (open && !opening.current) opening.current = openingPage(comp ? comp.status : '');
-  // The page's name ends at the first stroke; a record's identifier after it may hold more.
-  const cut = named.indexOf('/');
-  const first = cut < 0 ? named : named.slice(0, cut);
-  const part = first === 'rulesets' ? 'rulesets' : cut < 0 ? '' : named.slice(cut + 1);
-  const page = (first === 'rulesets' ? 'setup' : first) || opening.current || 'setup';
+  const named = parse(usePage(() => opening.current || 'setup'));
+  const part = named.part;
+  const page = named.page || opening.current || 'setup';
   // What waits for the organizer is flagged on the tab where it is dealt
   // with (20.15): a ring whose seats cannot run one of its events' rulesets
   // (4.3), the alerts that are open (19.5), the ties left to resolve (15.2,
@@ -83,7 +125,7 @@ export function App(props: { user: string; onSignOut: () => void }) {
       <header class="org-head">
         <div class="org-bar">
           {/* The product's name leads back to the home page (20.12), as it stands at the left of that page's header. */}
-          <a class="brand" href="/" data-testid="brand">{t('app.title')}</a>
+          <a class="brand" href="/" onClick={leaveFor} data-testid="brand">{t('app.title')}</a>
           {comp ? <span class="competition" data-testid="org-competition">{comp.name}</span> : null}
           {comp ? <StatusControls status={comp.status} live={live} /> : null}
           <span class="spacer" />
@@ -91,7 +133,7 @@ export function App(props: { user: string; onSignOut: () => void }) {
           <ConnectionBadge connection={s.connection} />
           <LanguageSwitch />
           <span class="muted">{props.user}</span>
-          <Button onClick={() => void signOut()} testid="sign-out">{t('org.signout')}</Button>
+          <Button onClick={signOut} testid="sign-out">{t('org.signout')}</Button>
         </div>
         <nav>
           {groups.map((g) => (
@@ -108,23 +150,66 @@ export function App(props: { user: string; onSignOut: () => void }) {
       {s.error ? <div class="error-banner" data-testid="error"><span>{s.error}</span><Button onClick={clearError}>{t('notice.dismiss')}</Button></div> : null}
       <main class="org-main">
         {!open ? <p class="muted">{t('join.opening')}</p> :
+          !comp && (page === 'roster' || page === 'events' || page === 'rings') ? <p data-testid="no-competition"><a href="#import">{t('org.none')}</a></p> :
           page === 'setup' ? <SetupPage part={part} /> :
-          page === 'import' ? <ImportPage /> :
           page === 'roster' ? <RosterPage /> :
           page === 'events' ? <EventsPage part={part} /> :
           page === 'rings' ? <RingsPage part={part} /> :
           page === 'ops' ? <OpsPage tab={part} /> :
-          page === 'display' ? <DisplayPage /> :
           page === 'results' ? <ResultsPage tab={part} /> :
           page === 'audit' ? <AuditPage part={part} /> :
           page === 'timing' ? <TimingPage /> :
-          page === 'system' ? <SystemPage /> : <SetupPage />}
+          page === 'settings' ? <SettingsPage part={part} /> :
+          page === 'about' ? <AboutPage /> : <SetupPage />}
       </main>
       {s.undoAsks && s.undo.length ? (
         <Confirm title={t('org.undo', { what: s.undo[s.undo.length - 1].label })} text={s.undoAsks.text} yes={t('head.confirm')} danger testid="undo-confirm"
           onYes={() => void undoLast(s.undoAsks!.agreed)} onNo={keepChange} />
       ) : null}
-      <NoticeArea notices={s.notices} dismiss={(id) => sync().dismiss(id)} />
+      <LeaveDialog />
+      <div class="org-notes">
+        <Notes />
+        <NoticeArea notices={s.notices} dismiss={(id) => sync().dismiss(id)} />
+      </div>
+    </div>
+  );
+}
+
+/** A press on a link out of the application, held back while a card is unsaved (20.19); one that opens a tab of its own is not. */
+function leaveFor(ev: MouseEvent & { currentTarget: HTMLAnchorElement }): void {
+  if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return;
+  const { href } = ev.currentTarget;
+  ev.preventDefault();
+  leave(null, () => { location.href = href; });
+}
+
+/** The question before unsaved cards go (20.19), naming them. Every way out of the dialog but its one button stays. */
+function LeaveDialog() {
+  const asked = useStore(leaving);
+  if (!asked) return null;
+  return (
+    <Modal onClose={asked.stay} testid="leave-dialog">
+      <h2>{t('org.leave.title')}</h2>
+      <ul data-testid="leave-cards">{asked.titles.map((x, i) => <li key={i}>{x}</li>)}</ul>
+      <div class="actions">
+        <Button onClick={asked.leave} testid="leave-go">{t('org.leave.go')}</Button>
+        <Button kind="primary" onClick={asked.stay} testid="leave-stay">{t('org.leave.stay')}</Button>
+      </div>
+    </Modal>
+  );
+}
+
+/** What the application says of the cards (20.19), in the look of the notices it stands above. */
+function Notes() {
+  const list = useStore(notes);
+  return (
+    <div class={list.length ? 'notices' : ''} aria-live="polite" data-testid="notes">
+      {list.map((n) => (
+        <div class={'notice ' + n.severity} key={n.id} data-testid={'note-' + n.id}>
+          <span class="text">{n.text}</span>
+          <Button onClick={() => dismissNote(n.id)} testid="note-dismiss">{t('notice.dismiss')}</Button>
+        </div>
+      ))}
     </div>
   );
 }

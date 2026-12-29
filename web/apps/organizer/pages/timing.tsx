@@ -9,8 +9,8 @@ import { t } from '../../../shared/i18n';
 import { useStore } from '../../../shared/store';
 import { Button } from '../../../shared/ui';
 import type { TimingStats } from '../../../shared/orgtypes';
-import { download, saveSettings, state } from '../org';
-import { Setting } from '../setting';
+import { download, state } from '../org';
+import { figure, SaveCard, Setting, useSettingsCard } from '../setting';
 import { clock, secs, useTiming } from '../timingdata';
 
 export function TimingPage() {
@@ -18,6 +18,10 @@ export function TimingPage() {
   const page = useTiming();
   const [group, setGroup] = useState('overall');
   const settings = (s.manage && s.manage.competition && s.manage.competition.settings) || {};
+  const card = useSettingsCard('timing', t('org.timing.settings'), {
+    default_cycle_seconds: figure(settings, 'default_cycle_seconds', 150, { min: 1 }),
+    timing_outlier_seconds: figure(settings, 'timing_outlier_seconds', 900, { min: 1 }),
+  });
   if (!page) return <p class="muted">…</p>;
   const groups = Array.from(new Set((page.statistics || []).map((x) => x.group)));
   const stats = (page.statistics || []).filter((x) => x.group === group);
@@ -25,12 +29,13 @@ export function TimingPage() {
     <div class="page timing" data-testid="timing">
       <p class="muted" data-testid="timing-elsewhere">{t('org.timing.elsewhere')} <a href="#ops">{t('org.nav.ops')}</a></p>
       {s.manage && s.manage.competition ? (
-        <section class="card" data-testid="timing-settings">
-          <h3>{t('org.timing.settings')}</h3>
+        <SaveCard card={card} testid="timing-settings">
           <p class="muted">{t('org.timing.settings.text')}</p>
-          <Setting label={t('org.setting.default_cycle_seconds')} value={String(settings.default_cycle_seconds ?? 150)} kind="number" min={1} onSave={(v) => void saveSettings({ default_cycle_seconds: Number(v) })} testid="setting-cycle" />
-          <Setting label={t('org.setting.timing_outlier_seconds')} value={String(settings.timing_outlier_seconds ?? 900)} kind="number" min={1} onSave={(v) => void saveSettings({ timing_outlier_seconds: Number(v) })} testid="setting-outlier" />
-        </section>
+          <div class="form-grid">
+            <Setting card={card} name="default_cycle_seconds" testid="setting-cycle" />
+            <Setting card={card} name="timing_outlier_seconds" testid="setting-outlier" />
+          </div>
+        </SaveCard>
       ) : null}
       <section class="card" data-testid="timing-stats">
         <div class="row-fields">

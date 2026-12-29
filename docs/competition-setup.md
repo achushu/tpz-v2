@@ -84,11 +84,15 @@ device. Nothing it does touches a real competition's location.
 2. If the browser did not open, open `<address>/admin` on the laptop. The first-start page asks for the organizer account's name
    and password; there is no default (21.3). To continue a competition from another machine, use *Or
    restore a backup* on the same page instead ([backup-and-swap.md](backup-and-swap.md)).
-3. Create the competition: name, theme, rings; or import a competition file — the host's spreadsheet
-   through the CSV mapping, or a converter's output ([competition-file.md](competition-file.md)).
-   The **Import** page is its steps in order: the file, its columns when it is a CSV, the check and
-   the preview, the apply. A file is checked as soon as it is chosen; to correct one, edit it and
-   choose it again. Until the competition is started, the **Competition** page lists what is
+3. Import a competition file, which makes the competition: the host's spreadsheet
+   through the CSV mapping, or a converter's output ([competition-file.md](competition-file.md)). To build a
+   competition by hand, import [basic-competition.yaml](../examples/basic-competition.yaml) from `examples/`,
+   which holds a name and the usual labels, and add the rings, competitors and events on their pages. The
+   import is on the **Competition** page, under *Import Competition*. A file is checked and previewed as soon as
+   it is chosen, a CSV once its columns are mapped; to correct one, edit it and choose it again. Each record's
+   changes are listed under *Changes*, which opens with a press. The preview counts the competitors and events that have each new label, such as
+   *Female (120), Male (131), mael (1)*: look for a misspelt one there, since labels come from files alone and one
+   that was applied stays in the lists. One event or competitor is put right in its own card. Until the competition is started, the **Competition** page lists what is
    left under *Getting ready* — competitors, events with entries, seats and layouts, the join code,
    the backup location, devices in seats, the readiness check — each step with its state and a link
    to the page where it is done. None of it is required: *Start* works at any time.
@@ -99,9 +103,9 @@ device. Nothing it does touches a real competition's location.
    difficulty: give them **IWUF 2024 without difficulty** (`iwuf-2024-ab`). The ruleset with
    difficulty knows the styles too, but would score such a routine out of 8.0, with no difficulty
    declared.
-4. On the **System** page set the backup location and interval. Set the join code, if the hall is
-   not controlled, on the **Seats & layouts** page, and the all-around options, if standings are
-   wanted, on the **Results** page. On the **Display** page set what
+4. On the **Settings** page set the backup location, on another disk than the competition's, and the join
+   code, if the hall is not controlled. The all-around options, if standings are wanted, are on the
+   **Results** page. Each card is saved with its own *Save*. Under *Display* set what
    the scoreboards show: how long a result is held, the displays' language, and whether they list
    the judges' scores and in a random order, the rank, the running time, and live deduction and
    difficulty results while a routine is judged (14.10).
@@ -112,7 +116,7 @@ device. Nothing it does touches a real competition's location.
 
 ## The organizer's password
 
-To change it, open **System → Admin account** in the organizer application, give the current password
+To change it, open **Settings → Admin account** in the organizer application, give the current password
 and the new one twice. Every other device signed in with the account is signed out and returns to the
 sign-in page; the device that made the change stays signed in (21.8).
 
@@ -148,7 +152,7 @@ competition's data. There are two ways to apply it, and they do the same thing.
 **From the organizer application, while the server runs.** On the server machine itself, in the
 browser the program opened:
 
-1. Open **System** and find **Software update**.
+1. Open **About** and find **Software update**.
 2. Choose the zip. The server verifies every file in it at once and shows the version and when it was
    built. A damaged package, one for another kind of machine, or one whose program could not open this
    competition is refused here, with the reason, and nothing has changed.

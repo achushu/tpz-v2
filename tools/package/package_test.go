@@ -68,7 +68,7 @@ func TestPackageRunsWithNothingElse(t *testing.T) {
 		exe += ".exe"
 	}
 	for _, f := range []string{exe, "README.txt", "LICENSE", "THIRD-PARTY-NOTICES.txt", "src.zip", "manifest.json", "install.ps1", "install.sh", "update.bat", "update.sh",
-		"sample.ps1", "sample.sh", "examples/sample-competition.yaml", "docs/sample-competition.md",
+		"sample.ps1", "sample.sh", "examples/sample-competition.yaml", "examples/basic-competition.yaml", "docs/sample-competition.md",
 		"docs/competition-setup.md", "docs/operator-guide.md", "docs/backup-and-swap.md", "docs/relay-host.md",
 		"rulesets/uswu-ten-point.yaml"} {
 		if _, err := os.Stat(filepath.Join(out, filepath.FromSlash(f))); err != nil {

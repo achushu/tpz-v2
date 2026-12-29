@@ -118,7 +118,7 @@ func keysOf[T any](items []T, key func(T) string) string {
 func TestCompetitionAndRings(t *testing.T) {
 	f := newFixture(t)
 	// Nothing before the competition exists.
-	f.refuse(&RingCreate{Name: "Ring 1"}, CodeWrongState, "create the competition first")
+	f.refuse(&RingCreate{Name: "Ring 1"}, CodeWrongState, "import a competition file first")
 	f.refuse(&CompetitionCreate{Name: " "}, CodeInvalid, "name is required")
 	f.setup()
 	f.refuse(&CompetitionCreate{Name: "Another"}, CodeWrongState, "already holds")

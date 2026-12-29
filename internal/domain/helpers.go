@@ -136,7 +136,7 @@ func requireCompetition(p *prep) error {
 		return err
 	}
 	if c == nil {
-		return reject(CodeWrongState, "", "create the competition first")
+		return reject(CodeWrongState, "", "import a competition file first")
 	}
 	return nil
 }

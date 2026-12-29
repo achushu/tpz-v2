@@ -14,18 +14,18 @@ export type Guarded = (kind: string, target: string, payload: Record<string, unk
 
 type Pending = { text: string; yes: string; run: (confirm: string) => Promise<unknown>; cancel: () => void; options?: { label: string; confirm: string }[] };
 
-/** The guarded command of a page, and its dialog, which the page draws. */
-export function useGuarded(): [Guarded, VNode | null] {
+/** The guarded command of a page, and its dialog, which the page draws. `via` is what sends it: `send` for a card's save, which shows a refusal at the card. */
+export function useGuarded(via = command): [Guarded, VNode | null] {
   const [pending, setPending] = useState<Pending | null>(null);
   // It answers once the organizer has: with the confirmed command's answer, or
   // with the question itself when they cancelled. `agreed` collects what was
   // confirmed, by the field the question is about, so that one of many like
   // commands asks for all of them.
   const guarded: Guarded = async (kind, target, payload, undo, agreed) => {
-    const a = await command(kind, target, payload, undo);
+    const a = await via(kind, target, payload, undo);
     if (a.code !== 'needs-confirmation') return a;
     const about = a.field || '';
-    if (agreed && agreed.has(about)) return command(kind, target, { ...payload, confirm: 'confirmed' }, undo);
+    if (agreed && agreed.has(about)) return via(kind, target, { ...payload, confirm: 'confirmed' }, undo);
     return new Promise<Answer>((resolve) => {
       const options = a.field === 'ruleset' && String(a.message).includes('keep') ? [{ label: t('org.events.ruleset.keep'), confirm: 'keep' }, { label: t('org.events.ruleset.discard'), confirm: 'discard' }]
         : a.field === 'ruleset' ? [{ label: t('org.events.ruleset.discard'), confirm: 'discard' }] : undefined;
@@ -34,7 +34,7 @@ export function useGuarded(): [Guarded, VNode | null] {
           if (agreed) agreed.add(about);
           // Inputs discarded (3.6) do not come back, so that change has no undo; one that kept them is undone keeping them.
           const back = confirm === 'discard' ? undefined : confirm === 'keep' && undo ? { ...undo, steps: undo.steps.map((x) => ({ ...x, payload: { ...x.payload, confirm } })) } : undo;
-          resolve(await command(kind, target, { ...payload, confirm }, back));
+          resolve(await via(kind, target, { ...payload, confirm }, back));
         } });
     });
   };

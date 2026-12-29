@@ -497,7 +497,9 @@ START THE SERVER
 creates the competition location "competition" beside the program on first
 run, prints the address devices open with its scannable code, and serves
 every client application. The organizer application is at <address>/admin;
-set the organizer account on first start, or restore a backup there.
+set the organizer account on first start, or restore a backup there. A
+competition is made by importing a competition file on the Competition page;
+examples/basic-competition.yaml is one to build by hand.
 See docs/competition-setup.md for the machine, the network and the power
 settings, docs/operator-guide.md for the day, and docs/backup-and-swap.md
 for backups and a replacement machine.
@@ -523,7 +525,7 @@ This package brings an existing installation to this version and keeps the
 version it had. Two ways:
 
   - From the organizer application, on the server machine's own browser:
-    System, Software update, choose the zip. The server checks the package,
+    About, Software update, choose the zip. The server checks the package,
     says what will change, installs it and restarts by itself; devices
     reconnect on their own.
   - With the server stopped: unpack the zip to a folder of its own and run
@@ -588,6 +590,7 @@ Step setting -location $loc all_around true
 Step setting -location $loc all_around_count 3
 Step setting -location $loc all_around_minimum 2
 Step setting -location $loc public_results true
+Step setting -location $loc backup_interval_minutes 0
 Write-Host ""
 Write-Host "The sample competition is in $loc"
 if ($args.Count -gt 0 -and $args[0] -eq "prepare") {
@@ -614,6 +617,7 @@ set -e
 "$tpz" setting -location "$loc" all_around_count 3
 "$tpz" setting -location "$loc" all_around_minimum 2
 "$tpz" setting -location "$loc" public_results true
+"$tpz" setting -location "$loc" backup_interval_minutes 0
 echo
 echo "The sample competition is in $loc"
 if [ "$1" = "prepare" ]; then

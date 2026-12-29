@@ -20,19 +20,20 @@ disables its controls while offline and says so: an organizer change is never qu
 2. **Operations → Rings.** Each ring card shows the seats with their devices and ratings. Use
    **Ready?** to ask a ring's devices to confirm; each judge taps once, and the seat shows *answered
    Ready* (19.13).
-3. **System → Backups.** Confirm the location and interval, and press **Back up now** once so that the
-   first file exists (17.5).
-4. **Competition → Judging settings → Auto-advance after publishing.** It is *on* unless you turn it off: each ring
+3. **Settings → Backups.** Backups are taken every 15 minutes into a folder `backups` beside the
+   competition's, which is on the same disk: choose a location on another one. Press **Back up now** once so
+   that the first file exists (17.5).
+4. **Settings → Judging → Auto-advance after publishing.** It is *on* unless you turn it off: each ring
    moves to its next entry 8 seconds after a publish (the delay is the setting below it), into the next
    event too, without the head judge pressing **Next** (5.7, 5.8). Turn it *off* if head judges are to
    call every entry themselves.
-5. **Competition → Judging settings → Seconds to undo a submitted score.** A judge's tablet holds a submitted score
+5. **Settings → Judging → Seconds to undo a submitted score.** A judge's tablet holds a submitted score
    for this long, with an **Undo** button, before sending it (7.10): 2 seconds unless you change it,
    any whole number from 0 to 10, and 0 for no undo, so that **Submit** sends at once. It applies to
    every ring from the next score on. A score is not with the head judge until the time has run out,
    so a long time slows every routine by as much.
-6. **Results → Public results** if results are to be shown outside the venue: make results public,
-   choose the name format, turn the feed on and issue a key for each relay (25).
+6. **Settings → Public results** if results are to be shown outside the venue: make results public,
+   choose the name format and turn the feed on; under *Relay keys* below it issue a key for each relay (25).
 
 ## During the day
 
@@ -63,7 +64,7 @@ disables its controls while offline and says so: an organizer change is never qu
 
 The **Roster** and **Events & rings** boards edit everything that can be imported: add, rename,
 reorder, withdraw and reinstate, split and merge events. A click on an event's row opens its card, and
-**Move to…** on the row takes it to a place in any ring: choose the ring, then the event it goes before, by
+**Move to…** in the card takes it to a place in any ring: choose the ring, then the event it goes before, by
 the number it has on the board. The row of an event or a competitor that has moved pulses for a moment at its
 new place.
 
@@ -109,8 +110,8 @@ floor discards the checklists given against the old one, after a warning, and te
 
 ### A corrected roster from the host (2.6)
 
-Import the corrected file on the **Import** page. The preview shows what changes; routines with
-inputs are shown as conflicts and skipped; nothing changes until you confirm. Resemblances (same
+Import the corrected file on the **Competition** page. The preview shows what changes, record by record
+under *Changes*; routines with inputs are shown as conflicts and skipped; nothing changes until you confirm. Resemblances (same
 normalised name, different key) are yours to resolve; they are never merged automatically (2.8).
 
 The file's order is followed: an event the file has at another place in its ring, or an entry at
@@ -141,7 +142,7 @@ devices reconnect by themselves (17.2, 17.3). If the machine is lost, follow
 
 ### A fix arrives during the competition (1.9)
 
-A new version comes as a package, a small zip of the same kind the installation was made from. On the server machine, **System → Software
+A new version comes as a package, a small zip of the same kind the installation was made from. On the server machine, **About → Software
 update**: choose the zip, read which version it is, then **Update and restart**. The
 server installs it and restarts by itself in under a minute; the devices reconnect and load the new
 version on their own, and every ring is where it was. Pick a moment between routines: the page names
@@ -166,22 +167,27 @@ back.
 - **Audit**: the trail for a routine, event, ring or seat, shown as soon as it is chosen and
   exportable; *how was this calculated* on any published result (18). A standings row, opened, has
   a link to its routine's trail.
-- **Settings** are saved the same way on every page: a tick box or a list saves when you choose;
-  what you type is saved with *Save*, which is greyed until something differs.
+- **Everything is saved card by card**, the same way on every page: what you change in a card, chosen or
+  typed, waits for the card's *Save*. Until then the card has a dashed orange border and none of it is in
+  force; *Discard* puts it back. A message at the bottom of the screen says that it was saved, or why not. If
+  somebody else changes what you are editing, your change is kept and the message gives the other value. The page
+  asks before you leave a card that is not saved (20.19).
+- **The settings of the whole competition** are on the *Settings* page. Planned starts, the timing
+  estimates and the all-around are on their own pages, *Events & rings*, *Timing* and *Results*.
 - **What waits for you** is counted on the tabs: open alerts on *Operations*, ties to resolve on
   *Results*, seats to configure on *Seats & layouts*.
 
 ## The relay (25)
 
 A relay serves the public results page to phones on the venue's guest Wi-Fi or any other network,
-from its own copy of the feed. Issue it a key on **Results → Public results**, give the relay machine
+from its own copy of the feed. Issue it a key on **Settings → Relay keys**, give the relay machine
 the feed address and the key ([relay-host.md](relay-host.md)), and watch it on the Operations page:
 its last fetch and how many revisions behind it is. A silent relay raises an alert; revoke a key the
 moment a relay is lost.
 
 ## Compression
 
-**System → Compression** has three settings, all *on* unless you turn one off: the applications' files,
+**Settings → Compression** has three settings, all *on* unless you turn one off: the applications' files,
 the devices' connections, and the feed with what the relays send to phones. Compressed, the same data
 crosses the network at a fraction of its size, which matters most on a busy or weak Wi-Fi; nothing
 shown on any screen depends on it. Leave them on. Turn one off only to rule compression out when a
@@ -190,7 +196,7 @@ next time it connects (reload its page, or wait for it to reconnect).
 
 ## End of day
 
-1. Finish the last ring; export the results CSV (Results) and the competition log file (System →
+1. Finish the last ring; export the results CSV (Results) and the competition log file (Settings →
    Backups → Complete backup).
 2. Press **Finish** in the header, which asks once (or **Pause** for a multi-day event).
 3. Leave the server running until the last device has synced; then stop it with Ctrl-C.

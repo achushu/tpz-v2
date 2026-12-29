@@ -36,6 +36,9 @@ type Server struct {
 	monitor *health.Monitor
 	// Address is the address clients open, recorded for 1.3.
 	Address string
+	// OtherAddresses are the machine's further addresses the server answers
+	// on, listed after Address (1.3).
+	OtherAddresses []string
 	// Version is the application version served, compared with devices'.
 	Version string
 	// Static serves the client applications for every path outside /api
@@ -261,10 +264,11 @@ func (g *Server) serveJoin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, info)
 }
 
-// serveAddress gives the address clients open and its scannable code's
-// path (1.3), for the organizer's setup page.
+// serveAddress gives the addresses clients open, the scannable code's path,
+// which encodes the first of them (1.3), and the version serving, for the
+// organizer application.
 func (g *Server) serveAddress(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{"address": g.Address, "code": "/api/address.png", "version": g.Version})
+	writeJSON(w, http.StatusOK, map[string]any{"addresses": append([]string{g.Address}, g.OtherAddresses...), "code": "/api/address.png", "version": g.Version})
 }
 
 func (g *Server) serveAddressCode(w http.ResponseWriter, r *http.Request) {

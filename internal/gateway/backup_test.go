@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"io"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -36,7 +37,9 @@ func TestBackupsAndFirstStartRestoreMoveACompetition(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "backups")
 	org := &httpClient{t: t, base: ts.http.URL, token: ts.organizerToken()}
 
-	// No location: the readiness item warns, an on-demand backup is refused.
+	// A location that was emptied: the readiness item warns, an on-demand backup
+	// is refused.
+	ts.Do(organizer, &domain.CompetitionUpdate{Settings: domain.Settings{backup.SettingLocation: ""}})
 	ts.g.Checks = health.DefaultServerChecks{Location: ts.Store.Location(), Backups: ts.g.Backups, Address: ts.http.URL}
 	var rep health.Report
 	org.getJSON("/api/ops/readiness", &rep)
@@ -281,6 +284,63 @@ func TestAFailingScheduleRaisesOneAlert(t *testing.T) {
 	}
 	if files, _ := filepath.Glob(filepath.Join(dir, "*.zip")); len(files) != 1 {
 		t.Errorf("backups written: %v", files)
+	}
+}
+
+// TestBackupsAreOnUnlessTheLocationIsEmptied (17.5, 19.11): with no location
+// set the backups go beside the competition's folder, under its name; the
+// status gives that folder whatever is set, and the readiness item passes.
+// Setting a location and taking the setting away again leads back to it.
+func TestBackupsAreOnUnlessTheLocationIsEmptied(t *testing.T) {
+	ts := newTestServer(t)
+	ts.g.Backups = backup.New(ts.Store)
+	now := time.Now()
+	ts.g.Backups.SetClock(func() time.Time { return now })
+	ts.g.Checks = health.DefaultServerChecks{Location: ts.Store.Location(), Backups: ts.g.Backups, Address: ts.http.URL}
+	org := &httpClient{t: t, base: ts.http.URL, token: ts.organizerToken()}
+	beside := filepath.Join(filepath.Dir(ts.Store.Location()), "backups")
+	status := func() (st backup.Status) { t.Helper(); ts.g.Tick(); org.getJSON("/api/backup", &st); return }
+	st := status()
+	if st.Config.Location != beside || st.DefaultLocation != beside || st.Config.Keep != 48 {
+		t.Fatalf("with no location set: %+v, want %s", st, beside)
+	}
+	now = now.Add(15 * time.Minute)
+	ts.g.Tick()
+	ts.g.Backups.Wait()
+	if st = status(); st.Last == nil || filepath.Dir(st.Last.Path) != beside || !strings.HasPrefix(filepath.Base(st.Last.Path), "Lakeside_Open-competition-log-") {
+		t.Fatalf("the first scheduled backup: %+v", st)
+	}
+	var rep health.Report
+	org.getJSON("/api/ops/readiness", &rep)
+	if item := find(rep.Items, "backup"); item == nil || item.Verdict != health.Pass {
+		t.Errorf("backup item with the default: %+v", item)
+	}
+	ts.Do(organizer, &domain.CompetitionUpdate{Settings: domain.Settings{backup.SettingLocation: ""}})
+	if st = status(); st.Config.Location != "" || st.DefaultLocation != beside || st.NextDue != nil {
+		t.Errorf("emptied: %+v", st)
+	}
+	ts.Do(organizer, &domain.CompetitionUpdate{Settings: domain.Settings{backup.SettingLocation: nil}})
+	if st = status(); st.Config.Location != beside {
+		t.Errorf("with the setting taken away: %+v", st)
+	}
+}
+
+// TestACompleteBackupIsNamedForItsCompetition (17.5, 2.12): the export is
+// offered under the name a backup would have, in any script.
+func TestACompleteBackupIsNamedForItsCompetition(t *testing.T) {
+	ts := newTestServer(t)
+	name := "湖边 Open"
+	ts.Do(organizer, &domain.CompetitionUpdate{Name: &name})
+	req, _ := http.NewRequest("GET", ts.http.URL+"/api/export/log", nil)
+	req.Header.Set("Authorization", "Bearer "+ts.organizerToken())
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	_, params, err := mime.ParseMediaType(resp.Header.Get("Content-Disposition"))
+	if err != nil || !strings.HasPrefix(params["filename"], "湖边_Open-competition-log-") {
+		t.Errorf("%q: %v %v", resp.Header.Get("Content-Disposition"), params, err)
 	}
 }
 

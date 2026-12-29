@@ -48,11 +48,19 @@ export function saveBlob(blob: Blob, filename: string): void {
 
 /**
  * A file download of an endpoint, with the session token when there is one
- * (15.5). An endpoint that refuses saves nothing: its answer is an error, not
- * the file.
+ * (15.5). Without a name it is saved under the one the server gives it. An
+ * endpoint that refuses saves nothing: its answer is an error, not the file.
  */
-export async function download(path: string, filename: string, token: string): Promise<void> {
+export async function download(path: string, filename: string | undefined, token: string): Promise<void> {
   const r = await fetch(path, { headers: bearer(token) });
   if (!r.ok) return;
-  saveBlob(await r.blob(), filename);
+  saveBlob(await r.blob(), filename || servedName(r));
+}
+
+/** The file name an answer gives; one that is not plain ASCII comes percent-encoded. */
+function servedName(r: Response): string {
+  const header = r.headers.get('Content-Disposition') || '';
+  const encoded = /filename\*=utf-8''([^;]+)/i.exec(header);
+  const plain = /filename="?([^";]+)"?/i.exec(header);
+  return encoded ? decodeURIComponent(encoded[1]) : plain ? plain[1] : 'download';
 }

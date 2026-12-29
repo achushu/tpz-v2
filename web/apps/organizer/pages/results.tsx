@@ -1,30 +1,27 @@
 // Results (tasks 43–45a; Requirements 15, 24, 25): the standings with
 // their tie-break diagnostics and manual tie resolution (15.2, 24.4), the
-// all-around configuration (24.1, 24.6), public results and the public
-// feed's settings, relay keys and the relays' records (25.1–25.5, 25.14).
+// all-around configuration (24.1, 24.6). What is public, and the relays'
+// keys, are on the Settings page (25.1–25.5).
 import { useEffect, useState } from 'preact/hooks';
 import { t } from '../../../shared/i18n';
-import { useDraft, useStore } from '../../../shared/store';
+import { useStore } from '../../../shared/store';
 import { Button, Field, Modal } from '../../../shared/ui';
 import { ExportBar, ResultsBody } from '../../../shared/results';
 import type { AllAroundGroup, EventStandings, ResultsView, RoutineDetail, StandingDeductions } from '../../../shared/results';
-import type { RelayStatus } from '../../../shared/orgtypes';
-import { api, command, labelCategories, pendingTies, saveSettings, showError, state, token } from '../org';
-import { numberFrom } from '../setting';
-import { RelayList } from '../relays';
-
-const nameFormats = ['full', 'first-initial', 'bib'];
+import { api, command, labelCategories, pendingTies, saveSettings, state, token } from '../org';
+import { figure, flag, outcome, SaveCard, Setting, useCard } from '../setting';
+import type { CardField, Figure, Value } from '../setting';
 
 async function loadDetail(entry: string): Promise<RoutineDetail | null> {
   const r = await api<RoutineDetail>('GET', '/api/results/routine/' + encodeURIComponent(entry));
   return r.ok ? r.data : null;
 }
 
-const tabs = ['standings', 'all-around', 'public'] as const;
+const tabs = ['standings', 'all-around'] as const;
 type Tab = typeof tabs[number];
 
 /**
- * `tab` is what the address names after the page (`#results/public`), so that
+ * `tab` is what the address names after the page (`#results/all-around`), so that
  * another page can lead to a tab and Back returns to the one before.
  */
 export function ResultsPage(props: { tab?: string }) {
@@ -50,10 +47,9 @@ export function ResultsPage(props: { tab?: string }) {
   }, [data, tab]);
   if (!data) return <p class="muted">{t('join.opening')}</p>;
   const events = (data.events || []).filter((e): e is EventStandings => !!e);
-  const setSetting = (patch: Record<string, unknown>) => void saveSettings(patch);
   // The ties left to resolve are counted on the tab that has them (20.15).
   const ties = pendingTies(data);
-  const waiting: Record<Tab, number> = { standings: ties.events, 'all-around': ties.allAround, public: 0 };
+  const waiting: Record<Tab, number> = { standings: ties.events, 'all-around': ties.allAround };
   return (
     <div class="page results-page" data-testid="results-page">
       <div class="row-fields tabs">
@@ -66,8 +62,7 @@ export function ResultsPage(props: { tab?: string }) {
         <ResultsBody data={{ ...data, all_around: null }} organizer loadDetail={loadDetail} deductions={deductions}
           detailTools={(entry) => <p class="small"><a href={'#audit/routine/' + entry} data-testid="to-audit">{t('org.results.to_audit')}</a></p>} eventTools={(es) => <TieTools scope={'event:' + es.event.id} pending={!!es.pending_tie} tied={tiedEntries(es)} resolutions={es.resolutions || []} />} />
       ) : null}
-      {tab === 'all-around' ? <AllAroundTab data={data} settings={settings} events={events} setSetting={setSetting} /> : null}
-      {tab === 'public' ? <PublicTab data={data} settings={settings} setSetting={setSetting} relays={(s.ops && s.ops.relays) || []} /> : null}
+      {tab === 'all-around' ? <AllAroundTab data={data} settings={settings} events={events} /> : null}
     </div>
   );
 }
@@ -137,86 +132,58 @@ function TieTools(props: { scope: string; pending: boolean; tied: { id: string; 
   );
 }
 
-function AllAroundTab(props: { data: ResultsView; settings: Record<string, unknown>; events: EventStandings[]; setSetting: (p: Record<string, unknown>) => void }) {
+/** The all-around: what counts for it (24.1, 24.6), saved together so that the standings are worked out once, and its standings. */
+function AllAroundTab(props: { data: ResultsView; settings: Record<string, unknown>; events: EventStandings[] }) {
   const st = props.settings;
-  const enabled = st.all_around === true;
   const count = Number(st.all_around_count ?? 4);
-  const minimum = Number(st.all_around_minimum ?? count);
   const groupBy = (st.all_around_group_by as string[] | undefined) ?? ['age-group', 'gender'];
-  const listed = (st.all_around_events as string[] | undefined) ?? [];
+  const ids = props.events.map((x) => x.event.id);
+  const list = (v: Value): string[] => (v ? String(v).split(' ') : []);
+  const one: Figure = { min: 1, whole: true };
+  const card = useCard('all-around', t('results.all_around'), {
+    all_around: flag(st, 'all_around', false, 'results.aa.enabled'),
+    all_around_count: figure(st, 'all_around_count', 4, one, 'results.aa.count'),
+    all_around_minimum: figure(st, 'all_around_minimum', count, one, 'results.aa.minimum'),
+    ...Object.fromEntries(labelCategories.map(({ key, field }): [string, CardField] => ['by:' + key, { label: t('org.label.' + field), value: groupBy.includes(key) }])),
+    // The events counted, in the order of the page; none is no list, which counts them all.
+    events: { label: t('results.aa.events'), value: inOrder((st.all_around_events as string[] | undefined) || []),
+      show: (v) => (v ? props.events.filter((x) => list(v).includes(x.event.id)).map((x) => x.event.name).join(', ') : t('results.aa.events_all')) },
+  }, async (changed, v) => {
+    const patch: Record<string, unknown> = {};
+    for (const key of changed) {
+      if (key === 'all_around') patch.all_around = v[key];
+      else if (key.startsWith('by:')) patch.all_around_group_by = groupBy.concat(labelCategories.map((c) => c.key).filter((c) => !groupBy.includes(c))).filter((c) => v['by:' + c]);
+      else if (key === 'events') patch.all_around_events = v.events ? list(v.events) : null;
+      else patch[key] = Number(v[key]);
+    }
+    // Not set, the least to qualify follows the number counted: the one on the page is kept.
+    if ('all_around_count' in patch && st.all_around_minimum === undefined) patch.all_around_minimum = Number(v.all_around_minimum);
+    return outcome(await saveSettings(patch), changed);
+  });
+  function inOrder(chosen: string[]): string { return ids.filter((id) => chosen.includes(id)).concat(chosen.filter((id) => !ids.includes(id))).join(' '); }
+  const listed = list(card.value('events'));
   // No list counts every event, so the last one ticked cannot be unticked: an empty list would count them all.
-  const counted = props.events.map((x) => x.event.id).filter((id) => !listed.length || listed.includes(id));
-  const [c, setC] = useDraft(String(count));
-  const [mn, setMn] = useDraft(String(minimum));
+  const counted = ids.filter((id) => !listed.length || listed.includes(id));
   return (
     <div class="page">
-      <section class="card" data-testid="aa-config">
-        <h2>{t('results.all_around')}</h2>
+      <SaveCard card={card} testid="aa-config">
+        <Setting card={card} name="all_around" testid="aa-enabled" />
         <div class="row-fields">
-          <label><input type="checkbox" checked={enabled} onChange={(e) => props.setSetting({ all_around: e.currentTarget.checked })} data-testid="aa-enabled" /> {t('results.aa.enabled')}</label>
-          <Field label={t('results.aa.count')} inline><input type="number" min={1} value={c} onInput={(e) => setC(e.currentTarget.value)} data-testid="aa-count" /></Field>
-          <Field label={t('results.aa.minimum')} inline><input type="number" min={1} value={mn} onInput={(e) => setMn(e.currentTarget.value)} data-testid="aa-minimum" /></Field>
-          <Button disabled={(c === String(count) && mn === String(minimum)) || !numberFrom(c, 1) || !numberFrom(mn, 1)} onClick={() => props.setSetting({ all_around_count: Number(c), all_around_minimum: Number(mn) })} testid="aa-save">{t('org.setup.save')}</Button>
+          <Setting card={card} name="all_around_count" testid="aa-count" inline />
+          <Setting card={card} name="all_around_minimum" testid="aa-minimum" inline />
         </div>
         <div class="row-fields">
           <span>{t('results.aa.group_by')}:</span>
-          {labelCategories.map(({ key: cat, field }) => <label key={cat}><input type="checkbox" checked={groupBy.includes(cat)} onChange={(e) => { const on = e.currentTarget.checked; props.setSetting({ all_around_group_by: on ? groupBy.concat(cat) : groupBy.filter((x) => x !== cat) }); }} data-testid={'aa-group-' + cat} /> {t('org.label.' + field)}</label>)}
+          {labelCategories.map(({ key }) => <Setting key={key} card={card} name={'by:' + key} testid={'aa-group-' + key} />)}
         </div>
         <div class="row-fields">
           <span>{t('results.aa.events')}:</span>
-          <label><input type="checkbox" checked={!listed.length} onChange={(e) => { if (e.currentTarget.checked) props.setSetting({ all_around_events: null }); }} data-testid="aa-events-all" /> {t('results.aa.events_all')}</label>
-          {props.events.map((es) => <label key={es.event.id}><input type="checkbox" checked={counted.includes(es.event.id)} disabled={counted.length === 1 && counted[0] === es.event.id} onChange={(e) => { const on = e.currentTarget.checked; props.setSetting({ all_around_events: on ? counted.concat(es.event.id) : counted.filter((x) => x !== es.event.id) }); }} data-testid={'aa-event-' + es.key} /> {es.event.name}</label>)}
+          <label><input type="checkbox" checked={!listed.length} onChange={(e) => card.set('events', e.currentTarget.checked ? '' : inOrder(ids))} data-testid="aa-events-all" /> {t('results.aa.events_all')}</label>
+          {props.events.map((es) => <label key={es.event.id}><input type="checkbox" checked={counted.includes(es.event.id)} disabled={counted.length === 1 && counted[0] === es.event.id} onChange={(e) => card.set('events', inOrder(e.currentTarget.checked ? counted.concat(es.event.id) : counted.filter((x) => x !== es.event.id)))} data-testid={'aa-event-' + es.key} /> {es.event.name}</label>)}
           {counted.length === 1 ? <span class="muted small" data-testid="aa-events-one">{t('results.aa.events_one')}</span> : null}
         </div>
-      </section>
+      </SaveCard>
       {props.data.all_around ? <ResultsBody data={{ ...props.data, rings: [], recent: [] }} organizer groupTools={(g) => <TieTools scope={'all-around:' + g.key} pending={!!g.pending_tie} tied={tiedCompetitors(g)} resolutions={g.resolutions || []} />} /> : <p class="muted">{t('results.aa.off')}</p>}
-    </div>
-  );
-}
-
-function PublicTab(props: { data: ResultsView; settings: Record<string, unknown>; setSetting: (p: Record<string, unknown>) => void; relays: RelayStatus[] }) {
-  const st = props.settings;
-  const [name, setName] = useState('');
-  const [issued, setIssued] = useState<{ name: string; key: string } | null>(null);
-  // The relays are the operations view's, which the server keeps current: a key issued or revoked
-  // shows at once, and each relay's last fetch as it goes on.
-  const issue = async () => {
-    const r = await api<{ name: string; key: string; error?: string }>('POST', '/api/feed/keys', { name });
-    if (r.ok) { setIssued(r.data); setName(''); } else showError(r.data.error || '');
-  };
-  const revoke = async (id: string) => {
-    const r = await api<{ error?: string }>('POST', '/api/feed/keys/' + id + '/revoke');
-    if (!r.ok) showError(r.data.error || '');
-  };
-  return (
-    <div class="page">
-      <section class="card" data-testid="public-settings">
-        <h2>{t('results.public')}</h2>
-        <div class="row-fields">
-          <label><input type="checkbox" checked={st.public_results === true} onChange={(e) => props.setSetting({ public_results: e.currentTarget.checked })} data-testid="public-results" /> {t('results.public.results')}</label>
-          <span class="muted small">{t('results.public.results.text')}</span>
-        </div>
-        <div class="row-fields">
-          <label><input type="checkbox" checked={st.public_feed === true} onChange={(e) => props.setSetting({ public_feed: e.currentTarget.checked })} data-testid="public-feed" /> {t('results.public.feed')}</label>
-          <span class="muted small">{t('results.public.feed.text')}</span>
-        </div>
-        <div class="row-fields">
-          <Field label={t('results.public.names')} inline>
-            <select value={String(st.public_name_format || 'full')} onChange={(e) => props.setSetting({ public_name_format: e.currentTarget.value })} data-testid="public-names">{nameFormats.map((f) => <option key={f} value={f}>{t('results.public.names.' + f)}</option>)}</select></Field>
-          <label><input type="checkbox" checked={st.public_show_inputs === true} onChange={(e) => props.setSetting({ public_show_inputs: e.currentTarget.checked })} data-testid="public-inputs" /> {t('results.public.inputs')}</label>
-        </div>
-        <p class="muted small">{t('results.public.bib_only')}</p>
-      </section>
-      <section class="card" data-testid="relay-keys">
-        <h2>{t('results.relays')}</h2>
-        <p class="muted small">{t('results.relays.text')}</p>
-        <div class="row-fields">
-          <input type="text" placeholder={t('results.relays.name')} value={name} onInput={(e) => setName(e.currentTarget.value)} data-testid="key-name" />
-          <Button kind="primary" disabled={!name.trim()} onClick={() => void issue()} testid="key-issue">{t('results.relays.issue')}</Button>
-        </div>
-        {issued ? <p class="issued" data-testid="key-issued">{t('results.relays.issued', { name: issued.name })} <code data-testid="key-value">{issued.key}</code></p> : null}
-        <RelayList relays={props.relays} onRevoke={(id) => void revoke(id)} testid={(id) => 'relay-' + id} />
-      </section>
     </div>
   );
 }

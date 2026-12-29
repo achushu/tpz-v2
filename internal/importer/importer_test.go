@@ -134,7 +134,7 @@ create entry/beg-cq/reg-1043`
 	if got := summary(p); got != want {
 		t.Errorf("preview:\n%s\nwant:\n%s", got, want)
 	}
-	if fmt.Sprint(p.NewLabels) != "map[age-group:[Adult Youth] experience:[Beginner Intermediate Advanced] gender:[Female Male]]" {
+	if fmt.Sprint(p.NewLabels) != "map[age-group:[{Adult 2} {Youth 1}] experience:[{Beginner 2} {Intermediate 0} {Advanced 3}] gender:[{Female 2} {Male 2}]]" {
 		t.Errorf("new labels %v", p.NewLabels)
 	}
 	if p.Counts[Create] != 12 || p.Counts[Change] != 3 || !p.CanApply(Options{}) {
@@ -657,7 +657,7 @@ error entry/adv-nandu-cq-m/reg-3000`
 	}
 	// "Unknown" is a gender label the file does not declare, so it is
 	// collected rather than refused: the labels item adds it.
-	if fmt.Sprint(p.NewLabels) != "map[gender:[Unknown]]" {
+	if fmt.Sprint(p.NewLabels) != "map[gender:[{Unknown 1}]]" {
 		t.Errorf("new labels %v", p.NewLabels)
 	}
 	if p.CanApply(Options{}) {

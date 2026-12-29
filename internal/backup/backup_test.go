@@ -45,7 +45,7 @@ func TestScheduledAndOnDemandBackupsAreLogFilesAndBounded(t *testing.T) {
 	if v, _ := b.Check(); v != "warn" {
 		t.Errorf("check without a location: %s", v)
 	}
-	b.Configure(ConfigOf(domain.Settings{SettingLocation: dir, SettingInterval: 15.0, SettingKeep: 3.0}))
+	b.Configure(ConfigOf(domain.Settings{SettingLocation: dir, SettingInterval: 15.0, SettingKeep: 3.0}, ""))
 	if v, d := b.Check(); v != "pass" || !strings.Contains(d, "first scheduled backup is due") {
 		t.Errorf("check before the first backup: %s %s", v, d)
 	}
@@ -99,7 +99,7 @@ func TestScheduledAndOnDemandBackupsAreLogFilesAndBounded(t *testing.T) {
 		t.Errorf("restore of a backup: %v", err)
 	}
 	// A changed interval counts from now.
-	b.Configure(ConfigOf(domain.Settings{SettingLocation: dir, SettingInterval: 5.0, SettingKeep: 3.0}))
+	b.Configure(ConfigOf(domain.Settings{SettingLocation: dir, SettingInterval: 5.0, SettingKeep: 3.0}, ""))
 	now = now.Add(4 * time.Minute)
 	tick(b)
 	if len(list(t, dir)) != 4 {
@@ -126,14 +126,119 @@ func TestScheduledAndOnDemandBackupsAreLogFilesAndBounded(t *testing.T) {
 	}
 }
 
+// TestConfigDefaults (17.5): a location that was never set is the one given
+// for that, one that was emptied is none, and 48 scheduled backups are kept.
 func TestConfigDefaults(t *testing.T) {
-	c := ConfigOf(domain.Settings{})
-	if c.Location != "" || c.Interval != 15*time.Minute || c.Keep != 96 {
+	c := ConfigOf(domain.Settings{}, "D:/unset")
+	if c.Location != "D:/unset" || c.Interval != 15*time.Minute || c.Keep != 48 {
 		t.Errorf("%+v", c)
 	}
-	c = ConfigOf(domain.Settings{SettingLocation: " D:/backups ", SettingInterval: 0.0})
+	c = ConfigOf(domain.Settings{SettingLocation: " D:/backups ", SettingInterval: 0.0}, "D:/unset")
 	if c.Location != "D:/backups" || c.Interval != 0 {
 		t.Errorf("%+v", c)
+	}
+	for _, emptied := range []string{"", "  "} {
+		if c = ConfigOf(domain.Settings{SettingLocation: emptied}, "D:/unset"); c.Location != "" {
+			t.Errorf("a location emptied to %q: %+v", emptied, c)
+		}
+	}
+}
+
+// TestTheDefaultLocationIsBesideTheCompetitions (17.5): the folder backups in
+// the folder that holds the competition's, by its full path, wherever the
+// program was started from.
+func TestTheDefaultLocationIsBesideTheCompetitions(t *testing.T) {
+	top := t.TempDir()
+	t.Chdir(top)
+	for _, location := range []string{"competition", filepath.Join("events", "lakeside"), filepath.Join(top, "elsewhere", "cup")} {
+		s, err := store.Open(location, domain.New(nil, nil), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { s.Close() })
+		full := location
+		if !filepath.IsAbs(full) {
+			full = filepath.Join(top, location)
+		}
+		if got, want := New(s).DefaultLocation(), filepath.Join(filepath.Dir(full), "backups"); got != want {
+			t.Errorf("the default for %s: %s, want %s", location, got, want)
+		}
+	}
+}
+
+// TestABackupIsNamedForItsCompetition (17.5): a file's name begins with the
+// competition's, with nothing in it that a file name may not hold.
+func TestABackupIsNamedForItsCompetition(t *testing.T) {
+	at := time.Date(2026, 11, 8, 9, 16, 0, 0, time.UTC)
+	for name, want := range map[string]string{
+		"Lakeside Open":         "Lakeside_Open-competition-log-20261108-091600.zip",
+		`A/B: "C" <D>|E?*\\F`:   "A_B___C___D__E____F-competition-log-20261108-091600.zip",
+		"Tab\there":             "Tab_here-competition-log-20261108-091600.zip",
+		"湖边 武术公开赛":              "湖边_武术公开赛-competition-log-20261108-091600.zip",
+		strings.Repeat("武", 70): strings.Repeat("武", 60) + "-competition-log-20261108-091600.zip",
+		"":                      "competition-log-20261108-091600.zip",
+	} {
+		if got := FileName(name, at); got != want {
+			t.Errorf("%q: %s, want %s", name, got, want)
+		}
+	}
+	s := newStore(t)
+	b := New(s)
+	b.SetClock(func() time.Time { return at })
+	dir := filepath.Join(t.TempDir(), "backups")
+	b.Configure(Config{Name: `Cup 1/2: 湖`, Location: dir, Interval: time.Minute, Keep: 3})
+	if _, err := b.Now(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if names := list(t, dir); !slices.Equal(names, []string{"Cup_1_2__湖-competition-log-20261108-091600-manual.zip"}) {
+		t.Errorf("written as %v", names)
+	}
+}
+
+// TestOnlyACompetitionsOwnBackupsAreCountedAndDeleted (17.5, 22.4): two
+// competitions side by side share a folder, and neither touches the other's
+// files. One with "-manual" in its name has its scheduled backups deleted
+// all the same, and a new name does not restart the schedule.
+func TestOnlyACompetitionsOwnBackupsAreCountedAndDeleted(t *testing.T) {
+	s := newStore(t)
+	b := New(s)
+	now := time.Date(2026, 11, 8, 9, 0, 0, 0, time.UTC)
+	b.SetClock(func() time.Time { return now })
+	dir := filepath.Join(t.TempDir(), "backups")
+	os.MkdirAll(dir, 0o755)
+	others := []string{
+		"Lakeside-competition-log-20261101-080000.zip",
+		"My_Lakeside-manual-competition-log-20261101-080000.zip",
+		"competition-log-20261101-080000.zip",
+	}
+	for _, name := range others {
+		os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644)
+	}
+	cfg := Config{Name: "Lakeside-manual", Location: dir, Interval: 10 * time.Minute, Keep: 1}
+	b.Configure(cfg)
+	tick(b)
+	if _, err := b.Now(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		now = now.Add(10 * time.Minute)
+		tick(b)
+	}
+	want := slices.Concat([]string{"Lakeside-manual-competition-log-20261108-090000-manual.zip", "Lakeside-manual-competition-log-20261108-093000.zip"}, others)
+	slices.Sort(want)
+	if names := list(t, dir); !slices.Equal(names, want) {
+		t.Errorf("kept %v, want %v", names, want)
+	}
+	now = now.Add(2 * time.Minute)
+	if st := b.Status(); st.Kept != 2 {
+		t.Errorf("counted %d, want the competition's own 2", st.Kept)
+	}
+	due := b.Status().NextDue
+	cfg.Name = "Lakeside Cup"
+	b.Configure(cfg)
+	tick(b)
+	if st := b.Status(); !st.NextDue.Equal(*due) || st.Kept != 0 {
+		t.Errorf("after a new name: %+v, want due at %s and none counted", st, due)
 	}
 }
 
@@ -191,7 +296,7 @@ func TestScheduledBackupsThinTheHistory(t *testing.T) {
 		return fail
 	}
 	dir := filepath.Join(t.TempDir(), "backups")
-	b.Configure(ConfigOf(domain.Settings{SettingLocation: dir, SettingInterval: 15.0}))
+	b.Configure(ConfigOf(domain.Settings{SettingLocation: dir, SettingInterval: 15.0}, ""))
 	tick(b)
 	now = now.Add(15 * time.Minute)
 	tick(b)

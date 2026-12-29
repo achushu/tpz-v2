@@ -1,10 +1,11 @@
 // When a ring finishes and when it is planned to start, as the events board
 // and the ring cards of Operations show them (26.1, 26.13, 20.14).
 import { t } from '../../shared/i18n';
-import { useDraft, useStore } from '../../shared/store';
-import { Button, Field } from '../../shared/ui';
-import type { ManageRing, RingEstimate } from '../../shared/orgtypes';
-import { saveSettings, state } from './org';
+import type { Competition, RingEstimate } from '../../shared/orgtypes';
+import { saveSettings } from './org';
+import type { Step } from './org';
+import { outcome, SaveCard, Setting, useCard } from './setting';
+import type { CardField, Value } from './setting';
 import { clock, lasting, plannedStart } from './timingdata';
 
 /**
@@ -29,29 +30,34 @@ function local(iso: string): string {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60e3).toISOString().slice(0, 16);
 }
 
+const keyOf = (ring?: string) => (ring ? plannedStart + ':' + ring : plannedStart);
+
 /**
  * The planned start of the competition, or of a ring, which is the
- * competition's until it is given its own and again when that is cleared.
+ * competition's until it is given its own and again when that is cleared: as a
+ * field of its card, and as the settings that save it with the step that puts
+ * them back.
  */
-export function PlannedStart(props: { ring?: ManageRing }) {
-  const s = useStore(state);
-  const competition = s.manage!.competition!;
-  const settings = competition.settings || {};
-  const key = props.ring ? plannedStart + ':' + props.ring.id : plannedStart;
-  const own = settings[key] as string | undefined;
-  const shown = own || (settings[plannedStart] as string | undefined);
-  const value = shown ? local(shown) : '';
-  const [draft, setDraft] = useDraft(value);
-  const name = props.ring ? props.ring.name : competition.name;
-  const save = () => void saveSettings({ [key]: draft ? new Date(draft).toISOString() : null },
-    { label: t('org.undo.start', { name }), steps: [{ kind: 'competition.update', target: 'competition', payload: { settings: { [key]: own || null } } }] });
-  const testid = props.ring ? 'ring-start' : 'competition-start';
+export function startField(settings: Record<string, unknown>, ring?: string): CardField {
+  const at = (settings[keyOf(ring)] || settings[plannedStart]) as string | undefined;
+  return { label: t('org.timing.start'), value: at ? local(at) : '', instant: true };
+}
+
+export function startPatch(settings: Record<string, unknown>, v: Value, ring?: string): { patch: Record<string, unknown>; back: Step } {
+  const key = keyOf(ring);
+  return { patch: { [key]: v ? new Date(String(v)).toISOString() : null }, back: { kind: 'competition.update', target: 'competition', payload: { settings: { [key]: settings[key] || null } } } };
+}
+
+/** The card of the competition's planned start. */
+export function PlannedStart(props: { competition: Competition }) {
+  const settings = props.competition.settings || {};
+  const card = useCard('planned-start', t('org.timing.start'), { start: startField(settings) }, async (changed, v) => {
+    const { patch, back } = startPatch(settings, v.start);
+    return outcome(await saveSettings(patch, { label: t('org.undo.start', { name: props.competition.name }), steps: [back] }), changed);
+  });
   return (
-    <span class="row-fields">
-      <Field inline label={t('org.timing.start')}>
-        <input type="datetime-local" class={props.ring && !own ? 'muted' : ''} value={draft} onInput={(e) => setDraft(e.currentTarget.value)} data-testid={testid} />
-      </Field>
-      {draft !== value && (draft || own) ? <Button onClick={save} testid={testid + '-save'}>{t('org.setup.save')}</Button> : null}
-    </span>
+    <SaveCard card={card} testid="competition-start-card">
+      <div class="form-grid"><Setting card={card} name="start" testid="competition-start" /></div>
+    </SaveCard>
   );
 }

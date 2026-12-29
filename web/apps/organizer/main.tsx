@@ -5,7 +5,7 @@ import { render } from 'preact';
 import { useState } from 'preact/hooks';
 import { language, loadLanguage, t } from '../../shared/i18n';
 import { Button, Field, LanguageSwitch } from '../../shared/ui';
-import { api, setToken, start, token } from './org';
+import { api, reload, setToken, start, token } from './org';
 import { App } from './app';
 
 function SignIn(props: { first: boolean; onDone: (user: string) => void }) {
@@ -93,7 +93,7 @@ function Root() {
   if (phase === 'first' || phase === 'signin') {
     return <SignIn first={phase === 'first'} onDone={(u) => { setUser(u); start(u); setPhase('app'); }} />;
   }
-  return <App user={user} onSignOut={() => { setToken(''); location.reload(); }} />;
+  return <App user={user} onSignOut={() => { setToken(''); reload(); }} />;
 }
 
 async function main(): Promise<void> {

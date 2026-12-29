@@ -3,27 +3,34 @@ package main
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"tpz/internal/backup"
 	"tpz/internal/domain"
 	"tpz/internal/store"
 )
 
-// sampleCompetition is the sample competition's file: in examples/ at the
-// root of a checkout, and beside src/ in a package, whose source is one
-// folder deeper.
+// sampleCompetition is the sample competition's file.
 func sampleCompetition(t *testing.T) string {
 	t.Helper()
+	return example(t, "sample-competition.yaml")
+}
+
+// example is a file of examples/: at the root of a checkout, and beside src/
+// in a package, whose source is one folder deeper.
+func example(t *testing.T, name string) string {
+	t.Helper()
 	for _, root := range []string{filepath.Join("..", ".."), filepath.Join("..", "..", "..")} {
-		file := filepath.Join(root, "examples", "sample-competition.yaml")
+		file := filepath.Join(root, "examples", name)
 		if _, err := os.Stat(file); err == nil {
 			return file
 		}
 	}
-	t.Fatal("examples/sample-competition.yaml is neither in the checkout nor beside the packaged source")
+	t.Fatalf("examples/%s is neither in the checkout nor beside the packaged source", name)
 	return ""
 }
 
@@ -43,6 +50,7 @@ func TestSampleCompetitionLoadsAndCanRun(t *testing.T) {
 		{"setting", "-location", loc, "all_around_count", "3"},
 		{"setting", "-location", loc, "all_around_minimum", "2"},
 		{"setting", "-location", loc, "public_results", "true"},
+		{"setting", "-location", loc, "backup_interval_minutes", "0"},
 		// Again, as running the script a second time does: nothing is refused,
 		// and a setting can go back to an earlier value.
 		{"import", "-location", loc, file},
@@ -74,6 +82,10 @@ func TestSampleCompetitionLoadsAndCanRun(t *testing.T) {
 		}
 		if comp == nil || comp.Name != "Sample Wushu Open" || !domain.AllAroundConfigOf(comp.Settings).Enabled || !domain.PublicOptionsOf(comp.Settings).Results {
 			t.Errorf("competition %+v", comp)
+		}
+		// The sample takes no scheduled backups (17.5).
+		if every := backup.ConfigOf(comp.Settings, "").Interval; every != 0 {
+			t.Errorf("backups every %s", every)
 		}
 		// A join code of digits alone is a code like any other (4.14).
 		if code := domain.JoinCodeOf(comp.Settings); code != "4821" {
@@ -137,6 +149,37 @@ func TestSampleCompetitionLoadsAndCanRun(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestTheBasicFileMakesACompetitionToBuildByHand (2.1, 2.11): the file with a
+// name and labels alone makes a competition in an empty location, in which a
+// ring, a competitor, an event and an entry can then be added.
+func TestTheBasicFileMakesACompetitionToBuildByHand(t *testing.T) {
+	loc := filepath.Join(t.TempDir(), "basic")
+	if code := importFile([]string{"-location", loc, example(t, "basic-competition.yaml")}); code != 0 {
+		t.Fatalf("import: exit %d", code)
+	}
+	ctx := context.Background()
+	s, m, req, err := openForCommand(loc, "basic")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for i, c := range []domain.Command{
+		&domain.RingCreate{Key: "ring-1", Name: "Ring 1"},
+		&domain.CompetitorCreate{Key: "c1", Name: "Ada Reed", Gender: "Female", AgeGroup: "Adult", Experience: "Beginner"},
+		&domain.EventCreate{Key: "e1", Name: "Changquan", RingKey: "ring-1", Ruleset: domain.RulesetRef{ID: "uswu-ten-point", Version: 2}, Labels: map[string]string{"gender": "Female"}},
+		&domain.EntryCreate{Key: "e1/c1", EventKey: "e1", CompetitorKey: "c1"},
+	} {
+		r := req
+		r.ID += fmt.Sprint("/", i)
+		if _, err := m.Do(ctx, s, r, c); err != nil {
+			t.Fatalf("%s: %v", c.Kind(), err)
+		}
+	}
+	if name, err := competitionName(ctx, s); err != nil || name != "New Competition" {
+		t.Errorf("the competition's name: %q %v", name, err)
 	}
 }
 

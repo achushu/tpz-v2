@@ -5,22 +5,26 @@
 // entries added, moved, reordered, withdrawn and reinstated, their
 // declarations corrected (9.5); split and merge as create plus move
 // (design §7). Every change is live and the current routine is guarded
-// (13.3, 13.4); every change can be undone (13.9). The address
+// (13.3, 13.4); every change can be undone (13.9). What is typed or chosen in
+// a ring's card and an event's is saved with the card (20.19); moving, retiring
+// and what is done with entries is done at once. The address
 // can name an event by its key (`#events/adv-cq`), which opens its card (20.14).
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { t } from '../../../shared/i18n';
-import { useDraft, useStore } from '../../../shared/store';
+import { useStore } from '../../../shared/store';
 import { Button, Field, Modal } from '../../../shared/ui';
-import type { Clash, CompetitorRecord, Estimate, ManageEntry, ManageEvent, ManageRing, ManageRuleset, RingEstimate } from '../../../shared/orgtypes';
+import type { Clash, CompetitorRecord, Estimate, ManageEntry, ManageEvent, ManageRing, ManageRuleset, ManageView, RingEstimate } from '../../../shared/orgtypes';
 import { rejection } from '../../../sync/sync';
-import { competitorName, competitorOf, create, enter, labelCategories, offerUndo, showError, slug, state } from '../org';
+import { competitorName, competitorOf, create, enter, labelCategories, leave, offerUndo, saveSettings, send, showError, slug, state, unsaved } from '../org';
 import type { Step } from '../org';
 import { useScrollTo } from '../address';
 import { EntryState, setEntryStatus, useGuarded } from '../entry';
 import type { Guarded } from '../entry';
-import { clock, lasting, useTiming } from '../timingdata';
-import { PlannedStart, RingFinish } from '../ringtimes';
+import { clock, lasting, plannedStart, useTiming } from '../timingdata';
+import { PlannedStart, RingFinish, startField, startPatch } from '../ringtimes';
+import { outcome, SaveCard, Setting, together, useCard } from '../setting';
+import type { Card, CardField } from '../setting';
 import { CompetitorChoice } from '../choice';
 
 /** A place among siblings, as the server takes one; none is the last. */
@@ -88,6 +92,51 @@ function useMoved(events: ManageEvent[]): (id: string) => string {
 }
 
 /**
+ * The card of the event that is open (none while there is no event), saved in
+ * one command: the server checks a style against the ruleset sent with it. The
+ * page holds it, not the card as it is drawn, so that an event moved to another
+ * ring takes with it what is not saved.
+ */
+function useEventCard(m: ManageView, e: ManageEvent | undefined, guarded: Guarded): Card {
+  const ref = (r: { id: string; version: number }) => r.id + '/' + r.version;
+  return useCard(e ? 'event:' + e.id : '', e ? e.name : '', (draft) => {
+    if (!e) return {};
+    const rulesets = m.rulesets || [];
+    const own = ref(e.ruleset);
+    const chosen = String(draft('ruleset') ?? own);
+    const allows = rulesets.some((r) => ref(r) === chosen && r.pairing);
+    return {
+      name: { label: t('org.events.event.name'), value: e.name, required: true },
+      style: { label: t('org.events.event.style'), value: e.style || '' },
+      ruleset: { label: t('org.events.event.ruleset'), value: own, options: rulesets.map((r) => ({ value: ref(r), label: r.name + ' v' + r.version })) },
+      ...Object.fromEntries(labelCategories.map(({ key, field }): [string, CardField] => ['label:' + key,
+        { label: t('org.label.' + field), value: (e.labels || {})[key] || '', options: [{ value: '', label: '—' }].concat((m.labels[key] || []).map((l) => ({ value: l, label: l }))) }])),
+      // Another ruleset puts the pairing to its default, which is on where it allows pairs (23.14).
+      ...(allows ? { pairing: { label: t('org.events.pairing'), value: chosen === own ? e.pairing_allowed : true } } : {}),
+    };
+  }, async (changed, v) => {
+    if (!e) return { saved: [] };
+    const now: Record<string, unknown> = {};
+    const before: Record<string, unknown> = {};
+    if (changed.includes('name')) { now.name = v.name; before.name = e.name; }
+    if (changed.includes('style')) { now.style = v.style; before.style = e.style || ''; }
+    const labels = { ...(e.labels || {}) };
+    for (const { key } of labelCategories) {
+      if (!changed.includes('label:' + key)) continue;
+      if (v['label:' + key]) labels[key] = String(v['label:' + key]); else delete labels[key];
+      now.labels = labels; before.labels = e.labels || {};
+    }
+    if (changed.includes('ruleset')) {
+      const [id, version] = String(v.ruleset).split('/');
+      now.ruleset = { id, version: Number(version) }; before.ruleset = e.ruleset; before.pairing_allowed = e.pairing_allowed;
+    }
+    if (changed.includes('pairing')) { now.pairing_allowed = v.pairing; before.pairing_allowed = e.pairing_allowed; }
+    const label = t(changed.join() === 'name' ? 'org.undo.rename' : 'org.undo.edit', { name: e.name });
+    return outcome(await guarded('event.update', e.id, { id: e.id, ...now }, { label, steps: [{ kind: 'event.update', target: e.id, payload: { id: e.id, ...before } }] }), changed);
+  });
+}
+
+/**
  * `part` is what the address names after the page: an event's key, whose card
  * is opened and brought into view.
  */
@@ -97,6 +146,8 @@ export function EventsPage(props: { part?: string }) {
   const rings = (m.rings || []);
   const events = (m.events || []);
   const [guarded, guardDialog] = useGuarded();
+  const [guardedSave, saveDialog] = useGuarded(send);
+  const held = useStore(unsaved);
   const moved = useMoved(events);
   const [newRing, setNewRing] = useState('');
   const [newEvent, setNewEvent] = useState<{ ring: string; name: string; ruleset: string; style: string } | null>(null);
@@ -108,6 +159,9 @@ export function EventsPage(props: { part?: string }) {
   // Another event named while the page is open is opened as the first was.
   useEffect(() => { if (named) { setSelected(named.id); if (named.status !== 'active') setShowRetired(true); } }, [named && named.id]);
   useScrollTo(named ? 'event-' + named.key : '');
+  const card = useEventCard(m, events.find((e) => e.id === selected), guardedSave);
+  // Another event's card in place of the open one, or none.
+  const select = (id: string) => leave(['event:' + selected], () => setSelected(id));
 
   // An event moved in its ring's order or to another ring's (13.2).
   const moveEvent = (e: ManageEvent, to: { ring?: string; place?: Place }) => {
@@ -122,7 +176,9 @@ export function EventsPage(props: { part?: string }) {
   for (const c of (unfinished && timing && timing.clashes) || []) clashes.set(c.entry, (clashes.get(c.entry) || []).concat(c));
 
   const toMove = events.find((e) => e.id === moving);
-  const ringEvents = (ring: string) => events.filter((e) => e.ring === ring && (showRetired || e.status === 'active'));
+  // One with an unsaved card stays in the list whatever happens to it (20.19).
+  const ringEvents = (ring: string) => events.filter((e) => e.ring === ring && (showRetired || e.status === 'active' || held['event:' + e.id]));
+  const shownRings = rings.filter((r) => showRetired || r.status === 'active' || held['ring:' + r.id] || events.some((e) => e.ring === r.id && held['event:' + e.id]));
 
   return (
     <div class="page events" data-testid="events">
@@ -133,16 +189,16 @@ export function EventsPage(props: { part?: string }) {
           <Button kind="primary" disabled={!newRing.trim()} onClick={() => { const name = newRing.trim(); void create('ring.create', { key: slug(name), name }, t('org.undo.add', { name })); setNewRing(''); }} testid="ring-create">{t('org.events.ring.create')}</Button>
           <label><input type="checkbox" checked={showRetired} onChange={(e) => setShowRetired(e.currentTarget.checked)} data-testid="show-retired" /> {t('org.roster.retired')}</label>
           <a href="#rulesets" data-testid="to-rulesets">{t('org.rulesets.title')}</a>
-          {unfinished && rings.some((r) => r.status === 'active' && !r.cursor.entry) ? <PlannedStart /> : null}
         </div>
-        {rings.filter((r) => showRetired || r.status === 'active').map((r, i, all) => (
-          <RingBlock key={r.id} ring={r} events={ringEvents(r.id)} place={placeIn(rings, r.id)} estimate={estimates.get(r.id)} at={timing ? timing.at : ''} clashes={clashes} planning={unfinished} moved={moved}
-            prev={i > 0 ? all[i - 1] : null} next={i < all.length - 1 ? all[i + 1] : null}
-            onNewEvent={() => setNewEvent({ ring: r.id, name: '', ruleset: m.rulesets && m.rulesets[0] ? m.rulesets[0].id + '/' + m.rulesets[0].version : '', style: '' })}
-            selected={selected} onSelect={(e) => setSelected(selected === e.id ? '' : e.id)} guarded={guarded} onMove={moveEvent} onMoveTo={(e) => setMoving(e.id)}
-            detail={(e) => <EventDetail key={e.id} event={e} rings={rings} rulesets={m.rulesets || []} labels={m.labels} competitors={m.competitors || []} events={events} clashes={clashes} moved={moved} guarded={guarded} onRing={(ring) => moveEvent(e, { ring })} onClose={() => setSelected('')} />} />
-        ))}
       </section>
+      {unfinished || held['planned-start'] ? <PlannedStart competition={m.competition!} /> : null}
+      {shownRings.map((r, i, all) => (
+        <RingBlock key={r.id} ring={r} settings={m.competition!.settings || {}} events={ringEvents(r.id)} place={placeIn(rings, r.id)} estimate={estimates.get(r.id)} at={timing ? timing.at : ''} clashes={clashes} planning={unfinished} moved={moved}
+          prev={i > 0 ? all[i - 1] : null} next={i < all.length - 1 ? all[i + 1] : null}
+          onNewEvent={() => setNewEvent({ ring: r.id, name: '', ruleset: m.rulesets && m.rulesets[0] ? m.rulesets[0].id + '/' + m.rulesets[0].version : '', style: '' })}
+          selected={selected} onSelect={(e) => select(selected === e.id ? '' : e.id)} guarded={guarded} onMove={moveEvent}
+          detail={(e) => <EventDetail key={e.id} event={e} card={card} rings={rings} rulesets={m.rulesets || []} competitors={m.competitors || []} events={events} clashes={clashes} moved={moved} guarded={guarded} onMoveTo={() => setMoving(e.id)} onClose={() => select('')} />} />
+      ))}
       {newEvent ? (
         <Modal form onClose={() => setNewEvent(null)} testid="event-form">
           <h2>{t('org.events.event.new')}</h2>
@@ -165,6 +221,7 @@ export function EventsPage(props: { part?: string }) {
       ) : null}
       {toMove ? <MoveDialog event={toMove} rings={rings.filter((r) => r.status === 'active')} events={events} onMove={(to) => { setMoving(''); moveEvent(toMove, to); }} onClose={() => setMoving('')} /> : null}
       {guardDialog}
+      {saveDialog}
     </div>
   );
 }
@@ -199,22 +256,41 @@ function MoveDialog(props: { event: ManageEvent; rings: ManageRing[]; events: Ma
   );
 }
 
-/** A ring with its events. `place` is where it stands among all the rings, for its undo. */
-function RingBlock(props: { ring: ManageRing; events: ManageEvent[]; place?: Place; estimate?: RingEstimate; at: string; clashes: Map<string, Clash[]>; planning: boolean; moved: (id: string) => string; prev: ManageRing | null; next: ManageRing | null; onNewEvent: () => void; selected: string; onSelect: (e: ManageEvent) => void; detail: (e: ManageEvent) => ComponentChildren; guarded: Guarded; onMove: (e: ManageEvent, to: { place: Place }) => void; onMoveTo: (e: ManageEvent) => void }) {
+/** A ring's card, with its events. `place` is where it stands among all the rings, for its undo. */
+function RingBlock(props: { ring: ManageRing; settings: Record<string, unknown>; events: ManageEvent[]; place?: Place; estimate?: RingEstimate; at: string; clashes: Map<string, Clash[]>; planning: boolean; moved: (id: string) => string; prev: ManageRing | null; next: ManageRing | null; onNewEvent: () => void; selected: string; onSelect: (e: ManageEvent) => void; detail: (e: ManageEvent) => ComponentChildren; guarded: Guarded; onMove: (e: ManageEvent, to: { place: Place }) => void }) {
   const r = props.ring;
-  const [name, setName] = useDraft(r.name);
+  // The planned start can be changed until the competition is finished, though the estimates count from it only until the ring begins (26.13).
+  const card = useCard('ring:' + r.id, r.name, (draft) => ({
+    name: { label: t('org.setup.name'), value: r.name, required: true },
+    ...((props.planning && r.status === 'active') || draft('start') !== undefined ? { start: startField(props.settings, r.id) } : {}),
+  }), async (changed, v) => {
+    const steps: Step[] = [];
+    const parts = [];
+    if (changed.includes('name')) {
+      const a = await send('ring.update', r.id, { id: r.id, name: v.name });
+      if (a.accepted) steps.push({ kind: 'ring.update', target: r.id, payload: { id: r.id, name: r.name } });
+      parts.push(outcome(a, ['name'], t('org.setup.name')));
+    }
+    if (changed.includes('start')) {
+      const { patch, back } = startPatch(props.settings, v.start, r.id);
+      const a = await saveSettings(patch);
+      if (a.accepted) steps.push(back);
+      parts.push(outcome(a, ['start'], t('org.timing.start')));
+    }
+    const label = steps.length > 1 ? 'org.undo.edit' : steps[0] && steps[0].kind === 'ring.update' ? 'org.undo.rename' : 'org.undo.start';
+    if (steps.length) offerUndo({ label: t(label, { name: r.name }), steps });
+    return together(parts);
+  });
   const starts = new Map(((props.estimate && props.estimate.events) || []).map((x) => [x.event, x]));
   const update = (patch: Record<string, unknown>, label: string, before: Record<string, unknown>) =>
     void props.guarded('ring.update', r.id, { id: r.id, ...patch }, { label, steps: [{ kind: 'ring.update', target: r.id, payload: { id: r.id, ...before } }] });
-  const rename = () => update({ name }, t('org.undo.rename', { name: r.name }), { name: r.name });
   const move = (place: Place) => update({ place }, t('org.undo.move', { name: r.name }), { place: props.place });
   return (
-    <div class={`ring-block ${r.status !== 'active' ? 'retired' : ''}`} data-testid={'ring-' + r.key}>
+    <SaveCard card={card} testid={'ring-' + r.key} class={r.status !== 'active' ? 'retired' : ''} head={<small class="muted">{r.key} · {r.status}</small>}>
       <div class="row-fields">
-        <input type="text" value={name} onInput={(e) => setName(e.currentTarget.value)} data-testid="ring-name" />
-        {name !== r.name ? <Button onClick={rename} testid="ring-rename">{t('org.setup.save')}</Button> : null}
-        <small class="muted">{r.key} · {r.status}</small>
-        {props.planning && r.status === 'active' && !r.cursor.entry ? <PlannedStart ring={r} /> : null}
+        <Setting card={card} name="name" testid="ring-name" inline />
+        {/* Grey while it is the competition's. */}
+        {card.fields.start ? <Setting card={card} name="start" testid="ring-start" inline class={props.settings[plannedStart + ':' + r.id] ? '' : 'muted'} /> : null}
         {props.estimate ? <RingFinish estimate={props.estimate} at={props.at} /> : null}
         {/* A row that can be moved has both arrows, so that they keep their places down the list; the one with nowhere to go is disabled (20.21). */}
         <Button disabled={!props.prev} onClick={() => move({ before: props.prev!.id })} testid="ring-up">↑</Button>
@@ -235,14 +311,13 @@ function RingBlock(props: { ring: ManageRing; events: ManageEvent[]; place?: Pla
               <td>
                 <Button disabled={i === 0} onClick={() => props.onMove(e, { place: { before: props.events[i - 1].id } })} testid="event-up">↑</Button>
                 <Button disabled={i === props.events.length - 1} onClick={() => props.onMove(e, { place: { after: props.events[i + 1].id } })} testid="event-down">↓</Button>
-                {e.status === 'active' ? <Button onClick={() => props.onMoveTo(e)} testid="event-move">{t('org.events.move')}</Button> : null}
               </td>
             </tr>,
             props.selected === e.id ? <tr key={e.id + '/detail'} class="event-detail-row"><td colSpan={6}>{props.detail(e)}</td></tr> : null,
           ])}
         </tbody>
       </table>
-    </div>
+    </SaveCard>
   );
 }
 
@@ -252,10 +327,9 @@ function EventStart(props: { estimate?: Estimate }) {
   return <td class="muted" title={x ? `${x.basis} · ${t('org.timing.samples', { n: x.samples })}` : undefined} data-testid="event-start">{x ? (x.start ? t('org.events.starts', { time: clock(x.start) }) + ' · ' + lasting(x.length || 0) : t('org.timing.about', { time: lasting(x.length || 0) })) : ''}</td>;
 }
 
-function EventDetail(props: { event: ManageEvent; rings: ManageRing[]; rulesets: ManageRuleset[]; labels: Record<string, string[]>; competitors: CompetitorRecord[]; events: ManageEvent[]; clashes: Map<string, Clash[]>; moved: (id: string) => string; guarded: Guarded; onRing: (ring: string) => void; onClose: () => void }) {
-  const e = props.event;
-  const [name, setName] = useDraft(e.name);
-  const [style, setStyle] = useDraft(e.style || '');
+/** The card of the open event: what is saved with it, and its entries, on which everything is done at once. */
+function EventDetail(props: { event: ManageEvent; card: Card; rings: ManageRing[]; rulesets: ManageRuleset[]; competitors: CompetitorRecord[]; events: ManageEvent[]; clashes: Map<string, Clash[]>; moved: (id: string) => string; guarded: Guarded; onMoveTo: () => void; onClose: () => void }) {
+  const { event: e, card } = props;
   const [addCompetitor, setAddCompetitor] = useState('');
   // The entry whose actions are open.
   const [acting, setActing] = useState('');
@@ -324,31 +398,18 @@ function EventDetail(props: { event: ManageEvent; rings: ManageRing[]; rulesets:
     props.onClose();
   };
   return (
-    <section class="card event-detail" data-testid={'event-detail-' + e.key}>
-      <div class="row-fields">
-        <h2>{e.name}</h2><small class="muted">{e.key} · {e.ring_name} · {e.status}</small>
-        <span class="spacer" />
-        <Button onClick={props.onClose}>{t('org.close')}</Button>
-      </div>
+    <SaveCard card={card} testid={'event-detail-' + e.key} class="event-detail" head={<>
+      <small class="muted">{e.key} · {e.ring_name} · {e.status}</small>
+      <span class="spacer" />
+      {e.status === 'active' ? <Button onClick={props.onMoveTo} testid="event-move">{t('org.events.move')}</Button> : null}
+      <Button onClick={props.onClose} testid="event-close">{t('org.close')}</Button>
+    </>}>
       <div class="form-grid">
-        <Field label={t('org.events.event.name')}><input type="text" value={name} onInput={(ev) => setName(ev.currentTarget.value)} data-testid="detail-name" /></Field>
-        <Field label={t('org.events.event.style')}><input type="text" value={style} onInput={(ev) => setStyle(ev.currentTarget.value)} data-testid="detail-style" /></Field>
-        <Button disabled={name === e.name && style === (e.style || '')} onClick={() => void update({ name, style }, { name: e.name, style: e.style || '' }, t('org.undo.rename', { name: e.name }))} testid="detail-save">{t('org.setup.save')}</Button>
-        <Field label={t('org.events.event.ring')}>
-          <select value={e.ring} onChange={(ev) => props.onRing(ev.currentTarget.value)} data-testid="detail-ring">
-            {props.rings.filter((r) => r.status === 'active').map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-          </select></Field>
-        <Field label={t('org.events.event.ruleset')}>
-          <select value={e.ruleset.id + '/' + e.ruleset.version} onChange={(ev) => { const [id, v] = ev.currentTarget.value.split('/'); void update({ ruleset: { id, version: Number(v) } }, { ruleset: e.ruleset, pairing_allowed: e.pairing_allowed }); }} data-testid="detail-ruleset">
-            {props.rulesets.map((r) => <option key={r.id + r.version} value={r.id + '/' + r.version}>{r.name} v{r.version}</option>)}
-          </select></Field>
-        {rs && rs.pairing ? <label><input type="checkbox" checked={e.pairing_allowed} onChange={(ev) => void update({ pairing_allowed: ev.currentTarget.checked }, { pairing_allowed: e.pairing_allowed })} data-testid="detail-pairing" /> {t('org.events.pairing')}</label> : null}
-        {labelCategories.map(({ key: cat, field }) => (
-          <Field key={cat} label={t('org.label.' + field)}>
-            <select value={(e.labels || {})[cat] || ''} onChange={(ev) => { const labels = { ...(e.labels || {}) }; const v = ev.currentTarget.value; if (v) labels[cat] = v; else delete labels[cat]; void update({ labels }, { labels: e.labels || {} }); }} data-testid={'detail-label-' + field}>
-              <option value="">—</option>{(props.labels[cat] || []).map((l) => <option key={l} value={l}>{l}</option>)}
-            </select></Field>
-        ))}
+        <Setting card={card} name="name" testid="detail-name" />
+        <Setting card={card} name="style" testid="detail-style" />
+        <Setting card={card} name="ruleset" testid="detail-ruleset" />
+        {labelCategories.map(({ key, field }) => <Setting key={key} card={card} name={'label:' + key} testid={'detail-label-' + field} />)}
+        {card.fields.pairing ? <Setting card={card} name="pairing" testid="detail-pairing" /> : null}
       </div>
       {e.layout && !e.layout.valid ? <p class="bad" data-testid="layout-problem">{t('org.events.layout.invalid')}: {(e.layout.problems || []).join('; ')} {ring ? <a href={'#rings/' + ring.key} data-testid="layout-seats">{t('org.events.layout.seats', { ring: ring.name })}</a> : null}</p> : null}
       <h3>{t('org.events.entries')} ({active.length})</h3>
@@ -383,7 +444,7 @@ function EventDetail(props: { event: ManageEvent; rings: ManageRing[]; rulesets:
           <option value="">{t('org.events.merge_into')}</option>
           {props.events.filter((o) => o.id !== e.id && o.status === 'active' && o.ruleset.id === e.ruleset.id && o.ruleset.version === e.ruleset.version).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
         </select>
-        <Button disabled={!mergeInto} onClick={() => void doMerge()} testid="event-merge">{t('org.events.merge')}</Button>
+        <Button disabled={!mergeInto} onClick={() => leave([card.id], () => void doMerge())} testid="event-merge">{t('org.events.merge')}</Button>
         {e.status === 'active' ? <Button onClick={() => void update({ status: 'retired' }, { status: 'active' }, t('org.undo.retire', { name: e.name }))} testid="event-retire">{t('org.events.retire')}</Button> : <Button onClick={() => void update({ status: 'active' }, { status: 'retired' }, t('org.undo.reinstate', { name: e.name }))}>{t('org.events.reinstate')}</Button>}
       </div>
       {split ? (
@@ -413,7 +474,7 @@ function EventDetail(props: { event: ManageEvent; rings: ManageRing[]; rulesets:
         </Modal>
       ) : null}
       {declaring ? <DeclarationDialog entry={declaring} guarded={props.guarded} onClose={() => setDeclaring(null)} /> : null}
-    </section>
+    </SaveCard>
   );
 }
 

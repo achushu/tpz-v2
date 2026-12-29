@@ -45,7 +45,7 @@ converted, or 2 for a command line that names no file.
    sample inputs; two entries in one sample declare codes that are not in the tables, and the test expects
    exactly those problems.
 
-7. **Import** through the organizer's import screen, which previews what will be created, changed,
+7. **Import** on the organizer's **Competition** page, which previews what will be created, changed,
    skipped and in conflict and changes nothing until confirmed (2.4).
 
 ## Minimal example (any language)

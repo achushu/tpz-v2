@@ -85,19 +85,23 @@ test('a pair published in turn, a typed adjustment, devices changed over, age gr
     // ---- the age groups are listed and kept wherever they are edited (2.9, 13.1) ----
     const org = await open(browser, laptop, '/admin');
     await signIn(org);
-    await expect(org.getByTestId('labels-age_group')).toHaveValue('Youth, Adult');
-    await org.getByTestId('labels-age_group').fill('Youth, Adult, Senior');
-    await org.getByTestId('labels-save-age_group').click();
+    // One more comes from a file that holds only labels, which is added to the lists.
+    await org.getByTestId('nav-setup').click();
+    await org.getByTestId('import-file').setInputFiles({ name: 'labels.yaml', mimeType: 'application/yaml', buffer: Buffer.from('format: tpz-competition\nversion: 1\nlabels:\n  age-group: [Senior]\n') });
+    await expect(org.getByTestId('new-labels')).toContainText('Senior (0)');
+    await org.getByTestId('import-apply').click();
+    await expect(org.getByTestId('import-done')).toBeVisible();
     await org.getByTestId('nav-roster').click();
     await org.getByTestId('edit-s-101').click();
     await expect(org.getByTestId('form-age_group')).toHaveValue('Adult');
     await org.getByTestId('form-age_group').selectOption('Senior');
-    await org.getByTestId('form-save').click();
+    await org.getByTestId('competitor-form-save').click();
     await expect(org.getByTestId('competitor-s-101')).toContainText('Senior');
     await org.getByTestId('nav-events').click();
     await org.getByTestId('event-beg-cq-a').getByTestId('event-open').click();
     await expect(org.getByTestId('detail-label-age_group')).toHaveValue('Adult');
     await org.getByTestId('detail-label-age_group').selectOption('Senior');
+    await org.getByTestId('event-detail-beg-cq-a-save').click();
     // The undo is offered once the server has accepted the change; until then a reload would lose it.
     await expect(org.getByTestId('undo')).toContainText('Beginner Changquan Adult');
     await org.reload();
@@ -325,20 +329,22 @@ test('undo, merging events, entry keys, failed checks, empty settings, an outage
     }
 
     // ---- an emptied number is not zero ----
-    await org.getByTestId('nav-setup').click();
+    await org.getByTestId('nav-settings').click();
     const delay = org.getByTestId('setting-auto-advance-seconds');
     await delay.fill('');
-    await expect(org.getByTestId('setting-auto-advance-seconds-save')).toBeDisabled();
+    await expect(org.getByTestId('judging-settings-save')).toBeDisabled();
     await delay.fill('0');
-    await expect(org.getByTestId('setting-auto-advance-seconds-save')).toBeEnabled();
+    await expect(org.getByTestId('judging-settings-save')).toBeEnabled();
 
     // ---- a check that could not be made is no clean file, and can be made again (2.4) ----
-    await org.getByTestId('nav-import').click();
+    await org.getByTestId('judging-settings-discard').click();
+    await org.getByTestId('nav-setup').click();
     const unfinished = { name: 'unfinished.yaml', mimeType: 'application/yaml', buffer: Buffer.from('format: tpz-competition\nversion: 1\n') };
     await org.route('**/api/check', (r) => r.abort());
     await org.getByTestId('import-file').setInputFiles(unfinished);
     await expect(org.getByTestId('import-error')).toHaveText('The server could not be reached.');
     await expect(org.getByTestId('check-result')).toHaveCount(0);
+    await expect(org.getByTestId('preview')).toHaveCount(0);
     await org.unroute('**/api/check');
     await org.getByTestId('import-file').setInputFiles(unfinished);
     await expect(org.getByTestId('check-result')).toBeVisible();
@@ -350,11 +356,11 @@ test('undo, merging events, entry keys, failed checks, empty settings, an outage
     await expect(home.getByTestId('home-no-rings')).toHaveText('No competition is open yet.');
     // Refused and trying again, the page says so once.
     await home.waitForTimeout(6000);
-    await expect(home.getByTestId('notices').getByText('create the competition first')).toHaveCount(1);
+    await expect(home.getByTestId('notices').getByText('import a competition file first')).toHaveCount(1);
     const setup = await open(empty.url + '/admin');
     await signIn(setup);
-    await setup.getByTestId('comp-name').fill('New Cup');
-    await setup.getByTestId('comp-create').click();
+    await setup.getByTestId('import-file').setInputFiles(resolve(root, 'examples', 'basic-competition.yaml'));
+    await setup.getByTestId('import-apply').click();
     await expect(home.getByTestId('home-no-rings')).toHaveText('This competition has no rings yet.', { timeout: 15_000 });
     await expect(home.getByTestId('notices')).toHaveCount(0);
     await setup.getByTestId('nav-events').click();
@@ -454,27 +460,25 @@ test('a pair timed and audited apart, a rename undone, the last all-around event
     await org.getByTestId('nav-events').click();
     await org.getByTestId('event-beg-ds').getByTestId('event-open').click();
     await org.getByTestId('detail-name').fill('Broadsword B');
-    await org.getByTestId('detail-save').click();
+    await org.getByTestId('event-detail-beg-ds-save').click();
     await expect(org.getByTestId('event-beg-ds')).toContainText('Broadsword B');
     await org.getByTestId('undo').click();
     await expect(org.getByTestId('detail-name')).toHaveValue('Beginner Broadsword');
-    await expect(org.getByTestId('detail-save')).toBeDisabled();
+    await expect(org.getByTestId('event-detail-beg-ds-save')).toBeDisabled();
 
     // ---- the last all-around event ticked stays (24.1) ----
     await org.getByTestId('nav-results').click();
     await org.getByTestId('results-tab-all-around').click();
     const boxes = org.locator('[data-testid^="aa-event-"]');
-    // Each change starts from the list the server last sent, so one is made at a time.
-    await expect(async () => {
-      const next = boxes.and(org.locator(':checked')).nth(1);
-      if (await next.count()) await next.click({ timeout: 500 });
-      await org.waitForTimeout(100);
-      await expect(boxes.first()).toBeDisabled({ timeout: 1 });
-    }).toPass({ intervals: [50], timeout: 20_000 });
+    for (let n = await boxes.count() - 1; n > 0; n--) await boxes.nth(n).uncheck();
+    await expect(boxes.first()).toBeDisabled();
     await expect(boxes.first()).toBeChecked();
     await expect(org.getByTestId('aa-events-one')).toBeVisible();
-    await boxes.nth(1).click();
+    await boxes.nth(1).check();
     await expect(boxes.first()).toBeEnabled();
+    await org.getByTestId('aa-config-save').click();
+    await expect(org.getByTestId('aa-config')).toHaveAttribute('data-unsaved', 'no');
+    await expect(boxes.and(org.locator(':checked'))).toHaveCount(2);
 
     // ---- Operations shows what a display was set to, and names an alert's ring (14.5, 19.4) ----
     await org.getByTestId('nav-ops').click();

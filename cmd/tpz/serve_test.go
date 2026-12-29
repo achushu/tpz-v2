@@ -56,4 +56,8 @@ func TestOtherAddresses(t *testing.T) {
 	}
 	// With whatever network this machine has, or none.
 	lanAddresses("http", "0.0.0.0:8080")
+	// A server on one address answers on no other.
+	if got := lanAddresses("http", "127.0.0.1:8080"); len(got) != 0 {
+		t.Errorf("on one address: %v, want no others", got)
+	}
 }

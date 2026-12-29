@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"tpz/internal/domain"
 	"tpz/internal/folder"
@@ -31,25 +32,28 @@ const (
 	SettingKeep     = "backup_keep"
 )
 
-// Defaults: every 15 minutes while a location is set, keeping the last 96
-// scheduled backups (a full day at the default interval).
+// Defaults: every 15 minutes, keeping the last 48 scheduled backups (twelve
+// hours at the default interval).
 const (
 	DefaultIntervalMinutes = 15
-	DefaultKeep            = 96
+	DefaultKeep            = 48
 )
 
 // Config is the backup configuration as the settings give it.
 type Config struct {
+	// Name is the competition's, which its files' names begin with.
+	Name     string        `json:"-"`
 	Location string        `json:"location"`
 	Interval time.Duration `json:"interval"`
 	Keep     int           `json:"keep"`
 }
 
 // ConfigOf reads the configuration from the competition's settings, with
-// defaults filled in. An interval of zero turns scheduled backups off;
-// on-demand backups still work while a location is set.
-func ConfigOf(s domain.Settings) Config {
-	c := Config{Interval: DefaultIntervalMinutes * time.Minute, Keep: DefaultKeep}
+// defaults filled in: unset is the location while none was ever set, and one
+// that was emptied is none. An interval of zero turns scheduled backups off;
+// on-demand backups still work while there is a location.
+func ConfigOf(s domain.Settings, unset string) Config {
+	c := Config{Location: unset, Interval: DefaultIntervalMinutes * time.Minute, Keep: DefaultKeep}
 	if v, ok := s[SettingLocation].(string); ok {
 		c.Location = strings.TrimSpace(v)
 	}
@@ -76,11 +80,13 @@ type Record struct {
 
 // Status is what the organizer sees.
 type Status struct {
-	Config    Config     `json:"config"`
-	Last      *Record    `json:"last,omitempty"`
-	LastError string     `json:"last_error,omitempty"`
-	NextDue   *time.Time `json:"next_due,omitempty"`
-	// Kept is the number of backup files in the location now.
+	Config Config `json:"config"`
+	// DefaultLocation is where backups go while no location is set.
+	DefaultLocation string     `json:"default_location"`
+	Last            *Record    `json:"last,omitempty"`
+	LastError       string     `json:"last_error,omitempty"`
+	NextDue         *time.Time `json:"next_due,omitempty"`
+	// Kept is the number of the competition's backup files in the location now.
 	Kept int `json:"kept"`
 	// Running says a backup is being written, and RunningSince since when.
 	Running      bool       `json:"running"`
@@ -93,6 +99,8 @@ type Status struct {
 // Service takes the backups of one competition.
 type Service struct {
 	store *store.Store
+	// beside is the location while none is set (DefaultLocation).
+	beside string
 	// Info supplies what the manifest records about the server.
 	Info func() store.ExportInfo
 	// Thin, when set, thins the copy of a database of the devices folder in a
@@ -138,8 +146,16 @@ type Service struct {
 // New makes a service over a store. Nothing runs until Configure gives it a
 // location.
 func New(s *store.Store) *Service {
-	return &Service{store: s, Info: func() store.ExportInfo { return store.ExportInfo{Program: "tpz"} }, Logf: func(string, ...any) {}, now: time.Now, probe: folder.NewProbe()}
+	location, err := filepath.Abs(s.Location())
+	if err != nil {
+		location = s.Location()
+	}
+	return &Service{store: s, beside: filepath.Join(filepath.Dir(location), "backups"), Info: func() store.ExportInfo { return store.ExportInfo{Program: "tpz"} }, Logf: func(string, ...any) {}, now: time.Now, probe: folder.NewProbe()}
 }
+
+// DefaultLocation is where backups go while the organizer has set no location
+// (17.5): the folder backups beside the competition's own, by its full path.
+func (b *Service) DefaultLocation() string { return b.beside }
 
 // SetClock replaces the clock, for tests.
 func (b *Service) SetClock(now func() time.Time) { b.mu.Lock(); b.now = now; b.mu.Unlock() }
@@ -155,8 +171,10 @@ func (b *Service) Configure(c Config) {
 			// A failure against the old location says nothing about the new.
 			b.lastErr = ""
 		}
+		renamed := b.cfg
+		renamed.Name = c.Name
+		b.changed = b.changed || c != renamed // a new name alone leaves the schedule
 		b.cfg = c
-		b.changed = true
 		b.keptScan = time.Time{}
 	}
 }
@@ -243,7 +261,7 @@ func (b *Service) Now(ctx context.Context) (*Record, error) {
 // NowTo takes a backup on demand into another folder, leaving the schedule
 // and the kept count alone.
 func (b *Service) NowTo(ctx context.Context, dir string) (*Record, error) {
-	return b.write(ctx, dir, false)
+	return b.write(ctx, b.Config().Name, dir, false)
 }
 
 // Wait returns when no backup is being written.
@@ -281,7 +299,45 @@ func (b *Service) Close(wait time.Duration) {
 	}
 }
 
-var namePattern = regexp.MustCompile(`^competition-log-\d{8}-\d{6}(-manual)?\.zip$`)
+// nameStem follows the competition's name in the name of a backup, and
+// manualEnd ends that of one taken on demand.
+const (
+	nameStem  = "competition-log-"
+	manualEnd = "-manual.zip"
+)
+
+var namePattern = regexp.MustCompile(`^` + nameStem + `\d{8}-\d{6}(-manual)?\.zip$`)
+
+// nameLimit is how much of a competition's name a file's name holds, in
+// characters.
+const nameLimit = 60
+
+// prefix is what the names of a competition's backups begin with: its name,
+// with _ for each space and for what a file name may not hold on Windows.
+func prefix(competition string) string {
+	name := []rune(strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) || unicode.IsControl(r) || strings.ContainsRune(`\/:*?"<>|`, r) {
+			return '_'
+		}
+		return r
+	}, competition))
+	if len(name) == 0 {
+		return ""
+	}
+	return string(name[:min(len(name), nameLimit)]) + "-"
+}
+
+// FileName is the name of a competition's backup taken at a time (17.5).
+func FileName(competition string, at time.Time) string {
+	return prefix(competition) + nameStem + at.Format("20060102-150405") + ".zip"
+}
+
+// ownName reports whether a file's name is that of a backup of the
+// competition: several can share a folder.
+func ownName(competition, file string) bool {
+	rest, ok := strings.CutPrefix(file, prefix(competition))
+	return ok && namePattern.MatchString(rest)
+}
 
 // run writes a backup that begin has marked, to the configured location.
 func (b *Service) run(ctx context.Context, scheduled bool) (rec *Record, err error) {
@@ -311,7 +367,7 @@ func (b *Service) run(ctx context.Context, scheduled bool) (rec *Record, err err
 		b.note(nil, err)
 		return nil, err
 	}
-	rec, err = b.write(ctx, cfg.Location, scheduled)
+	rec, err = b.write(ctx, cfg.Name, cfg.Location, scheduled)
 	b.note(rec, err)
 	if err != nil {
 		return nil, err
@@ -320,7 +376,7 @@ func (b *Service) run(ctx context.Context, scheduled bool) (rec *Record, err err
 	return rec, nil
 }
 
-func (b *Service) write(ctx context.Context, dir string, scheduled bool) (*Record, error) {
+func (b *Service) write(ctx context.Context, competition, dir string, scheduled bool) (*Record, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -328,17 +384,17 @@ func (b *Service) write(ctx context.Context, dir string, scheduled bool) (*Recor
 		return nil, fmt.Errorf("backup location: %w", err)
 	}
 	at := b.now()
-	name := "competition-log-" + at.Format("20060102-150405")
+	name := FileName(competition, at)
 	if !scheduled {
-		name += "-manual"
+		name = strings.TrimSuffix(name, ".zip") + manualEnd
 	}
-	path := filepath.Join(dir, name+".zip")
+	path := filepath.Join(dir, name)
 	// A second backup in the same second gets a distinct name.
 	for i := 1; ; i++ {
 		if _, err := os.Stat(path); err != nil {
 			break
 		}
-		path = filepath.Join(dir, fmt.Sprintf("%s-%d.zip", name, i))
+		path = filepath.Join(dir, fmt.Sprintf("%s-%d.zip", strings.TrimSuffix(name, ".zip"), i))
 	}
 	info := b.Info()
 	if scheduled {
@@ -378,14 +434,14 @@ func (b *Service) note(rec *Record, err error) {
 // long.
 const stalePartial = time.Hour
 
-// prune keeps the newest Keep scheduled backups; manual ones are the
-// organizer's to delete (22.4). It also removes the unfinished file of a
+// prune keeps the competition's newest Keep scheduled backups; manual ones are
+// the organizer's to delete (22.4), and so are another competition's. It also removes the unfinished file of a
 // backup that a program which ended while writing it left behind.
 func (b *Service) prune(cfg Config) {
 	if entries, err := os.ReadDir(cfg.Location); err == nil {
 		for _, e := range entries {
 			name, ok := strings.CutSuffix(e.Name(), store.PartialSuffix)
-			if !ok || !namePattern.MatchString(name) {
+			if !ok || !ownName(cfg.Name, name) {
 				continue
 			}
 			if fi, err := e.Info(); err == nil && time.Since(fi.ModTime()) > stalePartial {
@@ -393,10 +449,10 @@ func (b *Service) prune(cfg Config) {
 			}
 		}
 	}
-	files := b.list(cfg.Location)
+	files := ownFiles(cfg)
 	var scheduled []string
 	for _, f := range files {
-		if !strings.Contains(f, "-manual") {
+		if !strings.HasSuffix(f, manualEnd) {
 			scheduled = append(scheduled, f)
 		}
 	}
@@ -407,14 +463,15 @@ func (b *Service) prune(cfg Config) {
 	}
 }
 
-func (b *Service) list(dir string) []string {
-	entries, err := os.ReadDir(dir)
+// ownFiles names the competition's backups in its location.
+func ownFiles(cfg Config) []string {
+	entries, err := os.ReadDir(cfg.Location)
 	if err != nil {
 		return nil
 	}
 	var out []string
 	for _, e := range entries {
-		if !e.IsDir() && namePattern.MatchString(e.Name()) {
+		if !e.IsDir() && ownName(cfg.Name, e.Name()) {
 			out = append(out, e.Name())
 		}
 	}
@@ -424,7 +481,7 @@ func (b *Service) list(dir string) []string {
 // Status reports the schedule and the last backup (19.11).
 func (b *Service) Status() Status {
 	b.mu.Lock()
-	st := Status{Config: b.cfg, Last: b.last, LastError: b.lastErr, Running: b.running, Failures: b.failures, Kept: b.kept}
+	st := Status{Config: b.cfg, DefaultLocation: b.beside, Last: b.last, LastError: b.lastErr, Running: b.running, Failures: b.failures, Kept: b.kept}
 	if b.running {
 		since := b.since
 		st.RunningSince = &since
@@ -442,12 +499,12 @@ func (b *Service) Status() Status {
 	// location is a drive, the tick takes this lock, and a drive that does not
 	// answer must hold neither.
 	b.scanning = true
-	location := b.cfg.Location
+	cfg := b.cfg
 	b.mu.Unlock()
-	kept := len(b.list(location))
+	kept := len(ownFiles(cfg))
 	b.mu.Lock()
 	b.scanning = false
-	if location == b.cfg.Location {
+	if cfg.Location == b.cfg.Location && cfg.Name == b.cfg.Name {
 		b.kept, b.keptScan = kept, b.now()
 		st.Kept = kept
 	}
@@ -466,8 +523,8 @@ func (b *Service) Failing() (failures int, reason string, well bool) {
 	return b.failures, b.lastErr, b.failures == 0 && (b.well || off)
 }
 
-// Check is the readiness item (19.11): pass when the location is set,
-// writable and the last backup succeeded; warn when none is set, the last
+// Check is the readiness item (19.11): pass when there is a location, it is
+// writable and the last backup succeeded; warn when there is none, the last
 // one failed or it left something of the devices folder out. It touches the
 // location and no store, and may take the probe's patience to answer: it is
 // not for a goroutine that holds a read of the store.

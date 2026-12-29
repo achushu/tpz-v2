@@ -83,6 +83,13 @@ type Item struct {
 	cmd     domain.Command
 }
 
+// NewLabel is a label the import will define, with how many of the file's
+// competitors and events have it: one that is misspelt stands out (2.4).
+type NewLabel struct {
+	Value   string `json:"value"`
+	Records int    `json:"records"`
+}
+
 // Preview is what the organizer confirms (2.4).
 type Preview struct {
 	Items []Item `json:"items"`
@@ -91,7 +98,7 @@ type Preview struct {
 	Problems []string       `json:"problems,omitempty"`
 	Counts   map[Action]int `json:"counts"`
 	// NewLabels are label values the import will define, per category.
-	NewLabels map[string][]string `json:"new_labels,omitempty"`
+	NewLabels map[string][]NewLabel `json:"new_labels,omitempty"`
 	// First is true when the competition held no ring, competitor, event or
 	// entry when the preview was planned: every valid record of the file is
 	// then a create, which a screen counts by type instead of listing (2.4).
@@ -291,7 +298,7 @@ func (pl *planner) labelItems() []Item {
 		}
 		// New values in file order: the file's list first, then as records use them.
 		var ordered []string
-		seen := map[string]bool{}
+		seen, records := map[string]bool{}, map[string]int{}
 		push := func(v string) {
 			if added[v] && !seen[v] {
 				seen[v] = true
@@ -303,19 +310,23 @@ func (pl *planner) labelItems() []Item {
 		}
 		for _, c := range pl.f.Competitors {
 			push(c.Labels()[cat])
+			records[c.Labels()[cat]]++
 		}
 		for _, e := range pl.f.Events {
 			push(e.Labels[cat])
+			records[e.Labels[cat]]++
 		}
 		values := append(append([]string{}, pl.labels[cat]...), ordered...)
 		var changes []FieldChange
+		var defined []NewLabel
 		for _, v := range ordered {
 			changes = append(changes, FieldChange{Field: "value", To: v})
+			defined = append(defined, NewLabel{Value: v, Records: records[v]})
 		}
 		if pl.p.NewLabels == nil {
-			pl.p.NewLabels = map[string][]string{}
+			pl.p.NewLabels = map[string][]NewLabel{}
 		}
-		pl.p.NewLabels[cat] = ordered
+		pl.p.NewLabels[cat] = defined
 		items = append(items, Item{Kind: "labels", Key: cat, Name: cat + " labels", Action: Change, Changes: changes,
 			cmd: &domain.LabelsSet{Category: cat, Values: values}})
 	}

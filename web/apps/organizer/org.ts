@@ -28,7 +28,7 @@ export interface OrgState {
   undo: Undo[];
   /** Why the last undo needs a confirmation, while it waits for one, and the fields confirmed once it is given. */
   undoAsks: { text: string; agreed: string[] } | null;
-  /** Last error from a command, shown in the page. */
+  /** Last error from a command, shown in the page; a card not saved has its own notice. */
   error: string;
 }
 
@@ -57,6 +57,7 @@ export function start(user: string): Sync {
       if (c === 'offline') void sessionEnded();
     },
     onNotices: (items) => state.update((s) => ({ ...s, notices: items })),
+    reload,
   });
   instance = sync;
   state.update((s) => ({ ...s, user }));
@@ -72,7 +73,67 @@ export function start(user: string): Sync {
  */
 async function sessionEnded(): Promise<void> {
   const r = await api('GET', '/api/session');
-  if (r.status === 401) { setToken(''); location.reload(); }
+  if (r.status === 401) { setToken(''); reload(); }
+}
+
+// ---- the cards of the pages, and what is not saved in them (20.19) ----
+
+/** The cards that hold unsaved changes, by their identifier, each with the name the organizer knows it by. */
+export const unsaved = new Store<Record<string, { title: string; discard: () => void }>>({});
+
+/** The question asked before unsaved cards go, while it is open: their names, and what each answer does. */
+export const leaving = new Store<{ titles: string[]; leave: () => void; stay: () => void } | null>(null);
+
+/**
+ * Goes on with `go`, which takes these cards off the page (null for every
+ * card), once the organizer has agreed to lose what is not saved in them.
+ * `stay` is for what has to be put back when they do not.
+ */
+export function leave(cards: string[] | null, go: () => void, stay?: () => void): void {
+  const held = unsaved.get();
+  const lost = Object.keys(held).filter((id) => !cards || cards.includes(id));
+  if (!lost.length) { leaving.set(null); go(); return; }
+  leaving.set({
+    titles: lost.map((id) => held[id].title),
+    leave: () => { leaving.set(null); discardCards(lost); go(); },
+    stay: () => { leaving.set(null); if (stay) stay(); },
+  });
+}
+
+/** Puts back what the server holds in these cards. */
+export function discardCards(ids: string[]): void {
+  const held = unsaved.get();
+  ids.forEach((id) => { if (held[id]) held[id].discard(); });
+}
+
+let reloading = false;
+
+/** Loads the page again by the application's own doing, which asks nothing about unsaved cards. */
+export function reload(): void { reloading = true; location.reload(); }
+
+// Closing the tab or going to another site: the browser's own warning is all there can be.
+window.addEventListener('beforeunload', (e) => {
+  if (reloading || !Object.keys(unsaved.get()).length) return;
+  e.preventDefault();
+  e.returnValue = '';
+});
+
+/** A notification of the application's own at the bottom of the screen: a save made, a save not made, a field changed elsewhere. */
+export interface Note { id: string; severity: 'info' | 'warning'; text: string }
+
+export const notes = new Store<Note[]>([]);
+
+export function notify(n: Note): void { notes.update((l) => l.filter((x) => x.id !== n.id).concat(n)); }
+
+export function dismissNote(id: string): void { if (notes.get().some((x) => x.id === id)) notes.update((l) => l.filter((x) => x.id !== id)); }
+
+let savedTimer = 0;
+
+/** Says for three seconds that a card was saved. */
+export function notifySaved(): void {
+  notify({ id: 'saved', severity: 'info', text: t('org.card.saved') });
+  window.clearTimeout(savedTimer);
+  savedTimer = window.setTimeout(() => dismissNote('saved'), 3000);
 }
 
 export function sync(): Sync {
@@ -88,23 +149,23 @@ export function online(): boolean {
 
 /**
  * Sends a command; an undo (the compensating command) may be registered
- * with it. Rejections are returned and shown as the page's error.
+ * with it. A rejection is returned and no more, for a card's save, which shows
+ * it at the card (20.19).
  */
-export async function command(kind: string, target: string, payload: unknown, undo?: Undo): Promise<Answer> {
-  if (!online()) {
-    const a: Answer = { id: '', accepted: false, code: 'offline', message: 'Offline: the admin application does not queue changes.' };
-    state.update((s) => ({ ...s, error: a.message! }));
-    return a;
-  }
-  const before = state.get().error;
+export async function send(kind: string, target: string, payload: unknown, undo?: Undo): Promise<Answer> {
+  if (!online()) return { id: '', accepted: false, code: 'offline', message: 'Offline: the admin application does not queue changes.' };
   const a = await sync().command(kind, target, payload);
-  if (a.accepted) {
-    // An error raised since this was sent belongs to something later, and stays.
-    state.update((s) => ({ ...s, error: s.error === before ? '' : s.error }));
-    if (undo) offerUndo(undo);
-  } else if (a.code !== 'needs-confirmation') {
-    state.update((s) => ({ ...s, error: rejection(a) }));
-  }
+  if (a.accepted && undo) offerUndo(undo);
+  return a;
+}
+
+/** Sends a command as `send` does, and shows a rejection as the page's error. */
+export async function command(kind: string, target: string, payload: unknown, undo?: Undo): Promise<Answer> {
+  const before = state.get().error;
+  const a = await send(kind, target, payload, undo);
+  // An error raised since this was sent belongs to something later, and stays.
+  if (a.accepted) state.update((s) => ({ ...s, error: s.error === before ? '' : s.error }));
+  else if (a.code !== 'needs-confirmation') showError(rejection(a));
   return a;
 }
 
@@ -123,9 +184,9 @@ export async function create(kind: string, payload: Record<string, unknown>, und
   return id;
 }
 
-/** Sets settings of the competition, whichever page they are edited on. */
+/** Sets settings of the competition, from the card they are edited in. */
 export function saveSettings(patch: Record<string, unknown>, undo?: Undo): Promise<Answer> {
-  return command('competition.update', 'competition', { settings: patch }, undo);
+  return send('competition.update', 'competition', { settings: patch }, undo);
 }
 
 /**
@@ -192,8 +253,8 @@ export async function picture(path: string): Promise<Blob> {
   return r.blob();
 }
 
-/** A download of an organizer endpoint, with the token sent as a header. */
-export function download(path: string, filename: string): Promise<void> {
+/** A download of an organizer endpoint, with the token sent as a header, under the server's name for it unless given one. */
+export function download(path: string, filename?: string): Promise<void> {
   return downloadFile(path, filename, token());
 }
 

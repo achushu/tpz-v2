@@ -4,7 +4,7 @@
 // ring), standby placement, display modes, health history, the readiness
 // check and Ready? requests; and on each ring's card when its floor and the
 // ring finish, its breaks and its schedule (26.1, 26.7). Pause and resume
-// are in the header, on every page; the health thresholds are on the System
+// are in the header, on every page; the health thresholds are on the Settings
 // page.
 import { useState } from 'preact/hooks';
 import { t, textOr } from '../../../shared/i18n';
@@ -53,8 +53,8 @@ export function OpsPage(props: { tab?: string }) {
         <section class="card" data-testid="ops-relays">
           <div class="row-fields">
             <h2>{t('org.ops.relays')}</h2>
-            {/* The keys are issued and revoked where the public results are set (25.5). */}
-            <a href="#results/public" data-testid="ops-relays-manage">{t('org.ops.relays.manage')}</a>
+            {/* The keys are issued and revoked on the Settings page (25.5). */}
+            <a href="#settings/relays" data-testid="ops-relays-manage">{t('org.ops.relays.manage')}</a>
           </div>
           <RelayList relays={relays} testid={(id) => 'ops-relay-' + id} />
         </section>

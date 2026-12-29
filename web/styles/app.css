@@ -731,7 +731,8 @@ body.organizer { font-size: 15px; }
 .error-banner { background: #fff0cc; color: var(--warn); padding: 8px 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .page { display: flex; flex-direction: column; gap: 16px; }
 .row-fields { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.address-code { width: 160px; height: 160px; image-rendering: pixelated; background: #fff; border-radius: 6px; }
+.addresses .btn { margin-left: 12px; }
+.addresses img { display: block; margin: 8px 0; width: 160px; height: 160px; image-rendering: pixelated; background: #fff; border-radius: 6px; }
 .restore { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line, #ccc); width: 100%; }
 .restore h2 { font-size: 1.05em; margin: 0 0 6px; }
 .row-fields .field { margin: 0; }
@@ -748,8 +749,8 @@ body.organizer { font-size: 15px; }
 .form-grid .field { margin: 0; }
 .field.inline { flex-direction: row; align-items: center; gap: 8px; }
 .field.inline input { width: 80px; }
-/* A ring's planned start is grey while it is the competition's (26.13). */
-.field.inline input[type="datetime-local"] { width: auto; min-height: 36px; padding: 2px 8px; font-size: .95rem; border-width: 1px; }
+/* In a row of buttons and in a layout, controls of their height. A ring's planned start is grey while it is the competition's (26.13). */
+.field.inline input[type="datetime-local"], .field.inline input[type="text"], .assignments .field select { width: auto; min-height: 36px; padding: 2px 8px; font-size: .95rem; border-width: 1px; }
 .field.inline input.muted { color: var(--muted); }
 .board { border-collapse: collapse; width: 100%; }
 .board th, .board td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
@@ -772,8 +773,14 @@ body.organizer { font-size: 15px; }
 .org textarea { width: 100%; font-family: ui-monospace, Consolas, monospace; font-size: .85rem; padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
 .signin { gap: 12px; }
 .signin .field { width: 320px; }
-.ring-block { border-top: 1px solid var(--line); padding: 10px 0; }
+/* An organizer's card with something not saved (20.19). It is a border and not an outline, which Chrome 88
+   draws with square corners; the padding gives up what the border gains, so that nothing moves. */
+.org .card.unsaved { border: 3px dashed var(--warn); padding: 10px; }
+.card-save { display: flex; justify-content: flex-end; align-items: center; gap: 10px; flex-wrap: wrap; }
 .event-detail, .competitor-detail { border-left: 6px solid var(--accent); }
+.org .event-detail.unsaved, .org .competitor-detail.unsaved { padding-left: 15px; }
+/* What the application and the server have to say, at the bottom of the screen and never over a Save at the end of a page. */
+.org-notes { position: sticky; bottom: 0; z-index: 5; }
 /* The edit card of the open event or competitor, in the row under its own. */
 .event-detail-row > td, .competitor-detail-row > td { padding: 4px 0 16px 16px; }
 .event-detail-row .event-detail, .competitor-detail-row .competitor-detail { margin: 0; }
@@ -792,9 +799,9 @@ body.organizer { font-size: 15px; }
 .devices td { font-size: .85rem; white-space: nowrap; }
 .alert { display: flex; justify-content: space-between; gap: 12px; padding: 8px 10px; border-left: 6px solid var(--bad); background: var(--bg); border-radius: 6px; margin-bottom: 6px; }
 .alert.cleared { border-color: var(--line); opacity: .7; }
-.layout { padding: 8px 0; border-top: 1px dashed var(--line); }
 .layout.invalid { background: #fff6f5; }
 .assignments { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 6px 0; }
+.assignments .field { margin: 0; }
 .timing-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 /* A ring's timing on its card of the operations view (26.1, 26.7): the finish
    times and breaks in a row, the schedule folded away under them. */
@@ -816,7 +823,6 @@ body.organizer { font-size: 15px; }
 .choice input[type="search"] { width: 14em; }
 .source-fold summary { cursor: pointer; color: var(--muted); margin: 8px 0; }
 .source-fold textarea { width: 100%; }
-.card.waiting h2 { color: var(--muted); }
 .ready-steps { list-style: none; margin: 8px 0; padding: 0; }
 .ready-step { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 7px 0; border-top: 1px solid var(--line); }
 .ready-mark { width: 1.4em; text-align: center; font-weight: 700; color: var(--muted); }
@@ -832,7 +838,7 @@ body.organizer { font-size: 15px; }
 .dialog.seat-code { max-width: 420px; text-align: center; }
 .dialog.seat-code .picture { height: 320px; }
 .dialog.seat-code img { width: 320px; height: 320px; max-width: 100%; }
-@media print { .no-print, .org-head, .notices, .results-head .export-bar, .results-head .conn, .results-head select, .language, .tie-tools { display: none !important; } body { background: #fff; } .card { break-inside: avoid; box-shadow: none; border: 1px solid #ccc; } }
+@media print { .no-print, .org-head, .org-notes, .notices, .results-head .export-bar, .results-head .conn, .results-head select, .language, .tie-tools { display: none !important; } body { background: #fff; } .card { break-inside: avoid; box-shadow: none; border: 1px solid #ccc; } }
 
 /* results application and the organizer's results page (15, 24) */
 body.results { font-size: 16px; }

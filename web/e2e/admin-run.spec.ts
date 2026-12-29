@@ -89,10 +89,10 @@ test('organizer: rulesets with the competition, timing on the ring cards, one re
     // ---- the relays: no list on Operations until there is a key; then the same list in both places ----
     await page.getByTestId('nav-ops').click();
     await expect(page.getByTestId('ops-relays')).toHaveCount(0);
-    await page.goto(server.url + '/admin#results/public');
+    await page.goto(server.url + '/admin#settings/relays');
     await page.reload();
-    await expect(org).toHaveAttribute('data-page', 'results');
-    await expect(page.getByTestId('public-settings')).toBeVisible();
+    await expect(org).toHaveAttribute('data-page', 'settings');
+    await expect(page.getByTestId('relay-keys')).toBeInViewport();
     await page.getByTestId('key-name').fill('Hall Wi-Fi');
     await page.getByTestId('key-issue').click();
     const managed = page.getByTestId('relay-keys').locator('tbody tr', { hasText: 'Hall Wi-Fi' });
@@ -102,10 +102,11 @@ test('organizer: rulesets with the competition, timing on the ring cards, one re
     await expect(watched).toContainText('never');
     await expect(watched.getByTestId('key-revoke')).toHaveCount(0);
     await page.getByTestId('ops-relays-manage').click();
-    await expect(page).toHaveURL(/#results\/public$/);
+    await expect(page).toHaveURL(/#settings\/relays$/);
     await expect(managed).toBeVisible();
 
     // ---- a tab of the results page is in the address, so Back returns to the one before ----
+    await page.getByTestId('nav-results').click();
     await page.getByTestId('results-tab-all-around').click();
     await expect(page).toHaveURL(/#results\/all-around$/);
     await expect(page.getByTestId('aa-config')).toBeVisible();
@@ -113,6 +114,8 @@ test('organizer: rulesets with the competition, timing on the ring cards, one re
     await expect(page).toHaveURL(/#results$/);
     await page.goBack();
     await expect(page.getByTestId('aa-config')).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/#results$/);
     await page.goBack();
     await expect(managed).toBeVisible();
     // A revoked key leaves the operations view and stays, marked, where keys are managed.

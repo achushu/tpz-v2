@@ -42,18 +42,20 @@ tpz setting -location sample-competition all_around true
 tpz setting -location sample-competition all_around_count 3
 tpz setting -location sample-competition all_around_minimum 2
 tpz setting -location sample-competition public_results true
+tpz setting -location sample-competition backup_interval_minutes 0
 tpz serve   -location sample-competition
 ```
 
 The settings turn the all-around on (best three scores, two needed to qualify) and make the results
-page public, so that `/results` shows standings without signing in.
+page public, so that `/results` shows standings without signing in. The last one turns the scheduled
+backups off, which would otherwise fill a folder `backups` beside the sample's; **Back up now** still works.
 
 ## A first walk through
 
 1. The server opens `<address>/admin` in the server machine's browser when it starts (open it
    yourself if it was started with `-no-open`). Set the organizer account; there is no default
-   password. The **Roster**, **Events** and **Rings** pages show what was imported.
-2. On the **Rings** page open the seat codes. Each device joins by scanning its seat's code or opening
+   password. The **Roster**, **Events & rings** and **Seats & layouts** pages show what was imported.
+2. On the **Seats & layouts** page open the seat codes. Each device joins by scanning its seat's code or opening
    its link: a laptop for a ring's head judge, tablets or phones for the judges and the timekeeper.
    Open `<address>` and choose the ring under *Display ring* (or the *open display* link on the Operations page) on a screen for
    the ring's display.

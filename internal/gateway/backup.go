@@ -41,7 +41,7 @@ func (g *Server) checkBackups() {
 	switch {
 	case failures > 0 && !open:
 		g.monitor.Raise(health.Alert{Kind: backupAlert, Message: fmt.Sprintf("the scheduled backup to %s failed: %s", g.Backups.Config().Location, reason),
-			Remedy: "check that the backup drive is connected and has room, or choose another location on the System page; the server tries again by itself"})
+			Remedy: "check that the backup drive is connected and has room, or choose another location on the Settings page; the server tries again by itself"})
 	case well && open:
 		g.monitor.Clear("", backupAlert)
 	}
@@ -57,7 +57,9 @@ func (g *Server) configureBackups(tx *sql.Tx) {
 	if err != nil || comp == nil {
 		return
 	}
-	g.Backups.Configure(backup.ConfigOf(comp.Settings))
+	cfg := backup.ConfigOf(comp.Settings, g.Backups.DefaultLocation())
+	cfg.Name = comp.Name
+	g.Backups.Configure(cfg)
 }
 
 // exportInfo is what the manifest of a backup or an export records about this

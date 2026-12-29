@@ -101,7 +101,11 @@ test('organizer: every change on the boards is undone, to the place it had', asy
 
     await thereAndBack('an event moved up', 'move of Beginner Broadsword', [], () => row('beg-ds').getByTestId('event-up').click());
     await thereAndBack('an event moved down', 'move of Beginner Changquan Youth', [], () => row('beg-cq-y').getByTestId('event-down').click());
-    await thereAndBack('an event given another ring in its card', 'move of Beginner Changquan Adult', ['beg-cq-a'], () => page.getByTestId('detail-ring').selectOption({ label: 'Ring 1' }));
+    await thereAndBack('an event given another ring from its card', 'move of Beginner Changquan Adult', ['beg-cq-a'], async () => {
+      await page.getByTestId('event-move').click();
+      await page.getByTestId('move-ring-ring-1').click();
+      await page.getByTestId('place-last').click();
+    });
     await thereAndBack('an entry moved up', 'move of Ines Carvalho', ['beg-cq-y'], () => entry('beg-cq-y/s-303').getByTestId('entry-up').click());
     await thereAndBack('an entry moved down', 'move of Ines Carvalho', ['beg-cq-y'], () => entry('beg-cq-y/s-303').getByTestId('entry-down').click());
     await thereAndBack('an entry moved to another event', 'move of Ines Carvalho', ['beg-cq-y'], async () => {
@@ -146,6 +150,7 @@ test('organizer: every change on the boards is undone, to the place it had', asy
     await test.step('an event given another ruleset', async () => {
       const ruleset = (await card(page, 'int-tjq')).getByTestId('detail-ruleset');
       await ruleset.selectOption('iwuf-2024/2');
+      await page.getByTestId('event-detail-int-tjq-save').click();
       await expect(undo).toHaveText('Undo: edit of Intermediate Taijiquan');
       await expect(ruleset).toHaveValue('iwuf-2024/2');
       await undo.click();
@@ -191,7 +196,7 @@ test('organizer: an event goes to a place in any ring in one step, and the ring 
     const page = await context.newPage();
     await openBoard(server, page);
     const move = async (event: string, ring: string, place: string) => {
-      await page.getByTestId('event-' + event).getByTestId('event-move').click();
+      await (await card(page, event)).getByTestId('event-move').click();
       const dialog = page.getByTestId('move-dialog');
       await dialog.getByTestId('move-ring-' + ring).click();
       await dialog.getByTestId(place).click();
@@ -223,7 +228,7 @@ test('organizer: an event goes to a place in any ring in one step, and the ring 
     await rings(one, two);
 
     // ---- in its own ring, where the place it has is not offered, and last ----
-    await page.getByTestId('event-beg-cq-a').getByTestId('event-move').click();
+    await (await card(page, 'beg-cq-a')).getByTestId('event-move').click();
     const dialog = page.getByTestId('move-dialog');
     await expect(dialog.getByTestId('move-ring-ring-2')).toHaveClass(/primary/);
     await expect(dialog.getByTestId('place-before-beg-cq-a')).toHaveCount(0);
@@ -442,24 +447,25 @@ test('organizer: the board shows how far each event is, when it starts and who w
       await expect(length).toBeVisible();
     };
     await sameOnOperations('ops-lengths.png');
-    const plan = async (which: Locator, value: string) => {
+    const plan = async (which: Locator, cardOf: string, value: string) => {
       await which.fill(value);
-      await page.getByTestId((await which.getAttribute('data-testid')) + '-save').click();
+      await page.getByTestId(cardOf + '-save').click();
+      await expect(page.getByTestId(cardOf)).toHaveAttribute('data-unsaved', 'no');
     };
     // Tomorrow, so that no hour of the day at which this runs is past it.
     const tomorrow = new Date(Date.now() + 24 * 3600e3 - new Date().getTimezoneOffset() * 60e3).toISOString().slice(0, 10);
     const ofRing = (n: number) => page.getByTestId('ring-ring-' + n).getByTestId('ring-start');
     const finishes = (n: number) => page.getByTestId('ring-ring-' + n).getByTestId('ring-finish');
-    await plan(page.getByTestId('competition-start'), tomorrow + 'T09:00');
+    await plan(page.getByTestId('competition-start'), 'competition-start-card', tomorrow + 'T09:00');
     await expect(ofRing(2)).toHaveValue(tomorrow + 'T09:00');
     await expect(start('beg-cq-y')).toHaveText(/^starts 0?9:00.* · \d+ min$/);
     await expect(length).toHaveText(/^ · (\d+ h )?\d+ min$/);
     const [first, second] = [await finishes(1).textContent(), await finishes(2).textContent()];
-    await plan(ofRing(2), tomorrow + 'T11:00');
+    await plan(ofRing(2), 'ring-ring-2', tomorrow + 'T11:00');
     await expect(start('beg-cq-y')).toHaveText(/^starts 11:00/);
     await expect(finishes(2)).not.toHaveText(second!);
     await expect(finishes(1)).toHaveText(first!);
-    await plan(ofRing(2), '');
+    await plan(ofRing(2), 'ring-ring-2', '');
     await expect(ofRing(2)).toHaveValue(tomorrow + 'T09:00');
     await expect(finishes(2)).toHaveText(second!);
     await page.getByTestId('undo').click();

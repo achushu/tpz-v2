@@ -16,6 +16,8 @@ export const binary = resolve(root, 'tools', process.platform === 'win32' ? 'tpz
 
 export class Server {
   readonly location: string;
+  /** The test's own folder, which holds the location and the backups beside it (17.5). */
+  private readonly folder: string;
   readonly port: number;
   readonly url: string;
   /** The feed listener (25.6) and a relay started with startRelay (25.8). */
@@ -26,7 +28,8 @@ export class Server {
   private output = '';
 
   constructor(port = 18090) {
-    this.location = mkdtempSync(join(tmpdir(), 'tpz-e2e-'));
+    this.folder = mkdtempSync(join(tmpdir(), 'tpz-e2e-'));
+    this.location = join(this.folder, 'competition');
     this.port = port;
     this.url = `http://127.0.0.1:${port}`;
     this.feedURL = `http://127.0.0.1:${port + 1}/feed`;
@@ -111,7 +114,7 @@ export class Server {
   async dispose(): Promise<void> {
     await this.stopRelay();
     await this.stop();
-    try { rmSync(this.location, { recursive: true, force: true }); } catch { /* best effort */ }
+    try { rmSync(this.folder, { recursive: true, force: true }); } catch { /* best effort */ }
   }
 
   log(): string { return this.output; }

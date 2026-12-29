@@ -6,6 +6,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"mime"
 	"net/http"
 	"slices"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"tpz/internal/auth"
+	"tpz/internal/backup"
 	"tpz/internal/compfile"
 	"tpz/internal/domain"
 	"tpz/internal/health"
@@ -204,9 +206,10 @@ func (g *Server) serveExportFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g *Server) serveExportLog(w http.ResponseWriter, r *http.Request) {
+	info := g.exportInfo()
 	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="competition-log-%s.zip"`, time.Now().Format("20060102-150405")))
-	m, err := g.store.Export(r.Context(), w, g.exportInfo())
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": backup.FileName(info.Competition, time.Now())}))
+	m, err := g.store.Export(r.Context(), w, info)
 	switch {
 	case err != nil:
 		g.Logf("export: %v", err)
@@ -277,8 +280,13 @@ func (g *Server) serveThresholds(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, g.monitor.Thresholds())
 }
 
+// serveSetThresholds changes the thresholds it is sent and leaves the others,
+// so that two organizers do not undo each other's (20.19).
 func (g *Server) serveSetThresholds(w http.ResponseWriter, r *http.Request) {
-	var t health.Thresholds
+	t := health.DefaultThresholds()
+	if g.monitor != nil {
+		t = g.monitor.Thresholds()
+	}
 	if !readBody(w, r, &t) {
 		return
 	}

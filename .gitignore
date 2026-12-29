@@ -15,6 +15,7 @@ tools/tpz.exe*
 tools/golangci-lint
 tools/golangci-lint.exe
 tools/comp/
+tools/backups/
 
 drafts/
 generate/data

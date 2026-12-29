@@ -135,6 +135,7 @@ func serveOnce(args []string, next **handover) int {
 	address := serveAddress(scheme, ln.Addr().String())
 	g := gateway.New(s, model, mon)
 	g.Address, g.Version = address, Version
+	g.OtherAddresses = lanAddresses(scheme, ln.Addr().String())
 	g.Static = web.Handler(Version, func() bool { return g.Compression().Files })
 	// The program can be updated from the organizer application when it runs
 	// from an installation (1.9); a build in a source checkout is not one.
@@ -205,11 +206,11 @@ func serveOnce(args []string, next **handover) int {
 		name = "(no competition yet)"
 	}
 	fmt.Printf("Ten Point Zero %s serving %q from %s\n  clients open: %s\n", Version, name, *location, address)
-	for _, a := range lanAddresses(scheme, ln.Addr().String()) {
+	for _, a := range g.OtherAddresses {
 		fmt.Printf("  also: %s\n", a)
 	}
 	if seq == 0 {
-		fmt.Printf("  the location is empty: create the competition in the organizer application, or restore a\n  backup there at first start or with: tpz restore <file.zip> %s\n", *location)
+		fmt.Printf("  the location is empty: import a competition file in the organizer application, or restore a\n  backup there at first start or with: tpz restore <file.zip> %s\n", *location)
 	}
 	if !hold.Held() {
 		fmt.Println("  this platform could not be asked not to sleep: disable sleep in the power settings (22.3)")
@@ -320,7 +321,7 @@ func probeURL(scheme, addr string) string {
 	if err != nil {
 		return ""
 	}
-	if host == "" || host == "::" || host == "0.0.0.0" {
+	if everyAddress(host) {
 		host = "127.0.0.1"
 	}
 	return scheme + "://" + net.JoinHostPort(host, port) + "/api/address"
@@ -351,7 +352,7 @@ func serveAddress(scheme, addr string) string {
 	if err != nil {
 		return scheme + "://" + addr
 	}
-	if host == "" || host == "::" || host == "0.0.0.0" {
+	if everyAddress(host) {
 		host = "localhost"
 		if ips := lanIPs(); len(ips) > 0 {
 			host = ips[0]
@@ -360,11 +361,18 @@ func serveAddress(scheme, addr string) string {
 	return withoutDefaultPort(fmt.Sprintf("%s://%s:%s", scheme, host, port))
 }
 
+// everyAddress says whether listening on this host is listening on all of
+// the machine's addresses.
+func everyAddress(host string) bool {
+	return host == "" || host == "::" || host == "0.0.0.0"
+}
+
 // lanAddresses lists the machine's other addresses: the ones after the
-// first, which serveAddress shows.
+// first, which serveAddress shows. A server that listens on one address
+// alone has no others.
 func lanAddresses(scheme, addr string) []string {
-	_, port, err := net.SplitHostPort(addr)
-	if err != nil {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil || !everyAddress(host) {
 		return nil
 	}
 	return otherAddresses(scheme, port, lanIPs())

@@ -76,6 +76,8 @@ export interface Options {
   onView: (view: string, data: unknown, revision: number) => void;
   onConnection?: (state: Connection) => void;
   onNotices?: (items: NoticeItem[]) => void;
+  /** Loads the page again when the server asks for it; the window's own reload unless given. */
+  reload?: () => void;
   /** A queued command was rejected on resend (16.8). */
   onRejectedResend?: (answer: Answer) => void;
   /**
@@ -460,7 +462,7 @@ export class Sync {
       }
       case 'notice': {
         const n = m.notice!;
-        if (n.kind === 'reload') { window.location.reload(); break; }
+        if (n.kind === 'reload') { if (this.opts.reload) this.opts.reload(); else window.location.reload(); break; }
         if (n.kind === 'replaced') { this.setState('replaced'); break; }
         this.notice({ id: n.kind === 'ready' ? 'ready' : 'n' + n.id, source: 'organizer', severity: 'info', lifetime: 'until-read',
           kind: n.kind, text: n.text || n.kind });

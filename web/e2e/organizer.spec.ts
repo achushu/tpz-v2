@@ -4,7 +4,7 @@
 // the audit trail and the timing page.
 import { test, expect } from '@playwright/test';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Server, device, joinInfo, scenario, signIn, type Device } from './server';
 
@@ -26,13 +26,11 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     await expect(org.page.getByTestId('connection')).toHaveAttribute('data-state', 'connected', { timeout: 15_000 });
 
     // ---- import: check, preview, confirm (2.4, 2.14) ----
-    // Until there is a competition, its own page leads to the import that can create it.
-    await org.page.getByTestId('comp-import').click();
+    // Until there is a competition, its own page is the import that makes it.
     await expect(org.page.getByTestId('import')).toBeVisible();
-    // A file is checked as soon as it is chosen.
+    // A file is checked and previewed as soon as it is chosen.
     await org.page.getByTestId('import-file').setInputFiles(scenario('scenario.yaml'));
     await expect(org.page.getByTestId('check-result')).toContainText('no problems');
-    await org.page.getByTestId('import-preview').click();
     // The first import into a competition with no records is counted by
     // record type; no record it creates has a row of its own.
     await expect(org.page.getByTestId('preview-created')).toContainText('Scenario Cup');
@@ -44,7 +42,10 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     await org.page.getByTestId('import-apply').click();
     await expect(org.page.getByTestId('import-done')).toContainText(/1[0-9] created/);
     // A second import of the same file changes nothing (2.6).
-    await org.page.getByTestId('import-preview').click();
+    // It is chosen by a click, which empties the control: a browser does not report the same file chosen twice.
+    const chooser = org.page.waitForEvent('filechooser');
+    await org.page.getByTestId('import-file').click();
+    await (await chooser).setFiles(scenario('scenario.yaml'));
     await expect(org.page.getByTestId('preview-counts')).toContainText(/create: 0 .*unchanged: 1[0-9]/);
     await expect(org.page.getByTestId('item-competitor-c1')).toHaveAttribute('data-action', 'skip');
 
@@ -59,7 +60,6 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     await org.page.getByTestId('csv-ring').fill('Ring 1');
     await org.page.getByTestId('csv-convert').click();
     await expect(org.page.getByTestId('check-result')).toContainText('no problems');
-    await org.page.getByTestId('import-preview').click();
     await expect(org.page.getByTestId('item-competitor-mei-chen-northgate')).toHaveAttribute('data-action', 'create');
     await expect(org.page.getByTestId('preview-counts')).toContainText(/create: [5-9]/);
     await org.page.getByTestId('import-apply').click();
@@ -68,13 +68,10 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     await org.page.goto(server.url + '/admin#roster');
     await expect(org.page.getByTestId('competitor-ann-lee-0x10')).toContainText('0x10');
 
-    // ---- setup: name, a setting, labels ----
-    await org.page.goto(server.url + '/admin#setup');
+    // ---- settings: the displays' (14.10), what is compressed, the theme ----
+    await org.page.getByTestId('nav-settings').click();
     await expect(org.page.getByTestId('comp-name')).toHaveValue('Scenario Cup');
-    await expect(org.page.getByTestId('comp-import')).toHaveCount(0);
-    // The displays' settings have a page of their own (14.10): each reads as
-    // it stands until the organizer sets it, and a saved one is set.
-    await org.page.getByTestId('nav-display').click();
+    // Each reads as it stands until the organizer sets it, and a saved one is set.
     await expect(org.page.getByTestId('display-settings')).toBeVisible();
     await expect(org.page.getByTestId('setting-display-seconds')).toHaveValue('20');
     await expect(org.page.getByTestId('setting-display-scores')).toBeChecked();
@@ -84,11 +81,11 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     await expect(org.page.getByTestId('setting-display-live-deductions')).not.toBeChecked();
     await expect(org.page.getByTestId('setting-display-live-difficulty')).not.toBeChecked();
     await org.page.getByTestId('setting-display-seconds').fill('5');
-    await org.page.getByTestId('setting-display-seconds-save').click();
-    await expect(org.page.getByTestId('setting-display-seconds-save')).toBeDisabled();
     await org.page.getByTestId('setting-display-rank').uncheck();
+    await org.page.getByTestId('display-settings-save').click();
+    await expect(org.page.getByTestId('display-settings-save')).toBeDisabled();
+    await expect(org.page.getByTestId('setting-display-seconds')).toHaveValue('5');
     await expect(org.page.getByTestId('setting-display-rank')).not.toBeChecked();
-    await org.page.getByTestId('nav-system').click();
     // What is sent compressed (22.1): each on until the organizer turns it
     // off, and the applications' files follow the setting at once.
     await expect(org.page.getByTestId('setting-compress-files')).toBeChecked();
@@ -97,14 +94,15 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     const encoding = async () => (await org.page.request.get(server.url + '/app.css')).headers()['content-encoding'] || '';
     expect(await encoding()).toBe('gzip');
     await org.page.getByTestId('setting-compress-files').uncheck();
+    await org.page.getByTestId('compression-save').click();
     await expect.poll(encoding).toBe('');
     await org.page.getByTestId('setting-compress-files').check();
+    await org.page.getByTestId('compression-save').click();
     await expect.poll(encoding).toBe('gzip');
     // The theme (2.1, 20.6): the page keeps to the competition's, and a saved change shows at once.
-    await org.page.getByTestId('nav-setup').click();
     await expect(org.page.locator('html')).toHaveAttribute('data-theme', 'red');
     await org.page.getByTestId('comp-theme').selectOption('blue');
-    await org.page.getByTestId('comp-save').click();
+    await org.page.getByTestId('competition-save').click();
     await expect(org.page.locator('html')).toHaveAttribute('data-theme', 'blue');
 
     // ---- seats and layouts (4.2, 4.3) ----
@@ -114,21 +112,21 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     const ring1 = org.page.getByTestId('seats-ring-1');
     await ring1.getByTestId('judge-count').fill('10');
     await ring1.getByTestId('timekeeper-seat').check();
-    await ring1.getByTestId('seats-save').click();
+    await ring1.getByTestId('seats-ring-1-save').click();
     await expect(ring1.getByTestId('seat-table').locator('tbody tr')).toHaveCount(12);
     await expect(ring1.getByTestId('layout-iwuf-2024')).toContainText('valid');
     await expect(org.page.getByTestId('nav-rings-badge')).toHaveCount(0);
-    await expect(ring1.getByTestId('layout-iwuf-2024').getByTestId('position-1')).toHaveText('A1');
+    await expect(ring1.getByTestId('layout-iwuf-2024').getByTestId('assign-1')).toHaveValue('A1');
     // An edited layout is validated; standing by is allowed; reset returns to the proposal.
-    await ring1.getByTestId('layout-uswu-ten-point').getByTestId('layout-edit').click();
     await ring1.getByTestId('layout-uswu-ten-point').getByTestId('assign-6').selectOption('score6');
-    await ring1.getByTestId('layout-uswu-ten-point').getByTestId('layout-save').click();
+    await ring1.getByTestId('layout-uswu-ten-point').getByTestId('layout-uswu-ten-point-save').click();
     await expect(ring1.getByTestId('layout-uswu-ten-point')).toContainText('edited');
-    await expect(ring1.getByTestId('layout-uswu-ten-point').getByTestId('position-6')).toHaveText('score6');
+    await expect(ring1.getByTestId('layout-uswu-ten-point').getByTestId('assign-6')).toHaveValue('score6');
     await ring1.getByTestId('layout-uswu-ten-point').getByTestId('layout-reset').click();
     await expect(ring1.getByTestId('layout-uswu-ten-point')).toContainText('proposed');
     await ring1.getByTestId('judge-name').first().fill('Judge Zhang');
-    await ring1.getByTestId('judge-name-save').first().click();
+    await ring1.getByTestId('seats-ring-1-save').click();
+    await expect(ring1).toHaveAttribute('data-unsaved', 'no');
     await expect(ring1.getByTestId('judge-name').first()).toHaveValue('Judge Zhang');
     // The seat codes (4.7) are the signed-in organizer's: one on screen, a ring's to print.
     const drawn = (img: Element) => (img as HTMLImageElement).naturalWidth > 0;
@@ -214,10 +212,10 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     await expect(readinessRow('Display')).toContainText('connected and good');
     await org.page.getByTestId('ops-tab-alerts').click();
     await expect(org.page.getByTestId('alerts')).toBeVisible();
-    await org.page.getByTestId('nav-system').click();
+    await org.page.getByTestId('nav-settings').click();
     await org.page.getByTestId('threshold-latency_degraded').fill('0.8');
     await org.page.getByTestId('thresholds-save').click();
-    await expect(org.page.getByTestId('thresholds')).toContainText('Saved');
+    await expect(org.page.getByTestId('thresholds')).toHaveAttribute('data-unsaved', 'no');
 
     // ---- boards: a live-routine change is confirmed and told to the head judge (13.4); undo (13.9) ----
     await org.page.goto(server.url + '/admin#events');
@@ -303,15 +301,16 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     await expect(org.page.getByTestId('standings-adv-cq')).toContainText('No published results yet');
     await org.page.getByTestId('results-tab-all-around').click();
     await org.page.getByTestId('aa-enabled').check();
-    await expect(org.page.getByTestId('all-around')).toBeVisible();
     await org.page.getByTestId('aa-count').fill('3');
-    await org.page.getByTestId('aa-save').click();
+    await org.page.getByTestId('aa-config-save').click();
+    await expect(org.page.getByTestId('all-around')).toBeVisible();
     await expect(org.page.getByTestId('all-around')).toContainText('Best 3 scores count');
-    await org.page.getByTestId('results-tab-public').click();
+    await org.page.getByTestId('nav-settings').click();
     expect((await fetch(server.url + '/api/results')).status).toBe(403);
     await org.page.getByTestId('public-results').check();
-    await expect.poll(async () => (await fetch(server.url + '/api/results')).status).toBe(200);
     await org.page.getByTestId('public-names').selectOption('first-initial');
+    await org.page.getByTestId('public-settings-save').click();
+    await expect.poll(async () => (await fetch(server.url + '/api/results')).status).toBe(200);
     // The feed is off until turned on; a relay key is shown once (25.1, 25.5).
     await org.page.getByTestId('key-name').fill('Guest Wi-Fi');
     await org.page.getByTestId('key-issue').click();
@@ -322,6 +321,7 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     await expect(relayRow).toContainText('never');
     expect((await fetch(server.feedURL, { headers: { Authorization: 'Bearer ' + relayKey } })).status).toBe(404);
     await org.page.getByTestId('public-feed').check();
+    await org.page.getByTestId('public-settings-save').click();
     await expect.poll(async () => (await fetch(server.feedURL, { headers: { Authorization: 'Bearer ' + relayKey } })).status).toBe(200);
     const feed = (await (await fetch(server.feedURL, { headers: { Authorization: 'Bearer ' + relayKey } })).json()) as { format: string; revision: number; competition: { name: string } };
     expect(feed.format).toBe('tpz-feed');
@@ -346,14 +346,17 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     await org.page.goto(server.url + '/admin#setup');
     await expect(org.page.getByTestId('address-url')).toHaveText(server.url);
     const backups = mkdtempSync(join(tmpdir(), 'tpz-e2e-backups-'));
-    await org.page.getByTestId('nav-system').click();
+    await org.page.getByTestId('nav-settings').click();
     mkdirSync(join(backups, 'usb'));
     const location = org.page.getByTestId('setting-backup-location');
-    const saveBackup = org.page.getByTestId('setting-backup-save');
-    await expect(org.page.getByTestId('backup-now')).toBeDisabled();
+    const saveBackup = org.page.getByTestId('backups-save');
+    // Until one is set the location is beside the competition's folder; another counts once it is saved.
+    await expect(location).toHaveValue(join(dirname(server.location), 'backups'));
+    await expect(org.page.getByTestId('backup-now')).toBeEnabled();
     await expect(saveBackup).toBeDisabled();
     // The folder is chosen from the server's own; a folder that is not there opens the top.
     await location.fill(join(backups, 'missing'));
+    await expect(org.page.getByTestId('backup-now')).toBeDisabled();
     await org.page.getByTestId('setting-backup-browse').click();
     await expect(org.page.getByTestId('folder-up')).toBeDisabled();
     await org.page.getByTestId('folder-cancel').click();

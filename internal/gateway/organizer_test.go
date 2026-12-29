@@ -89,6 +89,21 @@ func TestOrganizerEndpointsNeedASession(t *testing.T) {
 	}
 }
 
+// TestAddressesDevicesOpen (1.3): the first is the one the scannable code
+// encodes, and the machine's others follow it.
+func TestAddressesDevicesOpen(t *testing.T) {
+	ts := newTestServer(t)
+	ts.g.Address, ts.g.OtherAddresses = "http://192.168.1.20:8080", []string{"http://10.0.0.5:8080"}
+	var out struct{ Addresses []string }
+	code, body := (&httpClient{t: t, base: ts.http.URL}).do("GET", "/api/address", "")
+	if err := json.Unmarshal(body, &out); code != 200 || err != nil {
+		t.Fatalf("%d %v %s", code, err, body)
+	}
+	if strings.Join(out.Addresses, " ") != "http://192.168.1.20:8080 http://10.0.0.5:8080" {
+		t.Errorf("addresses %v", out.Addresses)
+	}
+}
+
 func TestImportPreviewApplyAndCheck(t *testing.T) {
 	ts := newTestServer(t)
 	c := &httpClient{t: t, base: ts.http.URL, token: ts.organizerToken()}
@@ -187,7 +202,15 @@ func TestOperationsEndpoints(t *testing.T) {
 	if code, _ := c.do("PUT", "/api/ops/thresholds", string(b)); code != 200 || ts.mon.Thresholds().LatencyDegraded != th.LatencyDegraded {
 		t.Errorf("set thresholds %d %+v", code, ts.mon.Thresholds())
 	}
-	if code, _ := c.do("PUT", "/api/ops/thresholds", `{"heartbeat_interval":0}`); code != 400 {
+	// What is not sent stays as it is (20.19), and the whole is checked.
+	if code, _ := c.do("PUT", "/api/ops/thresholds", `{"low_battery":0.35}`); code != 200 {
+		t.Errorf("one threshold: %d", code)
+	}
+	th.LowBattery = 0.35
+	if got := ts.mon.Thresholds(); got != th {
+		t.Errorf("after one threshold was set: %+v, want %+v", got, th)
+	}
+	if code, _ := c.do("PUT", "/api/ops/thresholds", `{"heartbeat_interval":0}`); code != 400 || ts.mon.Thresholds() != th {
 		t.Errorf("bad thresholds accepted: %d", code)
 	}
 	a := ts.mon.Raise(health.Alert{Kind: "test", Message: "x"})

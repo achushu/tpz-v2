@@ -20,23 +20,29 @@ health history. It is not a competition file; it never passes through import.
 
 ## Scheduled and on-demand backups
 
-On the organizer's **System** page, under *Backups → Settings*, saved together with one **Save**:
+Backups are on from the start. On the organizer's **Settings** page, under *Backups → Settings*, saved
+together with one **Save**:
 
 | Setting | Meaning | Default |
 |---|---|---|
-| Backup location | A folder the server can write to, typed or chosen with **Browse…**, which shows the folders of the server machine, not of the one the page is open on. Use another disk, a USB drive, or a network share — not the competition location itself. | none (backups off) |
+| Backup location | A folder the server can write to, typed or chosen with **Browse…**, which shows the folders of the server machine, not of the one the page is open on. Use another disk, a USB drive, or a network share — not the competition location itself. Emptied, it turns the scheduled backups off. | the folder `backups` beside the competition's |
 | Backup interval | Minutes between scheduled backups; 0 turns the schedule off. | 15 |
-| Scheduled backups to keep | The newest scheduled files kept; older ones are deleted. Manual backups are never deleted. | 96 |
+| Scheduled backups to keep | The newest scheduled files kept; older ones are deleted. Manual backups are never deleted. | 48 (twelve hours at 15 minutes) |
 
-Files are named `competition-log-YYYYMMDD-HHMMSS.zip`, with `-manual` for backups taken with
-**Back up now**. The readiness check's *backup* item passes when the location is writable and the
-last backup succeeded, warns when no location is set or the last backup failed, and fails when the
+The default location is on the competition's own disk: it covers a damaged store or a mistake, not a lost
+disk or laptop. Choose a folder on another disk before the day.
+
+Files are named for the competition, `Lakeside_Open-competition-log-YYYYMMDD-HHMMSS.zip`, with `-manual` for
+backups taken with **Back up now**. Only files with the competition's own name are counted and deleted, so
+competitions may share a location; after a competition is renamed, the files under its old name stay until
+you delete them. The readiness check's *backup* item passes when the location is writable and the
+last backup succeeded, warns when the location was emptied or the last backup failed, and fails when the
 location cannot be written. It also warns when a backup has been written for more than a minute
 without ending, which is what a drive that has stopped answering looks like.
 
 A scheduled backup that fails raises an alert, one however long it goes on failing, and the first
 backup written clears it. The server tries again by itself: after half a minute, then after twice as
-long each time, and at least once an interval. The System page shows when the next try is. Judging is
+long each time, and at least once an interval. The Settings page shows when the next try is. Judging is
 not held up while a backup is written or while its drive does not answer.
 
 From the command line, with or without the server running:
@@ -45,7 +51,7 @@ From the command line, with or without the server running:
 tpz export competition backup.zip
 ```
 
-The *Complete backup* button under *Backups → Export* on the System page writes the same file to the
+The *Complete backup* button under *Backups → Export* on the Settings page writes the same file to the
 browser's downloads folder.
 
 ## Restoring
@@ -78,7 +84,7 @@ Both refuse a location that already holds data, with the reason.
 Moving a running competition to a replacement machine, losing nothing acknowledged before the
 backup (17.6). Rehearse this once before the first event.
 
-1. **Take a backup now** on the old machine if it still runs: *Back up now* on the System page, or
+1. **Take a backup now** on the old machine if it still runs: *Back up now* on the Settings page, or
    `tpz export <location> swap.zip`. If it does not run, take the newest file from the backup
    location. If the disk is readable, copying the whole competition folder to the new machine is
    also a complete move (1.2) — start the server over the copy and skip to step 4.

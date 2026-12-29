@@ -34,11 +34,11 @@ test('organizer: a competitor is edited in a card under their row, and withdrawn
     // ---- Save is there once something differs, and the card follows the save and its undo ----
     const team = card.getByTestId('form-team');
     const before = await team.inputValue();
-    await expect(card.getByTestId('form-save')).toBeDisabled();
+    await expect(card.getByTestId('competitor-form-save')).toBeDisabled();
     await team.fill('Another Team');
-    await card.getByTestId('form-save').click();
+    await card.getByTestId('competitor-form-save').click();
     await expect(row).toContainText('Another Team');
-    await expect(card.getByTestId('form-save')).toBeDisabled();
+    await expect(card.getByTestId('competitor-form-save')).toBeDisabled();
     await undo.click();
     await expect(row).not.toContainText('Another Team');
     await expect(team).toHaveValue(before);
@@ -99,10 +99,12 @@ test('organizer: the row of an event or a competitor moved in the order pulses, 
     await moves('event-beg-ds', () => row('event-beg-ds').getByTestId('event-up').click());
     await moves('event-beg-ds', () => page.getByTestId('undo').click());
     await moves('event-beg-ds', async () => {
-      await row('event-beg-ds').getByTestId('event-move').click();
+      await row('event-beg-ds').getByTestId('event-open').click();
+      await page.getByTestId('event-move').click();
       await page.getByTestId('move-ring-ring-1').click();
       await page.getByTestId('place-last').click();
     });
+    await row('event-beg-cq-y').getByTestId('event-open').click();
     await moves('entry-beg-cq-y/s-303', () => row('entry-beg-cq-y/s-303').getByTestId('entry-up').click());
     await moves('entry-beg-cq-y/s-303', () => row('entry-beg-cq-y/s-303').getByTestId('entry-down').click());
     await moves('entry-beg-cq-y/s-303', () => row('entry-beg-cq-y/s-303').getByTestId('entry-place').selectOption({ label: '1' }));

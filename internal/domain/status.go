@@ -22,7 +22,7 @@ func (c *CompetitionStatus) prepare(p *prep) error {
 		return err
 	}
 	if cur == nil {
-		return reject(CodeWrongState, "", "create the competition first")
+		return reject(CodeWrongState, "", "import a competition file first")
 	}
 	if err := oneOf(c.Status, "status", StatusSetup, StatusRunning, StatusPaused, StatusFinished); err != nil {
 		return err
