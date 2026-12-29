@@ -727,11 +727,14 @@ body.organizer { font-size: 15px; }
 .nav-badge { display: inline-block; min-width: 1.2em; margin-left: 6px; padding: 0 5px; border-radius: 999px; background: var(--bad); color: #fff; font-size: .8em; font-weight: 700; line-height: 1.5; text-align: center; }
 .org-main { padding: 16px; display: flex; flex-direction: column; gap: 16px; flex: 1; }
 .org.offline .org-main { opacity: .6; pointer-events: none; }
+/* What to do about a stopped server is read while it is stopped (20.13). */
+.org.offline[data-page="guides"] .org-main { opacity: 1; pointer-events: auto; }
 .offline-banner { background: var(--bad); color: #fff; padding: 8px 16px; }
 .error-banner { background: #fff0cc; color: var(--warn); padding: 8px 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .page { display: flex; flex-direction: column; gap: 16px; }
 .row-fields { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.addresses .btn { margin-left: 12px; }
+.addresses li { margin-bottom: 6px; }
+.addresses li > * { margin-right: 12px; }
 .addresses img { display: block; margin: 8px 0; width: 160px; height: 160px; image-rendering: pixelated; background: #fff; border-radius: 6px; }
 .restore { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line, #ccc); width: 100%; }
 .restore h2 { font-size: 1.05em; margin: 0 0 6px; }
@@ -838,6 +841,46 @@ body.organizer { font-size: 15px; }
 .dialog.seat-code { max-width: 420px; text-align: center; }
 .dialog.seat-code .picture { height: 320px; }
 .dialog.seat-code img { width: 320px; height: 320px; max-width: 100%; }
+
+/* The guides (20.13): the search and the list keep their place beside the text, between the header
+   and the notices (--edge-top, --edge-bottom; useShellEdges), and the list scrolls by itself. */
+.guides { display: flex; align-items: flex-start; gap: 24px; }
+.guide-column { flex: none; width: 300px; position: sticky; top: calc(var(--edge-top, 0px) + 16px); max-height: calc(100vh - var(--edge-top, 0px) - var(--edge-bottom, 16px) - 16px); display: flex; flex-direction: column; gap: 12px; }
+.guide-column input { flex: none; width: 100%; min-height: 40px; padding: 0 12px; border: 2px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--fg); }
+.guide-list { min-height: 0; overflow-y: auto; }
+.guide-list h3 { margin: 14px 0 4px; padding: 0 10px; font-size: .8rem; }
+.guide-list section:first-child h3 { margin-top: 0; }
+.guide-list ul { margin: 0; padding: 0; list-style: none; }
+.guide-list ul ul { margin: 2px 0 6px 10px; border-left: 2px solid var(--line); font-size: .93em; }
+.guide-list a { display: block; padding: 4px 10px; border-radius: 6px; color: var(--fg); text-decoration: none; overflow-wrap: anywhere; }
+.guide-list a:hover { background: var(--line); }
+.guide-list a[aria-current] { background: var(--accent); color: var(--accent-fg); }
+.guide-list small { display: block; }
+.guide-page { flex: 1; min-width: 0; max-width: 820px; }
+.guide-text { display: block; margin: 0; padding: 20px 28px 64px; font-size: 1.05rem; line-height: 1.55; overflow-wrap: break-word; }
+.guide-text [id] { scroll-margin-top: calc(var(--edge-top, 0px) + 12px); }
+.guide-text h2 { margin-top: 1.6em; padding-top: .6em; border-top: 1px solid var(--line); font-size: 1.3rem; }
+.guide-text h3 { margin-top: 1.4em; color: var(--fg); font-size: 1.1rem; text-transform: none; letter-spacing: 0; }
+.guide-text p, .guide-text ul, .guide-text ol, .guide-text pre, .guide-wide { margin: .7em 0; }
+.guide-text li { margin: .35em 0; }
+.guide-text code { padding: 1px 5px; border-radius: 4px; background: var(--bg); font-family: ui-monospace, Consolas, monospace; font-size: .88em; }
+.guide-text pre { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); line-height: 1.4; overflow-x: auto; }
+.guide-text pre code { padding: 0; background: none; }
+.guide-wide { overflow-x: auto; }
+.guide-wide table { width: 100%; border-collapse: collapse; font-size: .95em; }
+.guide-wide th, .guide-wide td { padding: 6px 10px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
+.guides-top { position: fixed; right: 16px; bottom: var(--edge-bottom, 16px); z-index: 4; }
+@media (max-width: 900px) {
+  .guides { flex-direction: column; align-items: stretch; }
+  .guide-column { position: static; width: auto; max-height: none; }
+}
+@media print {
+  .guide-column, .guides-top { display: none !important; }
+  .guide-page { max-width: none; }
+  .guide-page .guide-text { border: 0; padding: 0; break-inside: auto; }
+  .guide-text pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .guide-wide { overflow: visible; }
+}
 @media print { .no-print, .org-head, .org-notes, .notices, .results-head .export-bar, .results-head .conn, .results-head select, .language, .tie-tools { display: none !important; } body { background: #fff; } .card { break-inside: avoid; box-shadow: none; border: 1px solid #ccc; } }
 
 /* results application and the organizer's results page (15, 24) */

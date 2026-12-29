@@ -10,7 +10,7 @@ A competition to try the system with before a real one is set up. It is the comp
 | Ring 2 | 5 | Beginner Changquan Youth and Adult, Broadsword, Staff, Nanquan — USWU ten-point; pairing is allowed except in Nanquan |
 
 Beginners are entered in several events, so the all-around standings have something to rank. One
-competitor has no age group and is listed there as unassigned (24.7).
+competitor has no age group and is listed there as unassigned.
 
 ## Loading it
 
@@ -60,8 +60,8 @@ backups off, which would otherwise fill a folder `backups` beside the sample's; 
    Open `<address>` and choose the ring under *Display ring* (or the *open display* link on the Operations page) on a screen for
    the ring's display.
 3. **The quickest complete routine needs one device.** Take Ring 2's head judge seat — the ring's first
-   competitor is called as you sit down (5.10) — and enter each judge's score with *Enter on behalf*
-   (11.9), then publish. The result appears on the ring's display, on `/results`, and in the standings
+   competitor is called as you sit down — and enter each judge's score with *Enter on behalf*,
+   then publish. The result appears on the ring's display, on `/results`, and in the standings
    on the organizer's Results page.
 4. With five more devices in Ring 2's judge seats, the judges enter their own scores; try a pair with
    **Pair**, a correction with **Reopen**, and moving a device between seats from the Operations page.

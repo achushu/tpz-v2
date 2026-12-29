@@ -59,12 +59,18 @@ func newTestServer(t *testing.T) *testServer {
 	ts.g.AllowInsecureOrigins = true
 	ts.g.Logf = func(format string, args ...any) { t.Logf(format, args...) }
 	ts.http = httptest.NewServer(ts.g.Handler())
-	ts.g.Address = ts.http.URL
+	ts.g.SetAddress(ts.http.URL)
 	t.Cleanup(func() { ts.g.Close(); ts.http.Close(); ts.mon.Close() }) // before the world closes its store
 
 	l := w.Lakeside(nil)
 	ts.ring, ts.entries, ts.seats = l.Ring.ID, l.Entries, l.Ring.Seats
 	return ts
+}
+
+// served is what the readiness check asks about the address: the same as before.
+func (ts *testServer) served() (last, now string, here bool) {
+	now, here = ts.g.AddressHere()
+	return now, now, here
 }
 
 func (ts *testServer) wsURL() string { return "ws" + strings.TrimPrefix(ts.http.URL, "http") + "/ws" }

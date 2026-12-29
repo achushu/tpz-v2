@@ -48,8 +48,8 @@ function writeShown(key: string, on: boolean): void {
 
 /**
  * Keeps what stays in place while the page is scrolled (a reference sidebar,
- * the head judge's event order) clear of what its application's shell keeps at
- * the edges of the window: the header at the top and the notices, when there
+ * the head judge's event order, the list of the guides) clear of what its
+ * application's shell keeps at the edges of the window: the header at the top and the notices, when there
  * are any, at the bottom. Both stay in view too and are drawn over what passes
  * under them, so a column that kept its place at the window's own edge would
  * have its top under the header. Their heights are measured (the header wraps
@@ -64,7 +64,7 @@ function writeShown(key: string, on: boolean): void {
 export function useShellEdges(side: { current: HTMLElement | null }): void {
   useEffect(() => {
     const el = side.current;
-    const shell = el ? el.closest('.shell') : null;
+    const shell = el ? el.closest('.shell, .org') : null;
     if (!el || !shell) return;
     const edge = (selector: string): HTMLElement | null => {
       for (const child of Array.from(shell.children)) if (child.matches(selector)) return child as HTMLElement;
@@ -73,7 +73,7 @@ export function useShellEdges(side: { current: HTMLElement | null }): void {
     const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => measure());
     let watched: HTMLElement[] = [];
     const measure = () => {
-      const edges = [edge('header'), edge('.notices')];
+      const edges = [edge('header'), edge('.notices, .org-notes')];
       el.style.setProperty('--edge-top', (edges[0] ? edges[0].getBoundingClientRect().height : 0) + 'px');
       let under = edges[1] ? edges[1].getBoundingClientRect().height : 0;
       for (let a = el.parentElement; a && a !== shell; a = a.parentElement) {

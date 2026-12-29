@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -132,10 +131,11 @@ func serveOnce(args []string, next **handover) int {
 	if err != nil {
 		return fail(err)
 	}
-	address := serveAddress(scheme, ln.Addr().String())
 	g := gateway.New(s, model, mon)
-	g.Address, g.Version = address, Version
-	g.OtherAddresses = lanAddresses(scheme, ln.Addr().String())
+	g.Version = Version
+	// The address given out (1.3), and the start-up warning when it changed.
+	addrs := newAddresses(s, g, scheme, ln.Addr().String())
+	addrs.start(ctx)
 	g.Static = web.Handler(Version, func() bool { return g.Compression().Files })
 	// The program can be updated from the organizer application when it runs
 	// from an installation (1.9); a build in a source checkout is not one.
@@ -163,6 +163,7 @@ func serveOnce(args []string, next **handover) int {
 		if err := adv.Start(ctx); err != nil {
 			g.Logf("after restore: %v", err)
 		}
+		addrs.start(ctx)
 	}
 	g.OnThresholds = func(th health.Thresholds) {
 		b, _ := json.Marshal(th)
@@ -182,14 +183,8 @@ func serveOnce(args []string, next **handover) int {
 	hold := power.Inhibit("Ten Point Zero is serving a competition")
 	defer hold.Release()
 
-	// The start-up address warning (1.3).
-	last, _ := s.Meta(ctx, "last_address")
-	if last != "" && last != address {
-		fmt.Fprintf(os.Stderr, "WARNING: this competition was last served on %s and is now on %s; devices hold their identity per address and will need to be seated again\n", last, address)
-	}
-	s.SetMeta(ctx, "last_address", address)
 	g.Checks = health.DefaultServerChecks{
-		Location: *location, LastAddress: last, Address: address, Backups: backups, Probe: folder.NewProbe(),
+		Location: *location, Addresses: addrs.check, Backups: backups, Probe: folder.NewProbe(),
 		Power:     func() (bool, bool, bool) { mains, known := power.OnMains(); return mains, known, hold.Held() },
 		FreeBytes: freeBytes,
 	}
@@ -205,9 +200,12 @@ func serveOnce(args []string, next **handover) int {
 	if name == "" {
 		name = "(no competition yet)"
 	}
+	address := g.Address()
 	fmt.Printf("Ten Point Zero %s serving %q from %s\n  clients open: %s\n", Version, name, *location, address)
-	for _, a := range g.OtherAddresses {
-		fmt.Printf("  also: %s\n", a)
+	for _, a := range addrs.offered() {
+		if a.Address != address {
+			fmt.Printf("  also: %s\n", a.Address)
+		}
 	}
 	if seq == 0 {
 		fmt.Printf("  the location is empty: import a competition file in the organizer application, or restore a\n  backup there at first start or with: tpz restore <file.zip> %s\n", *location)
@@ -314,19 +312,6 @@ func serveOnce(args []string, next **handover) int {
 	return 0
 }
 
-// probeURL is where the program asks, on this machine, whether a server
-// answers on the address it listened on.
-func probeURL(scheme, addr string) string {
-	host, port, err := net.SplitHostPort(addr)
-	if err != nil {
-		return ""
-	}
-	if everyAddress(host) {
-		host = "127.0.0.1"
-	}
-	return scheme + "://" + net.JoinHostPort(host, port) + "/api/address"
-}
-
 // qrText renders the address as a scannable code for the terminal (1.3).
 func qrText(address string) string {
 	q, err := qrcode.New(address, qrcode.Medium)
@@ -334,81 +319,4 @@ func qrText(address string) string {
 		return ""
 	}
 	return q.ToSmallString(false)
-}
-
-// withoutDefaultPort drops the port from an address when it is the one the
-// scheme implies, as a browser does: http://192.168.1.20:80 is shown, typed
-// and held as a device's server address as http://192.168.1.20.
-func withoutDefaultPort(address string) string {
-	if strings.HasPrefix(address, "https://") {
-		return strings.TrimSuffix(address, ":443")
-	}
-	return strings.TrimSuffix(address, ":80")
-}
-
-// serveAddress renders the listen address as the URL clients open.
-func serveAddress(scheme, addr string) string {
-	host, port, err := net.SplitHostPort(addr)
-	if err != nil {
-		return scheme + "://" + addr
-	}
-	if everyAddress(host) {
-		host = "localhost"
-		if ips := lanIPs(); len(ips) > 0 {
-			host = ips[0]
-		}
-	}
-	return withoutDefaultPort(fmt.Sprintf("%s://%s:%s", scheme, host, port))
-}
-
-// everyAddress says whether listening on this host is listening on all of
-// the machine's addresses.
-func everyAddress(host string) bool {
-	return host == "" || host == "::" || host == "0.0.0.0"
-}
-
-// lanAddresses lists the machine's other addresses: the ones after the
-// first, which serveAddress shows. A server that listens on one address
-// alone has no others.
-func lanAddresses(scheme, addr string) []string {
-	host, port, err := net.SplitHostPort(addr)
-	if err != nil || !everyAddress(host) {
-		return nil
-	}
-	return otherAddresses(scheme, port, lanIPs())
-}
-
-// otherAddresses renders every address after the first. A machine that is
-// on no network has none at all, and the program still serves on it (1.4):
-// the venue's network may only come up later.
-func otherAddresses(scheme, port string, ips []string) []string {
-	var out []string
-	for i, ip := range ips {
-		if i == 0 {
-			continue
-		}
-		out = append(out, withoutDefaultPort(fmt.Sprintf("%s://%s:%s", scheme, ip, port)))
-	}
-	return out
-}
-
-// lanIPs lists the machine's IPv4 addresses, private ones first.
-func lanIPs() []string {
-	addrs, err := net.InterfaceAddrs()
-	if err != nil {
-		return nil
-	}
-	var private, other []string
-	for _, a := range addrs {
-		ipnet, ok := a.(*net.IPNet)
-		if !ok || ipnet.IP.To4() == nil || ipnet.IP.IsLoopback() || ipnet.IP.IsLinkLocalUnicast() {
-			continue
-		}
-		if ipnet.IP.IsPrivate() {
-			private = append(private, ipnet.IP.String())
-		} else {
-			other = append(other, ipnet.IP.String())
-		}
-	}
-	return append(private, other...)
 }

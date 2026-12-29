@@ -614,7 +614,7 @@ func TestDisplayOptionsAreReadAfterARestore(t *testing.T) {
 	g.AllowInsecureOrigins = true
 	g.Logf = func(format string, args ...any) { t.Logf(format, args...) }
 	srv := httptest.NewServer(g.Handler())
-	g.Address = srv.URL
+	g.SetAddress(srv.URL)
 	t.Cleanup(func() { g.Close(); srv.Close(); mon.Close() })
 	if code, body := upload(t, srv.URL, "/api/restore", archive); code != 200 {
 		t.Fatalf("restore %d %s", code, body)

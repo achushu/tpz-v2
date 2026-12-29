@@ -393,7 +393,7 @@ func (v *venue) crash() {
 	g.Logf = func(format string, args ...any) { t.Logf(format, args...) }
 	g.Version = ts.g.Version
 	srv := httptest.NewServer(g.Handler())
-	g.Address = srv.URL
+	g.SetAddress(srv.URL)
 	t.Cleanup(func() { g.Close(); srv.Close(); mon.Close() }) // before the world closes its store
 	ts.World, ts.g, ts.mon, ts.http = w, g, mon, srv
 	for _, r := range v.rings {

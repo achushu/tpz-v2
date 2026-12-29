@@ -4,7 +4,7 @@
 // (19.10), the page the application opens on, and the product's name as the
 // way back to the home page (20.12).
 import { test, expect } from '@playwright/test';
-import { Server, openAdmin } from './server';
+import { Server, device, joinInfo, openAdmin } from './server';
 
 const laptop = { width: 1366, height: 768 };
 
@@ -23,17 +23,18 @@ test('organizer: grouped pages, the Settings and About pages, the status in the 
     expect(await pagesOf('prepare')).toEqual(['nav-setup', 'nav-roster', 'nav-events', 'nav-rings']);
     expect(await pagesOf('run')).toEqual(['nav-ops', 'nav-timing']);
     expect(await pagesOf('results')).toEqual(['nav-results', 'nav-audit']);
-    expect(await pagesOf('settings')).toEqual(['nav-settings', 'nav-about']);
+    expect(await pagesOf('settings')).toEqual(['nav-settings', 'nav-guides', 'nav-about']);
     await expect(page.getByTestId('nav-group-prepare')).toContainText('Prepare');
     await expect(page.getByTestId('nav-setup')).toHaveText('Competition');
     await expect(page.getByTestId('org-competition')).toHaveText('Sample Wushu Open');
 
     // ---- the competition's page keeps what is the competition's ----
     const setup = page.getByTestId('setup');
-    // The addresses are a list, and the code is shown when it is asked for (1.3).
+    // The address's code is shown when it is asked for (1.3); a server on one address has no others.
     const address = setup.getByTestId('address');
     await expect(address).toContainText('Devices open this address.');
-    await expect(address.getByRole('listitem').getByTestId('address-url')).toHaveText([server.url]);
+    await expect(address.getByTestId('address-url')).toHaveText([server.url]);
+    await expect(address.getByTestId('address-others')).toHaveCount(0);
     await expect(address).not.toContainText('version');
     await expect(address.getByTestId('address-code')).toHaveCount(0);
     await address.getByRole('button', { name: 'QR code' }).click();
@@ -137,6 +138,71 @@ test('organizer: grouped pages, the Settings and About pages, the status in the 
     await expect(page.getByTestId('home-head')).toBeVisible();
     await page.getByTestId('home-admin-open').click();
     await expect(org).toBeVisible();
+  } finally {
+    await context.close();
+    await server.dispose();
+  }
+});
+
+// The address given out (1.3). The scenarios' server listens on one address alone, so the several
+// of a laptop with a VPN and a virtual machine are answered here in its place.
+test('organizer: another of the machine\'s addresses is given out', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const server = new Server(18205);
+  const context = await browser.newContext({ viewport: laptop });
+  const names: Record<string, string> = { 'http://10.2.0.2:8080': 'ProtonVPN', 'http://192.168.56.1:8080': 'VMware VMnet1', 'http://192.168.1.20:8080': 'Wi-Fi' };
+  const [vpn, vm, wifi] = Object.keys(names);
+  let main = vpn, gone = '';
+  const answer = () => ({ addresses: [main, ...Object.keys(names).filter((a) => a !== main && a !== gone)].map((a) => ({ address: a, interface: a === gone ? '' : names[a], main: a === main, here: a !== gone })) });
+  await context.route('**/api/addresses', (r) => r.fulfill({ json: answer() }));
+  await context.route('**/api/address', async (r) => {
+    if (r.request().method() !== 'POST') return r.continue();
+    main = (r.request().postDataJSON() as { address: string }).address;
+    return r.fulfill({ json: answer() });
+  });
+  const codes: string[] = [];
+  context.on('request', (r) => { if (r.url().includes('/api/address.png')) codes.push(decodeURIComponent(r.url().split('of=')[1])); });
+  try {
+    const page = await openAdmin(server, context);
+    const card = page.getByTestId('address');
+    const others = card.getByTestId('address-others');
+    const use = (address: string) => others.getByRole('listitem').filter({ hasText: address }).getByRole('button', { name: 'Use this address' });
+
+    // ---- the one given out, with its interface; the others folded away ----
+    await expect(card.getByTestId('address-main')).toContainText('ProtonVPN');
+    await expect(card.getByTestId('address-url')).toHaveText(vpn);
+    await expect(others).toContainText('Other addresses (2)');
+    await expect(use(wifi)).toBeHidden();
+    await card.getByTestId('address-code-toggle').click();
+    await expect(card.getByTestId('address-code')).toHaveAttribute('alt', vpn);
+
+    // ---- with no seat held the choice acts at once, and the code follows ----
+    await others.locator('summary').click();
+    await use(wifi).click();
+    await expect(card.getByTestId('address-url')).toHaveText(wifi);
+    await expect(card.getByTestId('address-main')).toContainText('Wi-Fi');
+    await expect(card.getByTestId('address-code')).toHaveAttribute('alt', wifi);
+    await expect.poll(() => codes).toEqual([vpn, wifi]);
+    await expect(use(vpn)).toBeVisible();
+    await expect(page.getByTestId('address-confirm')).toHaveCount(0);
+
+    // ---- with a seat held it asks first ----
+    const ring = (await joinInfo(server.url)).rings[0];
+    const judge = await device(browser, 'judge', laptop, `${server.url}/join?ring=${ring.id}&seat=${ring.seats.find((x) => x.label === 'Judge 1')!.id}`);
+    await expect(page.getByTestId('ready-devices')).toContainText('1 of ', { timeout: 15_000 });
+    await use(vm).click();
+    await expect(page.getByTestId('address-confirm')).toContainText('1 device holds a seat.');
+    await page.getByTestId('confirm-no').click();
+    await expect(card.getByTestId('address-url')).toHaveText(wifi);
+    await use(vm).click();
+    await page.getByTestId('confirm-yes').click();
+    await expect(card.getByTestId('address-url')).toHaveText(vm);
+    await judge.context.close();
+
+    // ---- an address the machine has lost is marked, and stays ----
+    gone = vm;
+    await expect(card.getByTestId('address-gone')).toHaveText('not on this machine now', { timeout: 15_000 });
+    await expect(card.getByTestId('address-url')).toHaveText(vm);
   } finally {
     await context.close();
     await server.dispose();

@@ -65,7 +65,7 @@ func (g *Server) configureBackups(tx *sql.Tx) {
 // exportInfo is what the manifest of a backup or an export records about this
 // server and its competition.
 func (g *Server) exportInfo() store.ExportInfo {
-	info := store.ExportInfo{ServerAddress: g.Address, Program: "tpz " + g.Version}
+	info := store.ExportInfo{ServerAddress: g.Address(), Program: "tpz " + g.Version}
 	g.store.View(context.Background(), store.Requests, func(tx *sql.Tx) error {
 		if c, _ := domain.GetCompetition(tx); c != nil {
 			info.Competition = c.Name

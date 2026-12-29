@@ -48,7 +48,7 @@ func TestFilesCarryAValidatorAndAreSentCompressed(t *testing.T) {
 	var on atomic.Bool
 	on.Store(true)
 	h := Handler("v-test", on.Load)
-	for _, target := range []string{"/device.js", "/app.css", "/text/zh.json", "/judge", "/admin", "/display/ring-1"} {
+	for _, target := range []string{"/device.js", "/app.css", "/text/zh.json", "/guides.json", "/judge", "/admin", "/display/ring-1"} {
 		plain, body := fetch(t, h, "GET", target)
 		tag := plain.Header.Get("ETag")
 		if plain.StatusCode != 200 || len(body) == 0 || tag == "" || plain.Header.Get("Content-Encoding") != "" || plain.Header.Get("Cache-Control") != "no-cache" || plain.Header.Get("Vary") != "Accept-Encoding" {
@@ -135,7 +135,7 @@ func TestRelayServesItsFilesTheSameWayAndNothingElse(t *testing.T) {
 		t.Errorf("the relay's page does not say its mode: %s", body)
 	}
 	// The judging applications are not a relay's to serve (25.8, 25.9).
-	for _, target := range []string{"/device.js", "/head.js", "/organizer.js", "/admin", "/judge", "/index.html", "/organizer.html", "/api/address"} {
+	for _, target := range []string{"/device.js", "/head.js", "/organizer.js", "/admin", "/judge", "/index.html", "/organizer.html", "/guides.json", "/api/address"} {
 		if resp, _ := fetch(t, h, "GET", target); resp.StatusCode != 404 {
 			t.Errorf("%s: %d", target, resp.StatusCode)
 		}

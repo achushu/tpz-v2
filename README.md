@@ -112,7 +112,7 @@ instructions. They change nothing on the machine. `manifest.json` lists every fi
 
 The guides for the day are the [organizer's guide](docs/operator-guide.md), the
 [head judge's guide](docs/head-judge-guide.md), the [judge's guide](docs/judge-guide.md) and the
-[timekeeper's guide](docs/timekeeper-guide.md).
+[timekeeper's guide](docs/timekeeper-guide.md). The admin panel has them too, on its *Guides* page.
 [docs/backup-and-swap.md](docs/backup-and-swap.md) covers backups and moving to a replacement machine,
 and [docs/relay-host.md](docs/relay-host.md) covers the public results relay.
 

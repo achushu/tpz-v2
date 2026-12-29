@@ -79,28 +79,13 @@ entries:
 func TestOrganizerEndpointsNeedASession(t *testing.T) {
 	ts := newTestServer(t)
 	c := &httpClient{t: t, base: ts.http.URL}
-	for _, p := range []string{"/api/ops/readiness", "/api/audit", "/api/timing", "/api/rulesets", "/api/export/competition-file"} {
+	for _, p := range []string{"/api/ops/readiness", "/api/audit", "/api/timing", "/api/rulesets", "/api/export/competition-file", "/api/addresses"} {
 		if code, _ := c.do("GET", p, ""); code != 401 {
 			t.Errorf("%s without a session: %d", p, code)
 		}
 	}
 	if code, _ := c.do("POST", "/api/import/preview", `{"source":""}`); code != 401 {
 		t.Errorf("preview without a session: %d", code)
-	}
-}
-
-// TestAddressesDevicesOpen (1.3): the first is the one the scannable code
-// encodes, and the machine's others follow it.
-func TestAddressesDevicesOpen(t *testing.T) {
-	ts := newTestServer(t)
-	ts.g.Address, ts.g.OtherAddresses = "http://192.168.1.20:8080", []string{"http://10.0.0.5:8080"}
-	var out struct{ Addresses []string }
-	code, body := (&httpClient{t: t, base: ts.http.URL}).do("GET", "/api/address", "")
-	if err := json.Unmarshal(body, &out); code != 200 || err != nil {
-		t.Fatalf("%d %v %s", code, err, body)
-	}
-	if strings.Join(out.Addresses, " ") != "http://192.168.1.20:8080 http://10.0.0.5:8080" {
-		t.Errorf("addresses %v", out.Addresses)
 	}
 }
 
@@ -187,7 +172,7 @@ func TestRulesetEndpoints(t *testing.T) {
 func TestOperationsEndpoints(t *testing.T) {
 	ts := newTestServer(t)
 	c := &httpClient{t: t, base: ts.http.URL, token: ts.organizerToken()}
-	ts.g.Checks = health.DefaultServerChecks{Location: ts.Store.Location(), Address: ts.http.URL, LastAddress: ts.http.URL}
+	ts.g.Checks = health.DefaultServerChecks{Location: ts.Store.Location(), Addresses: ts.served}
 	var rep health.Report
 	if code := c.getJSON("/api/ops/readiness", &rep); code != 200 || len(rep.Items) == 0 || rep.Worst == "" {
 		t.Errorf("readiness %d %+v", code, rep)
@@ -305,7 +290,7 @@ func TestReadinessAsksTheFoldersWithNoReadOpen(t *testing.T) {
 	ts := newTestServer(t)
 	c := &httpClient{t: t, base: ts.http.URL, token: ts.organizerToken()}
 	checks := stuckChecks{
-		DefaultServerChecks: health.DefaultServerChecks{Location: ts.Store.Location(), Address: ts.http.URL},
+		DefaultServerChecks: health.DefaultServerChecks{Location: ts.Store.Location(), Addresses: ts.served},
 		asked:               make(chan struct{}, 2), release: make(chan struct{}),
 	}
 	ts.g.Checks = checks

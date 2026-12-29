@@ -2,8 +2,8 @@
 
 Ten Point Zero imports setup data from one format only, the competition file
 ([competition-file.md](competition-file.md)). A host's roster in any other shape is turned into a
-competition file first, by a **converter**: a separate program, host file in, competition file out
-(design §8.5). It needs neither the server's source nor a running server, only the published format and
+competition file first, by a **converter**: a separate program, host file in, competition file out.
+It needs neither the server's source nor a running server, only the published format and
 the check command, so it can be written in any language.
 
 Two maintained converters ship beside the server as worked examples, in `cmd/`:
@@ -22,7 +22,7 @@ converted, or 2 for a command line that names no file.
 
 1. **Read the host's file** as it is. Do not fix it by hand; a converter that is re-run on a corrected
    export is worth more than a one-off edit.
-2. **Choose record keys** (design §8.3). Use the host's identifier when there is one (a registration
+2. **Choose record keys**. Use the host's identifier when there is one (a registration
    number). Without one, derive a key by a documented rule: the maintained converters use the normalised
    name plus team for competitors, the ring key plus event name for events, and `event/competitor` for
    entries. The rule matters because a corrected re-export must update records, not duplicate them.
@@ -30,7 +30,7 @@ converted, or 2 for a command line that names no file.
    2; `tpz rulesets` lists what the program ships). Give the style where the ruleset uses it
    (`changquan`, `nanquan`, `taijiquan`, `daoshu`, `jianshu`, `gunshu`, `qiangshu`, `nandao`, `nangun`,
    `taijijian`): time limits and deduction wording depend on it.
-4. **Write declared content in the ruleset's notation** (2.10): one text per section, combinations
+4. **Write declared content in the ruleset's notation**: one text per section, combinations
    separated by spaces, codes joined by `+` in performance order, e.g. `312A+324B 323B+1`. Grades and
    values come from the tables, so annotations such as `(B)` or `+1A` are dropped.
 5. **Write labels as the host uses them** (gender, age group, experience). The file's `labels` section
@@ -46,7 +46,7 @@ converted, or 2 for a command line that names no file.
    exactly those problems.
 
 7. **Import** on the organizer's **Competition** page, which previews what will be created, changed,
-   skipped and in conflict and changes nothing until confirmed (2.4).
+   skipped and in conflict and changes nothing until confirmed.
 
 ## Minimal example (any language)
 

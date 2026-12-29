@@ -10,7 +10,7 @@ Check a file with:
 
 The shipped definitions in `internal/catalog/definitions/` (`tpz rulesets` lists them) are complete
 examples in the USWU and IWUF shapes. This page lists each section and the rules that are not obvious
-from the schema. Design background: design.md §4; requirements 3.1, 3.3, 3.4, 3.9, 10.5.
+from the schema.
 
 ## Writing values
 
@@ -34,7 +34,7 @@ version: 1                # integer; a revised definition is a new version
 name: IWUF 2024 with difficulty
 authority: IWUF           # optional
 edition: "2024"           # optional
-pairing: false            # may routines be performed in pairs (Requirement 23)
+pairing: false            # may routines be performed in pairs
 ```
 
 ### style-groups (optional)
@@ -72,13 +72,13 @@ panels:
 Rules:
 
 - `input` and every `aggregation` `kind` must be one of the building blocks the engine implements. A
-  definition naming anything else is rejected at load (3.9).
+  definition naming anything else is rejected at load.
 - By input kind: a `score` panel needs `range`; a `timed-marks` panel needs `codes` (the deduction table
   its marks are coded from); a `checklist` panel needs top-level `declared-content`. `range` and `codes`
   are not allowed on other kinds.
 - A `timed-marks` panel may also list `head-judge-codes: [table, …]`: further deduction tables, of the
   head judge's own, whose codes count as deductions of this panel when the head judge applies one
-  (11.3; see *result* below). A deduction table may count on one panel only.
+  (see *result* below). A deduction table may count on one panel only.
 - `max` must be reachable from `min` in steps of `increment`.
 - Every size in `sizes` must be at least `minimum-positions`, and `default-size` must be in `sizes`.
 - The aggregation steps form a chain. Each step takes what the previous one produces, and the chain must
@@ -93,7 +93,7 @@ Rules:
   | `element-agreement` | `minimum` (confirming judges per panel size); an element a judge has not marked is neither confirmed nor failed by that judge |
   | `capped-sum` | `caps` (per class: `technique`, `connection`), `positional`, `connection-depends-on-techniques`, `mismatch-voids-technique`, `rounding`, and optionally `each-combination-once` |
 
-- **Every size needs a rule, exactly one (10.5).** For `timed-marks` and `checklist` panels the rule
+- **Every size needs a rule, exactly one.** For `timed-marks` and `checklist` panels the rule
   sets in `minimum` must together cover `sizes` without overlapping. For `score` panels the panel size is
   the number of scores received, so `drop` must cover every count from 1 up to the largest layout size —
   plus one on the head judge panel, for the head judge's own score — or all counts when `sizes` is
@@ -101,7 +101,7 @@ Rules:
 
 ### head-judge-panel
 
-The id of the `score` panel the head judge may add their own score to (11.11). Required.
+The id of the `score` panel the head judge may add their own score to. Required.
 
 ### code-tables (optional)
 
@@ -193,9 +193,9 @@ table without `sections` is one list.
 A deduction code's `names` are what is deducted for; `technique` names the technique or techniques
 the code belongs to, where the rules give them. When a judge or the head judge enters a code, the
 hint shown is the technique for the event's style group, else the general technique, else the
-name (8.2). `technique` changes no result.
+name. `technique` changes no result.
 
-`short` is a short name, shown in place of a longer one (3.11). It is optional, it may be given for a
+`short` is a short name, shown in place of a longer one. It is optional, it may be given for a
 style group in `by-style` where a family's differs, and it changes no result. It is read language by
 language: a language `short` leaves out shows the longer name in that language, so a definition may
 shorten its English alone.
@@ -203,13 +203,13 @@ shorten its English alone.
 - On a deduction code it is the hint and the code's name on a reference chart, in place of
   `technique` or of the name ("Standing Leg-Hold Balance" for a technique the rules name in a
   sentence). The reason written for a deduction the head judge makes by that code keeps the name
-  as `names` has it (11.3).
-- On a difficulty code it is the technique's name on the checklist (9.1).
+  as `names` has it.
+- On a difficulty code it is the technique's name on the checklist.
 - On a connection code it names what the connection adds to the technique before it: the landing
   or stance it ends in, or the step limit between two techniques ("(within 4 steps)"). The checklist
   shows the techniques in their own boxes, so it names a connection that ends in a landing by `short`
   alone, and one between two techniques is titled "(Connection)" in place of its code, with `short`
-  beneath (9.1). Without `short` the first shows the full name and the second nothing more.
+  beneath. Without `short` the first shows the full name and the second nothing more.
 
 ### declared-content (checklist rulesets)
 
@@ -218,7 +218,7 @@ declared-content: { sections: 4, elements: [difficulty], connections: [connectio
 ```
 
 `elements` names difficulty tables, `connections` names connection tables. A code may appear in only one
-of the named tables, so that a declared code is found in exactly one place (2.10), and the tables'
+of the named tables, so that a declared code is found in exactly one place, and the tables'
 `grades` lists must agree in order. Present only when a panel is a checklist.
 
 An entry declares one text per section, in the IWUF notation. A section is combinations separated by
@@ -235,13 +235,13 @@ stance that is part of the connection and ends the combination:
 
 Values, grades and names come from the tables for the event's style group, falling back to the general
 entry. Judges confirm or fail each element. The engine also understands *mismatch* for a connection,
-performed but not as registered (D3); the judges' application no longer offers it. A connection is
+performed but not as registered; the judges' application no longer offers it. A connection is
 attached to the technique before it.
 
 With `connection-depends-on-techniques: true` on the panel's `capped-sum` step, a connection stands
-only if the techniques immediately before and after it in its combination do (D3). This holds twice.
+only if the techniques immediately before and after it in its combination do. This holds twice.
 In each judge's own checklist, a connection beside a technique that judge failed is failed, whatever
-the judge set on it (9.2). And after agreement, a connection the panel confirmed is voided
+the judge set on it. And after agreement, a connection the panel confirmed is voided
 when the panel did not confirm a technique beside it. Nothing else follows from a failure: a failed
 connection fails no technique, and a failed technique fails no other technique. An example's
 checklists are computed as they are written, so write a connection beside a failed technique as
@@ -264,7 +264,7 @@ result:
   formula: "A + B + C - adjustments"
   rounding: { places: 2, mode: half-up }
   adjustments:
-    increment: "0.05"                    # adjustments are validated for increment only (11.4)
+    increment: "0.05"                    # adjustments are validated for increment only
     predefined: [choreography, a-deductions]   # deduction tables a head judge's code is looked up in first
     time:                                # per started period over or under the limit
       - { style-groups: [changquan, nanquan], per: 2s, value: "0.1" }
@@ -279,7 +279,7 @@ once and `adjustments` at most once. Rounding modes: `half-up`, `half-even`, `ha
 A time deduction or time limit with no `style-groups` applies to every style; no style group may be
 covered twice.
 
-The head judge may apply any code of any deduction table by typing it (11.3). It is looked up in the
+The head judge may apply any code of any deduction table by typing it. It is looked up in the
 `predefined` tables first, in the order listed, then in the other deduction tables by id. A code found
 in a table a `timed-marks` panel claims — the table it names as its `codes`, or one it lists under
 `head-judge-codes` — counts as a deduction of that panel's component, without agreement, and is not
@@ -292,7 +292,7 @@ rule.
 
 ### tie-breaks
 
-Compared in order; each says which direction wins (15.1).
+Compared in order; each says which direction wins.
 
 ```yaml
 tie-breaks:
@@ -311,11 +311,11 @@ tie-breaks:
 
 ```yaml
 presentation:
-  hints:                                 # optional; shown beside score entry (7.7)
+  hints:                                 # optional; shown beside score entry
     - { category: experience, labels: [Beginner, Novice], range: { min: "6.0", max: "7.0" } }
-  after-publish:                         # optional; what scoring judges are shown (7.8)
+  after-publish:                         # optional; what scoring judges are shown
     judges-see: [own-input, panel-component]
-  display:                               # what the public display shows (14.3)
+  display:                               # what the public display shows
     show: [final, adjustments, rank]
     panels:
       - { panel: A, detail: codes }      # component | inputs | codes | elements
@@ -327,12 +327,12 @@ hint's range lies within the score panel's range (`panel` picks one score panel;
 judges' scores of every score panel are listed on the result screen, none of them named and the
 dropped ones struck out, whatever `detail` the panel has: whether they are listed, and whether in a
 random order, is the organizer's setting, under *Display* on the Settings page. `rank` in `show` puts the competitor's
-rank at the foot of the result screen, unless the organizer turns the rank off there (14.3, 14.10).
+rank at the foot of the result screen, unless the organizer turns the rank off there.
 A panel whose component equals the result itself, or rounds to it, is not repeated beneath it.
 
 ### examples (optional)
 
-Worked cases with expected results (3.4). Every example is computed when the definition loads, and a
+Worked cases with expected results. Every example is computed when the definition loads, and a
 definition whose examples do not produce their expected results is refused with the explanation of what
 it did produce.
 

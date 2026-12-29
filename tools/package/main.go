@@ -409,7 +409,8 @@ func writeZip(name string, fill func(*zip.Writer) error) error {
 
 // addSource puts the source at root into zw, in the folder src: the Go
 // module and the web sources, with the built client applications the program
-// embeds and without the installed web packages, which a build fetches; and
+// embeds and without the installed web packages, which a build fetches; the
+// guides in docs, which the client is built from too (web/guides.mjs); and
 // the tools that made what is committed or packaged, the generator of the
 // IWUF 2024 definitions among them, since a change to those tables is made
 // there.
@@ -425,7 +426,7 @@ func addSource(zw *zip.Writer, root string) error {
 	if err := addTree(zw, filepath.Join(root, "web"), "src/web", skipWeb); err != nil {
 		return err
 	}
-	for _, d := range []string{"cmd", "internal", "tools/package", "tools/notices", "tools/iwuf-tables"} {
+	for _, d := range []string{"cmd", "docs", "internal", "tools/package", "tools/notices", "tools/iwuf-tables"} {
 		if err := addTree(zw, filepath.Join(root, filepath.FromSlash(d)), "src/"+d, nil); err != nil {
 			return err
 		}

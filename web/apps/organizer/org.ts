@@ -8,7 +8,7 @@ import type { Answer, Connection, NoticeItem } from '../../sync/sync';
 import { t } from '../../shared/i18n';
 import { Store } from '../../shared/store';
 import { applyTheme } from '../../shared/theme';
-import type { CompetitorRecord, ManageView, OpsView } from '../../shared/orgtypes';
+import type { CompetitorRecord, GuideGroup, ManageView, OpsView } from '../../shared/orgtypes';
 import type { ResultsView } from '../../shared/results';
 import { appVersion, bearer, download as downloadFile, sessionToken, setSessionToken, storageKey, wsURL } from '../../shared/net';
 
@@ -34,6 +34,18 @@ export interface OrgState {
 
 export const state = new Store<OrgState>({ connection: 'connecting', user: '', ops: null, manage: null, results: null, notices: [], undo: [], undoAsks: null, error: '' });
 
+/** The guides (20.13), or that the last try to fetch them failed; null before the first has ended. */
+export const guides = new Store<GuideGroup[] | 'failed' | null>(null);
+
+/** Fetches the guides at the first connection that gives them, before their page is opened: it is read while the server is away too. */
+async function loadGuides(): Promise<void> {
+  if (Array.isArray(guides.get())) return;
+  const r = await api<GuideGroup[]>('GET', '/guides.json');
+  // One given up late takes nothing away from what a later one brought.
+  if (r.ok) guides.set(r.data);
+  else if (!Array.isArray(guides.get())) guides.set('failed');
+}
+
 export const token = sessionToken;
 export const setToken = setSessionToken;
 
@@ -55,6 +67,7 @@ export function start(user: string): Sync {
     onConnection: (c) => {
       state.update((s) => ({ ...s, connection: c }));
       if (c === 'offline') void sessionEnded();
+      if (c === 'connected') void loadGuides();
     },
     onNotices: (items) => state.update((s) => ({ ...s, notices: items })),
     reload,

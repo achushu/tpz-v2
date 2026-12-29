@@ -37,6 +37,8 @@ func (g *Server) organizerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/export/log", g.auth(g.serveExportLog))
 	mux.HandleFunc("GET /api/backup", g.auth(g.serveBackupStatus))
 	mux.HandleFunc("POST /api/backup", g.auth(g.serveBackupNow))
+	mux.HandleFunc("GET /api/addresses", g.auth(g.serveAddresses))
+	mux.HandleFunc("POST /api/address", g.auth(g.serveChooseAddress))
 	mux.HandleFunc("GET /api/folders", g.auth(g.serveFolders))
 	mux.HandleFunc("GET /api/rulesets", g.auth(g.serveRulesets))
 	mux.HandleFunc("POST /api/rulesets", g.auth(g.serveRulesetAdd))

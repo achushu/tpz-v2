@@ -1,13 +1,13 @@
 # Reference relay host setup
 
-How to run a relay (Requirement 25, design §10) on a machine with one network interface on the judging
+How to run a relay on a machine with one network interface on the judging
 LAN and one on a public network, so that attendees follow the schedule and results on their own phones
 without ever touching the judging network. The relay is the same `tpz` program started with `tpz relay`;
 it fetches the public feed from the scoring server and serves the public results page from a local copy.
 It has no handler that forwards, proxies or rewrites a request towards the feed, and the host settings
-below make sure the operating system does not route anything either (25.9).
+below make sure the operating system does not route anything either.
 
-The relay works on a public network with no internet at all, such as a venue guest Wi-Fi (25.16).
+The relay works on a public network with no internet at all, such as a venue guest Wi-Fi.
 
 ## The parts
 
@@ -20,7 +20,7 @@ The relay works on a public network with no internet at all, such as a venue gue
 
 1. On the organizer laptop, open the organizer application, **Settings → Public results**: turn the
    public feed on, choose how names appear, and save; under *Relay keys* issue a key with a name for this relay. The key is
-   shown once; copy it to the relay host only (25.5). Revoke it there if it leaks.
+   shown once; copy it to the relay host only. Revoke it there if it leaks.
 2. Start the server with the feed bound to its LAN address, so the feed is never offered on another
    interface: `tpz serve -location <folder> -feed-listen 10.0.0.5:8081` (replace with the server's LAN
    address; `-feed-listen off` disables the feed listener entirely).
@@ -39,9 +39,10 @@ The relay works on a public network with no internet at all, such as a venue gue
    and `key`; flags override the file. The program prints the address viewers open.
 4. Point the venue's guest Wi-Fi captive page or a printed QR code at `http://192.168.50.20:8082/`.
 
-## Host configuration (25.15)
+## Host configuration
 
-The rules of design §10.3, with commands for the two kinds of machine likely to be used.
+The host never routes between its two networks, and its firewall lets in only the viewers and out to the
+judging LAN only the relay's fetch. The commands are for the two kinds of machine likely to be used.
 
 ### Linux (Debian/Ubuntu, nftables)
 
@@ -119,10 +120,10 @@ Get-NetTCPConnection -State Listen | Sort-Object LocalPort
 - The relay key lives only in `relay.yaml` on this host. Treat the file as the key.
 - Run the relay as an ordinary user, not as administrator or root.
 - Leave the relay running for the day; it keeps serving its last copy through any LAN outage and resumes by
-  itself (25.11). On restart it serves the copy it kept on disk until the first fetch succeeds, marked
+  itself. On restart it serves the copy it kept on disk until the first fetch succeeds, marked
   stale.
 
-## Isolation tests (design §13)
+## Isolation tests
 
 Run these from a phone or laptop on the **public** side after the host is set up. Every one must fail,
 except the relay's own page. Write the date and the outcome in the competition's rehearsal notes.
@@ -142,15 +143,15 @@ except the relay's own page. Write the date and the outcome in the competition's
 
 The relay program's own guard is tested in the build (`internal/relay`): no crafted path, absolute-URI or
 CONNECT request produces any request from the relay to the feed. The host-level rows above are checked
-on the actual relay machine during the rehearsal (task 48), since they depend on its interfaces and
+on the actual relay machine during the rehearsal, since they depend on its interfaces and
 firewall, and recorded there.
 
 ## Capacity
 
 The relay holds no per-viewer state and answers a viewer that already has the current revision with a
 304 and no body, so a phone polling every two seconds costs one small request. The load test run on a
-release candidate serves 500 simulated viewers (2,500 requests) from one relay in well under a second
-(25.13); on venue Wi-Fi the access point, not the relay, is the limit.
+release candidate serves 500 simulated viewers (2,500 requests) from one relay in well under a second;
+on venue Wi-Fi the access point, not the relay, is the limit.
 
 The feed's revision moves only when what the public sees does, so between published results the phones
 download nothing. When it does move, every phone asks for the new copy within one interval: the relay

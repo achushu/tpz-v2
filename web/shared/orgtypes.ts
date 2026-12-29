@@ -106,3 +106,10 @@ export interface RingEstimate { ring: string; ring_name: string; from?: string; 
 /** Of an entry whose competitor is due in another ring too close to it (26.12): where, and when. */
 export interface Clash { entry: string; ring_name: string; event_name: string; start: string; on_floor?: boolean }
 export interface TimingPage { at: string; measurements: Measurement[] | null; excluded: number; statistics: TimingStats[] | null; estimates: RingEstimate[] | null; clashes: Clash[] | null; default_cycle: number; outlier: number }
+
+/** `guides.json` (guides.mjs): the guides of docs/ in their groups. */
+export interface GuideGroup { id: string; guides: Guide[] }
+/** `sections` are the headings of the second level; an id is a place in the guide, in the HTML as `guide-<id>`. */
+export interface Guide { id: string; title: string; html: string; sections: { id: string; title: string }[]; terms: GuideTerm[] }
+/** What the search looks through: a heading, or words in bold, with the title of the section it stands in. */
+export interface GuideTerm { id: string; text: string; heading: boolean; section: string }

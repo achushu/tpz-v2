@@ -111,7 +111,7 @@ func TestOvernightIdle(t *testing.T) {
 	v.event(v.rings[1], "beg", "Beginner", uswuRef, "", false, 3, nil)
 	token := ts.organizerToken()
 	org := &httpClient{t: t, base: ts.http.URL, token: token}
-	ts.g.Checks = health.DefaultServerChecks{Location: ts.Store.Location(), Address: ts.http.URL}
+	ts.g.Checks = health.DefaultServerChecks{Location: ts.Store.Location(), Addresses: ts.served}
 	var all []*client
 	for _, r := range v.rings {
 		v.connect(r)

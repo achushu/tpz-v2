@@ -45,10 +45,10 @@ func TestPackageRunsWithNothingElse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The source inside a package is not a checkout: its docs and examples
-	// lie beside src, not in it, and there is nothing to package from.
-	if _, err := os.Stat(filepath.Join(root, "docs")); err != nil {
-		t.Skip("not a checkout: no docs beside go.mod")
+	// The source inside a package is not a checkout: its examples lie beside
+	// src, not in it, and there is nothing to package from.
+	if _, err := os.Stat(filepath.Join(root, "examples")); err != nil {
+		t.Skip("not a checkout: no examples beside go.mod")
 	}
 	out := filepath.Join(t.TempDir(), "pkg")
 	counted, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(buildFile)))
@@ -95,7 +95,7 @@ func TestPackageRunsWithNothingElse(t *testing.T) {
 	source := zipNames(t, filepath.Join(out, "src.zip"))
 	for _, f := range []string{"go.mod", "go.sum", "LICENSE", "THIRD-PARTY-NOTICES.txt", "cmd/tpz/main.go",
 		"internal/store/store.go", "internal/catalog/definitions/iwuf-2024.yaml",
-		"web/build.mjs", "web/package-lock.json", "web/text/zh.json", "web/dist/index.html",
+		"web/build.mjs", "web/guides.mjs", "docs/judge-guide.md", "web/package-lock.json", "web/text/zh.json", "web/dist/index.html",
 		"tools/package/BUILD", "tools/notices/main.go", "tools/iwuf-tables/gen_iwuf.py"} {
 		if !slices.Contains(source, "src/"+f) {
 			t.Errorf("src.zip lacks src/%s", f)

@@ -1,4 +1,4 @@
-// The competition's own page (2.1, 1.4): the addresses devices open; until
+// The competition's own page (2.1, 1.4): the address devices open; until
 // the start, the steps of getting ready (20.16); the import, which is what
 // makes the competition (2.3); the rulesets (3.3); and the reset to before any
 // event was judged (13.10). Until there is a competition the page is the import
@@ -6,9 +6,9 @@
 // commands are in the header (19.10), and the settings on a page of their own.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { t } from '../../../shared/i18n';
-import { useStore } from '../../../shared/store';
-import { Button, Field, Modal } from '../../../shared/ui';
-import { api, newID, state } from '../org';
+import { usePoll, useStore } from '../../../shared/store';
+import { Button, Confirm, Field, Modal } from '../../../shared/ui';
+import { api, newID, showError, state } from '../org';
 import { GettingReady } from '../checklist';
 import { useScrollTo } from '../address';
 import { Import } from './import';
@@ -22,7 +22,7 @@ export function SetupPage(props: { part?: string }) {
   useScrollTo(props.part || '');
   return (
     <div class="page setup" data-testid="setup">
-      {comp ? <AddressCard key="address" /> : null}
+      {comp ? <AddressCard key="address" held={(m.rings || []).flatMap((r) => r.seats || []).filter((x) => x.device).length} /> : null}
       {/* Until the competition starts, what is left to do before it can (20.16). */}
       {comp && comp.status === 'setup' ? <GettingReady key="ready" manage={m} /> : null}
       <Import key="import" />
@@ -92,25 +92,61 @@ function ResetDialog(props: { name: string; onClose: () => void; onDone: () => v
   );
 }
 
-/** The addresses clients open, and the scannable code of the first (1.3), shown when it is asked for. */
-function AddressCard() {
-  const [info, setInfo] = useState<{ addresses: string[]; code: string } | null>(null);
+/** An address of the server's machine, with its interface's name; `main` is the one given out, `here` whether the machine has it now. */
+interface MachineAddress { address: string; interface: string; main: boolean; here: boolean }
+
+/**
+ * The address devices open, with its scannable code when it is asked for, and
+ * the machine's others, any of which can be given out in its place (1.3). The
+ * list is asked for again now and then, as a network comes or goes.
+ */
+function AddressCard(props: { held: number }) {
+  const [list, setList] = useState<MachineAddress[]>([]);
   const [showing, setShowing] = useState(false);
-  useEffect(() => { void api<{ addresses: string[]; code: string }>('GET', '/api/address').then((r) => { if (r.ok) setInfo(r.data); }); }, []);
-  if (!info) return null;
+  const [asking, setAsking] = useState('');
+  const load = async () => {
+    const r = await api<{ addresses: MachineAddress[] }>('GET', '/api/addresses');
+    if (r.ok) setList(r.data.addresses);
+  };
+  usePoll(load, 10_000);
+  const use = async (address: string) => {
+    setAsking('');
+    const r = await api<{ addresses: MachineAddress[]; error?: string }>('POST', '/api/address', { address });
+    if (r.ok) setList(r.data.addresses); else { showError(r.data.error || ''); void load(); }
+  };
+  if (!list.length) return null;
+  const [main, ...others] = list;
   return (
     <section class="card" data-testid="address">
       <h2>{t('org.address.title')}</h2>
-      <p class="muted">{t(info.addresses.length > 1 ? 'org.address.text.several' : 'org.address.text.one')}</p>
+      <p class="muted">{t('org.address.text')}</p>
       <ul class="addresses">
-        {info.addresses.map((a, i) => (
-          <li key={a}>
-            <strong data-testid="address-url">{a}</strong>
-            {i === 0 ? <Button onClick={() => setShowing(!showing)} testid="address-code-toggle">{t('org.address.code')}</Button> : null}
-            {i === 0 && showing ? <img src={info.code} alt={a} data-testid="address-code" /> : null}
-          </li>
-        ))}
+        <li data-testid="address-main">
+          <strong data-testid="address-url">{main.address}</strong>
+          {main.here ? <span class="muted">{main.interface}</span> : <span class="warn" data-testid="address-gone">{t('org.address.gone')}</span>}
+          <Button onClick={() => setShowing(!showing)} testid="address-code-toggle">{t('org.address.code')}</Button>
+          {/* The code's path is the same for every address: the address after it has the browser fetch the new one. */}
+          {showing ? <img src={'/api/address.png?of=' + encodeURIComponent(main.address)} alt={main.address} data-testid="address-code" /> : null}
+        </li>
       </ul>
+      {others.length ? (
+        <details class="source-fold" data-testid="address-others">
+          <summary>{t('org.address.others', { n: others.length })}</summary>
+          <ul class="addresses">
+            {others.map((a) => (
+              <li key={a.address}>
+                <span>{a.address}</span>
+                <span class="muted">{a.interface}</span>
+                <Button onClick={() => { if (props.held) setAsking(a.address); else void use(a.address); }} testid="address-use">{t('org.address.use')}</Button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+      {asking ? (
+        <Confirm title={t('org.address.confirm.title', { address: asking })} text={t(props.held === 1 ? 'org.address.confirm.text.one' : 'org.address.confirm.text', { n: props.held })}
+          yes={t('org.address.use')} onYes={() => void use(asking)} onNo={() => setAsking('')} testid="address-confirm" />
+      ) : null}
     </section>
   );
 }

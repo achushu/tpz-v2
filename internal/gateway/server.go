@@ -34,11 +34,12 @@ type Server struct {
 	model   *domain.Model
 	handler *command.Handler
 	monitor *health.Monitor
-	// Address is the address clients open, recorded for 1.3.
-	Address string
-	// OtherAddresses are the machine's further addresses the server answers
-	// on, listed after Address (1.3).
-	OtherAddresses []string
+	// Addresses lists the addresses the server can be reached on now, asked
+	// at each request, since a network may come up or go; nil means the one
+	// given out alone. OnAddress is told which of them the organizer chose to
+	// give out, so that the program can keep it across restarts (1.3).
+	Addresses func() []MachineAddress
+	OnAddress func(address string)
 	// Version is the application version served, compared with devices'.
 	Version string
 	// Static serves the client applications for every path outside /api
@@ -68,6 +69,11 @@ type Server struct {
 	Install  string
 	OnUpdate func(zip string)
 	Logf     func(format string, args ...any)
+
+	// address is the address given out, and choosing is held while the
+	// organizer changes it (address.go).
+	address  atomic.Pointer[string]
+	choosing sync.Mutex
 
 	mu       sync.Mutex
 	conns    map[*conn]bool
@@ -264,23 +270,6 @@ func (g *Server) serveJoin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, info)
 }
 
-// serveAddress gives the addresses clients open, the scannable code's path,
-// which encodes the first of them (1.3), and the version serving, for the
-// organizer application.
-func (g *Server) serveAddress(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"addresses": append([]string{g.Address}, g.OtherAddresses...), "code": "/api/address.png", "version": g.Version})
-}
-
-func (g *Server) serveAddressCode(w http.ResponseWriter, r *http.Request) {
-	png, err := qrcode.Encode(g.Address, qrcode.Medium, 512)
-	if err != nil {
-		http.Error(w, "cannot render the code", http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "image/png")
-	w.Write(png)
-}
-
 // serveSeatCode renders the seat's scannable code (4.7): address, ring,
 // seat, and the join code where one is set. It is the organizer's: answered
 // to anyone, it would give the join code to the devices the code is there to
@@ -302,7 +291,7 @@ func (g *Server) serveSeatCode(w http.ResponseWriter, r *http.Request) {
 		if comp != nil {
 			code = domain.JoinCodeOf(comp.Settings)
 		}
-		target = domain.JoinURL(g.Address, seat.RingID, seat.ID, code)
+		target = domain.JoinURL(g.Address(), seat.RingID, seat.ID, code)
 		return nil
 	})
 	if err != nil {

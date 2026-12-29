@@ -40,7 +40,7 @@ func TestBackupsAndFirstStartRestoreMoveACompetition(t *testing.T) {
 	// A location that was emptied: the readiness item warns, an on-demand backup
 	// is refused.
 	ts.Do(organizer, &domain.CompetitionUpdate{Settings: domain.Settings{backup.SettingLocation: ""}})
-	ts.g.Checks = health.DefaultServerChecks{Location: ts.Store.Location(), Backups: ts.g.Backups, Address: ts.http.URL}
+	ts.g.Checks = health.DefaultServerChecks{Location: ts.Store.Location(), Backups: ts.g.Backups, Addresses: ts.served}
 	var rep health.Report
 	org.getJSON("/api/ops/readiness", &rep)
 	if item := find(rep.Items, "backup"); item == nil || item.Verdict != health.Warn {
@@ -296,7 +296,7 @@ func TestBackupsAreOnUnlessTheLocationIsEmptied(t *testing.T) {
 	ts.g.Backups = backup.New(ts.Store)
 	now := time.Now()
 	ts.g.Backups.SetClock(func() time.Time { return now })
-	ts.g.Checks = health.DefaultServerChecks{Location: ts.Store.Location(), Backups: ts.g.Backups, Address: ts.http.URL}
+	ts.g.Checks = health.DefaultServerChecks{Location: ts.Store.Location(), Backups: ts.g.Backups, Addresses: ts.served}
 	org := &httpClient{t: t, base: ts.http.URL, token: ts.organizerToken()}
 	beside := filepath.Join(filepath.Dir(ts.Store.Location()), "backups")
 	status := func() (st backup.Status) { t.Helper(); ts.g.Tick(); org.getJSON("/api/backup", &st); return }
@@ -370,7 +370,7 @@ func upload(t *testing.T, base, path string, body []byte) (int, []byte) {
 func newHTTP(t *testing.T, g *Server) string {
 	t.Helper()
 	srv := httptest.NewServer(g.Handler())
-	g.Address = srv.URL
+	g.SetAddress(srv.URL)
 	t.Cleanup(func() { g.Close(); srv.Close() })
 	return srv.URL
 }

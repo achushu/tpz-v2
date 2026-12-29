@@ -1,48 +1,54 @@
 # Competition setup guide
 
 What to prepare before the devices arrive: the server machine, the network, the device power
-settings, and the first start (Requirement 1, 20.7, 22.3, C3; task 52). The operator guides for the
+settings, and the first start. The operator guides for the
 day are [operator-guide.md](operator-guide.md), [head-judge-guide.md](head-judge-guide.md),
 [judge-guide.md](judge-guide.md) and [timekeeper-guide.md](timekeeper-guide.md); backups and the replacement machine are in
 [backup-and-swap.md](backup-and-swap.md); the public relay is in [relay-host.md](relay-host.md).
 
 ## The server machine
 
-- **An ordinary laptop is enough** for 8 rings, 120 devices, 500 competitors and 2,000 entries
-  (22.1). Use the package ([README](../tools/package/main.go) in the package); nothing is
-  installed system-wide and nothing is fetched from the internet (1.5).
+- **An ordinary laptop is enough** for 8 rings, 120 devices, 500 competitors and 2,000 entries.
+  Use the package ([README](../tools/package/main.go) in the package); nothing is
+  installed system-wide and nothing is fetched from the internet.
 - **Mains power, sleep disabled.** The program asks the operating system not to sleep while it runs
   (Windows, macOS and Linux with systemd), and the readiness check reports the request and whether the
   machine is on mains. Still set the power plan so that the machine never sleeps or hibernates on
-  mains and the lid can be closed without sleeping: a sleeping server is a stopped competition (22.3).
+  mains and the lid can be closed without sleeping: a sleeping server is a stopped competition.
 - **Time.** Set the clock once; it does not have to be exact. Devices' clocks do not matter either:
-  timing uses the server's monotonic clock (design §6.4).
+  timing uses the server's monotonic clock.
 - **Disk.** The competition location grows slowly (well under a megabyte per hour of judging); the
   readiness check warns below the day's expected free space. Put the backup location on a different
-  disk or a USB drive (17.5).
+  disk or a USB drive.
 - **Firewall.** Allow inbound connections to the server's port (default 8080) on the venue LAN
   profile. The public feed listener (default 8081) is only for relays; block it from everything else
   or bind it to the relay's interface with `-feed-listen <address>:8081`.
 - **A shorter address.** `tpz serve -listen :80` serves on port 80, which nobody has to type: the
   address is shown as `http://192.168.1.20`. With `-tls` the port to choose is 443. Choose before any
   device is seated and start the server the same way every time: the port is part of the address that
-  devices hold their identity under (1.3).
+  devices hold their identity under.
 
-## The network (C3)
+## The network
 
 - **An organizer-controlled LAN** with device-to-device traffic allowed: your own router and access
   points, or the venue's wired network with a private VLAN. **Never venue guest Wi-Fi**: guest networks
   isolate clients from each other, and the tablets would not reach the server. The only part of the
-  system that belongs on a public network is the relay's public side (Requirement 25).
-- **A fixed server address (1.3).** Browsers hold a device's identity per server address (4.6): if the
+  system that belongs on a public network is the relay's public side.
+- **A fixed server address.** Browsers hold a device's identity per server address: if the
   address changes, every tablet must scan its seat code again. Either set a static address on the
   server machine or reserve its hardware address in the router's DHCP. The program warns at start-up
   when the address differs from the one the competition was last served on, and the readiness check
-  fails on it.
+  fails on it, as it does while the machine does not have the address it gives out.
+- **The right one of the machine's addresses.** A laptop with a VPN or virtual machines has several
+  addresses, and tablets reach only the one on the venue's network. The *Addresses* card on the
+  *Competition* page shows the one given out, in its QR code and in every seat's code, with the name of its
+  network interface (*Wi-Fi*, *Ethernet*). If it is the wrong one, open *Other addresses* and press *Use this
+  address* beside the right one. It acts at once and is kept for the next starts. Do it before seat codes
+  are printed and devices seated: a device that opens the new address arrives as a new one.
 - **Capacity.** A tablet's traffic is a heartbeat every 3 seconds and a few small messages per
-  routine (19.9). Two or three access points for a hall of 120 devices is plenty; what matters is
+  routine. Two or three access points for a hall of 120 devices is plenty; what matters is
   coverage at every judging table, not throughput.
-- **Encryption is optional (21.5).** Over plain HTTP the browser withholds the wake lock, so tablets
+- **Encryption is optional.** Over plain HTTP the browser withholds the wake lock, so tablets
   rely on their power settings (below). `tpz serve -tls` serves HTTPS with a self-signed certificate
   kept in the competition location; each device asks once whether to trust it, and then holds its
   screen awake itself. Choose one before the day and keep it: the address, including the scheme, is
@@ -55,15 +61,15 @@ day are [operator-guide.md](operator-guide.md), [head-judge-guide.md](head-judge
 ## Devices
 
 - **Any current browser works**; the baseline is the oldest of the competition's Chromebooks, on
-  Chrome 88 (D16). Nothing is installed on devices (C2).
+  Chrome 88. Nothing is installed on devices.
 - **Screen and sleep.** Where the browser offers no wake lock — every device on plain HTTP, and some
   tablets regardless — set the device so that the screen stays on while judging: screen timeout to
   the maximum or "never", sleep off while charging, and keep the tablet on its charger. The readiness
-  check reports such a device as "kept awake by device settings" rather than failing it (20.7).
+  check reports such a device as "kept awake by device settings" rather than failing it.
 - **Charging.** Judge tablets should be on chargers; the readiness check warns under 50% while not
-  charging and the health rating flags low battery (19.4). The display's TV or laptop should be on
+  charging and the health rating flags low battery. The display's TV or laptop should be on
   mains.
-- **Language** is per device and survives reloads (20.5): a judging device chooses it on the home
+- **Language** is per device and survives reloads: a judging device chooses it on the home
   page, beside the rings and the seats, and the admin and results applications in their header. The public
   display's language is the organizer's setting.
 - **One tab per device.** Two tabs of the same application on one device would hold the same identity
@@ -79,10 +85,10 @@ device. Nothing it does touches a real competition's location.
 ## First start
 
 1. Unpack the package, which holds one folder called `tpz-v2`, and in that folder run `tpz serve` (on Windows, `tpz.exe serve`). The terminal shows the
-   address, the other addresses of the machine, and a scannable code for the first, and opens the
+   address it gives out, the other addresses of the machine, and a scannable code for the first, and opens the
    organizer application in the machine's browser (`-no-open` starts without it).
 2. If the browser did not open, open `<address>/admin` on the laptop. The first-start page asks for the organizer account's name
-   and password; there is no default (21.3). To continue a competition from another machine, use *Or
+   and password; there is no default. To continue a competition from another machine, use *Or
    restore a backup* on the same page instead ([backup-and-swap.md](backup-and-swap.md)).
 3. Import a competition file, which makes the competition: the host's spreadsheet
    through the CSV mapping, or a converter's output ([competition-file.md](competition-file.md)). To build a
@@ -108,19 +114,19 @@ device. Nothing it does touches a real competition's location.
    **Results** page. Each card is saved with its own *Save*. Under *Display* set what
    the scoreboards show: how long a result is held, the displays' language, and whether they list
    the judges' scores and in a random order, the rank, the running time, and live deduction and
-   difficulty results while a routine is judged (14.10).
+   difficulty results while a routine is judged.
 5. On the **Seats & layouts** page set each ring's judge seats and timekeeper seat, and check the panel layout
    proposed for each ruleset the ring runs. Print or show the seat codes: each device joins by scanning
-   its own (4.7).
+   its own.
 6. Run the **readiness check** (Operations → Readiness) and fix everything it fails.
 
 ## The organizer's password
 
 To change it, open **Settings → Admin account** in the organizer application, give the current password
 and the new one twice. Every other device signed in with the account is signed out and returns to the
-sign-in page; the device that made the change stays signed in (21.8).
+sign-in page; the device that made the change stays signed in.
 
-A password that is forgotten cannot be read back from anywhere (21.4). Set a new one on the server
+A password that is forgotten cannot be read back from anywhere. Set a new one on the server
 machine, in a terminal opened in the installation's folder:
 
 ```
@@ -137,7 +143,7 @@ this, so the machine is what has to be kept from others, on the day and afterwar
 
 Do the setup with the real devices, seat every one, run one routine per ring, and leave the system
 running overnight paused, as [rehearsal.md](rehearsal.md) describes. In the morning the devices
-reconnect by themselves within seconds of being woken (22.6); the readiness check runs itself when the
+reconnect by themselves within seconds of being woken; the readiness check runs itself when the
 competition is resumed.
 
 ## Updating the program
@@ -158,14 +164,14 @@ browser the program opened:
    competition is refused here, with the reason, and nothing has changed.
 3. Press **Update and restart** and confirm. The server stops, installs the package and starts again in
    the same terminal window, on the same address. Every device shows *disconnected* for a short time,
-   reconnects by itself and loads the new version; the rings are where they were (17.2, 17.3).
+   reconnects by itself and loads the new version; the rings are where they were.
 4. The page comes back with the outcome: *updated*, or *put back* when the new version did not start,
    in which case the version from before is running again.
 
 Do it between events when you can. If a routine is being judged in a ring the page names the ring and
 asks a second time; nothing already entered is lost, but the ring waits while the server restarts.
 The page offers this only on the server machine: from any other device it says so, because a session
-overheard on the venue network must not be able to replace the program (21.7).
+overheard on the venue network must not be able to replace the program.
 
 **With the server stopped.** Unpack the zip to a folder of its own, not where the installation's
 folder is: every version's zip holds a folder called `tpz-v2`, and unpacked beside an installation of

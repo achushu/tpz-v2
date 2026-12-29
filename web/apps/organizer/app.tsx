@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { language, t, textOr } from '../../shared/i18n';
 import { useStore } from '../../shared/store';
 import { Button, Confirm, ConnectionBadge, LanguageSwitch, Modal, NoticeArea } from '../../shared/ui';
+import { keepPlace } from './address';
 import { api, clearError, command, dismissNote, keepChange, leave, leaving, notes, online, openAlerts, pendingTies, state, sync, undoLast, unsaved } from './org';
 import { SetupPage } from './pages/setup';
 import { RosterPage } from './pages/roster';
@@ -12,21 +13,22 @@ import { AuditPage } from './pages/audit';
 import { TimingPage } from './pages/timing';
 import { ResultsPage } from './pages/results';
 import { SettingsPage } from './pages/settings';
+import { GuidesPage } from './pages/guides';
 import { AboutPage } from './pages/about';
 
 // The pages by what the organizer is doing: preparing the competition,
 // running the day, reading its results, and last the settings of the competition
-// and the server and what the program is. Every page is one click away whatever
-// page is open. The last group needs no heading. The import and the rulesets are
-// parts of the competition's page, `setup`: `#import` and `#rulesets` open that
-// page at them. What follows a page's name in the address
-// (`#settings/backups`, `#events/<event key>`, `#audit/routine/<entry>`) is the
+// and the server, the guides and what the program is. Every page is one click
+// away whatever page is open. The last group needs no heading. The import and
+// the rulesets are parts of the competition's page, `setup`: `#import` and
+// `#rulesets` open that page at them. What follows a page's name in the address
+// (`#settings/backups`, `#events/<event key>`, `#guides/<guide>/<place>`) is the
 // page's own to read (20.14).
 const groups: { id: string; label?: string; pages: string[] }[] = [
   { id: 'prepare', label: 'org.nav.group.prepare', pages: ['setup', 'roster', 'events', 'rings'] },
   { id: 'run', label: 'org.nav.group.run', pages: ['ops', 'timing'] },
   { id: 'results', label: 'org.nav.group.results', pages: ['results', 'audit'] },
-  { id: 'settings', pages: ['settings', 'about'] },
+  { id: 'settings', pages: ['settings', 'guides', 'about'] },
 ];
 
 /**
@@ -38,6 +40,9 @@ const groups: { id: string; label?: string; pages: string[] }[] = [
 export function openingPage(status: string): string {
   return status === 'running' || status === 'paused' ? 'ops' : status === 'finished' ? 'results' : 'setup';
 }
+
+/** The browser tab the guides open in beside an unsaved card. */
+const guidesTab = 'tpz-guides';
 
 /** The page an address names ('' when it names none) and what follows it: the page's name ends at the first stroke, and a record's identifier after it may hold more. */
 function parse(address: string): { page: string; part: string } {
@@ -64,36 +69,45 @@ function entryNumber(): number | null {
 }
 
 /**
- * The address the page is drawn from. A change of address is told of only
- * once it has happened, and the browser does not say whether a link, Back or
- * a typed address made it. So where it would take unsaved cards away (20.19)
- * the page stays as it is drawn and the organizer is asked, and to stay is to
- * step back to the entry of the history that was drawn. The entries are
- * numbered for this: one without a number is new and follows the last seen.
+ * The address the page is drawn from, and the number of its entry in the
+ * browser's history. A change of address is told of only once it has happened,
+ * and the browser does not say whether a link, Back or a typed address made it.
+ * So where it would take unsaved cards away (20.19) the page stays as it is
+ * drawn and the organizer is asked, and to stay is to step back to the entry of
+ * the history that was drawn. The entries are numbered for this: one without a
+ * number is new and follows the last seen. A page a new entry leads to opens at
+ * its top, before it brings the part named into view; Back and Forward are left
+ * to the browser, and to the guides.
  * `opening` is the page drawn when an address names none.
  */
-function usePage(opening: () => string): string {
-  const [address, setAddress] = useState(location.hash.replace('#', ''));
-  const drawn = useRef({ address, entry: entryNumber() || 0 });
+function usePage(opening: () => string): { address: string; entry: number } {
+  const [at, setAt] = useState(() => ({ address: location.hash.replace('#', ''), entry: entryNumber() || 0 }));
+  const drawn = useRef(at);
   useEffect(() => {
     let seen = drawn.current.entry;
-    if (entryNumber() === null) history.replaceState({ entry: seen }, '');
-    const at = (a: string) => { const p = parse(a); return { ...p, page: p.page || opening() }; };
+    // A tab opened from this one starts with a copy of what it keeps, and with a history of its own.
+    if (entryNumber() === null) { keepPlace(seen, null); history.replaceState({ entry: seen }, ''); }
+    const named = (a: string) => { const p = parse(a); return { ...p, page: p.page || opening() }; };
     const on = () => {
       const to = location.hash.replace('#', '');
       let entry = entryNumber();
-      if (entry === null) { entry = seen + 1; history.replaceState({ entry }, ''); }
+      const fresh = entry === null;
+      if (entry === null) { entry = seen + 1; keepPlace(entry, null); history.replaceState({ entry }, ''); }
       seen = entry;
       const now = entry;
-      const draw = () => { drawn.current = { address: to, entry: now }; setAddress(to); };
+      const draw = () => {
+        if (fresh && named(to).page !== named(drawn.current.address).page) window.scrollTo(0, 0);
+        drawn.current = { address: to, entry: now };
+        setAt(drawn.current);
+      };
       if (now === drawn.current.entry && to === drawn.current.address) { leaving.set(null); return; }
-      leave(cardsGone(at(drawn.current.address), at(to)), draw, () => history.go(drawn.current.entry - now));
+      leave(cardsGone(named(drawn.current.address), named(to)), draw, () => history.go(drawn.current.entry - now));
     };
     window.addEventListener('hashchange', on);
     on(); // the address may have changed since the page was drawn, before this listened
     return () => window.removeEventListener('hashchange', on);
   }, []);
-  return address;
+  return at;
 }
 
 export function App(props: { user: string; onSignOut: () => void }) {
@@ -107,7 +121,8 @@ export function App(props: { user: string; onSignOut: () => void }) {
   // the header) does not take the organizer off the page they are on.
   const opening = useRef('');
   if (open && !opening.current) opening.current = openingPage(comp ? comp.status : '');
-  const named = parse(usePage(() => opening.current || 'setup'));
+  const at = usePage(() => opening.current || 'setup');
+  const named = parse(at.address);
   const part = named.part;
   const page = named.page || opening.current || 'setup';
   // What waits for the organizer is flagged on the tab where it is dealt
@@ -120,6 +135,10 @@ export function App(props: { user: string; onSignOut: () => void }) {
     ops: badge(openAlerts(s.ops), 'org.nav.ops.attention'),
     results: badge(pendingTies(s.results).total, 'org.nav.results.attention'),
   };
+  // While a card is unsaved the guides open in a tab of their own (20.19),
+  // always the same one, and the card stays. A new tab could not load without
+  // the server, and that tab itself has no other to open them in.
+  const apart = Object.keys(useStore(unsaved)).length > 0 && live && window.name !== guidesTab;
   return (
     <div class={`org ${live ? '' : 'offline'}`} data-testid="organizer" data-page={page}>
       <header class="org-head">
@@ -140,7 +159,7 @@ export function App(props: { user: string; onSignOut: () => void }) {
             <div class="nav-group" key={g.id} data-testid={'nav-group-' + g.id}>
               <span class="nav-group-name">{g.label ? t(g.label) : '\u00a0'}</span>
               <div class="nav-links">
-                {g.pages.map((p) => { const b = badges[p]; return <a key={p} href={'#' + p} class={page === p ? 'on' : ''} data-testid={'nav-' + p}>{t('org.nav.' + p)}{b ? <span class="nav-badge" title={b.title} aria-label={b.title} data-testid={'nav-' + p + '-badge'}>{b.text}</span> : null}</a>; })}
+                {g.pages.map((p) => { const b = badges[p]; const tab = apart && p === 'guides'; return <a key={p} href={'#' + p} target={tab ? guidesTab : undefined} class={page === p ? 'on' : ''} data-testid={'nav-' + p}>{t('org.nav.' + p)}{tab ? <span role="img" title={t('org.nav.guides.tab')} aria-label={t('org.nav.guides.tab')} data-testid="nav-guides-tab"> ↗</span> : null}{b ? <span class="nav-badge" title={b.title} aria-label={b.title} data-testid={'nav-' + p + '-badge'}>{b.text}</span> : null}</a>; })}
               </div>
             </div>
           ))}
@@ -160,6 +179,7 @@ export function App(props: { user: string; onSignOut: () => void }) {
           page === 'audit' ? <AuditPage part={part} /> :
           page === 'timing' ? <TimingPage /> :
           page === 'settings' ? <SettingsPage part={part} /> :
+          page === 'guides' ? <GuidesPage part={part} entry={at.entry} /> :
           page === 'about' ? <AboutPage /> : <SetupPage />}
       </main>
       {s.undoAsks && s.undo.length ? (

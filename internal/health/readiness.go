@@ -61,9 +61,9 @@ type DefaultServerChecks struct {
 	FreeBytes func(path string) (uint64, error)
 	// ExpectedDayBytes is the day's expected growth, for the warning line.
 	ExpectedDayBytes uint64
-	// LastAddress and Address compare the competition's recorded address
-	// with the one served now.
-	LastAddress, Address string
+	// Addresses gives the address the competition was last served on, "" for
+	// none, the one given out now, and whether the machine still has it (1.3).
+	Addresses func() (last, now string, here bool)
 	// Probe writes to the folders. The server gives one that does not write
 	// again to a folder it has just found writable, nor wait for one that
 	// does not answer; with none each check writes, and waits.
@@ -136,13 +136,16 @@ func (c DefaultServerChecks) MainsAndSleep() (string, string) {
 }
 
 func (c DefaultServerChecks) AddressUnchanged() (string, string) {
+	last, now, here := c.Addresses()
 	switch {
-	case c.LastAddress == "":
-		return Pass, "serving on " + c.Address + " (first start for this competition)"
-	case c.LastAddress != c.Address:
-		return Fail, fmt.Sprintf("serving on %s, but the competition was last served on %s; devices hold their identity per address (1.3)", c.Address, c.LastAddress)
+	case !here:
+		return Fail, fmt.Sprintf("devices are given %s, which this machine does not have now: connect its network again, or choose another address on the Competition page (1.3)", now)
+	case last == "":
+		return Pass, "serving on " + now + " (first start for this competition)"
+	case last != now:
+		return Fail, fmt.Sprintf("serving on %s, but the competition was last served on %s; devices hold their identity per address (1.3)", now, last)
 	}
-	return Pass, "serving on " + c.Address + ", as before"
+	return Pass, "serving on " + now + ", as before"
 }
 
 // Connected tells the readiness check which devices are connected.

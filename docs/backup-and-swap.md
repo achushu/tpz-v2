@@ -1,7 +1,7 @@
 # Backups, restore and the machine swap
 
-How the competition's data is kept safe during the day and how a replacement machine takes over
-(Requirement 17.5, 17.6, 2.12; design §8.6). Everything here is a **competition log file**: a zip
+How the competition's data is kept safe during the day and how a replacement machine takes over.
+Everything here is a **competition log file**: a zip
 archive holding the store's log entry for entry, the derived state as a snapshot, and the device
 health history. It is not a competition file; it never passes through import.
 
@@ -60,7 +60,7 @@ A restore goes into an **empty** location only. It recreates the log exactly as 
 state from it and compares the result with the snapshot in the file; a mismatch, a damaged database
 or a file of another store format is refused and nothing is left behind: a backup is restored with the
 version that made it, or one of the same store format. No command is issued
-and nothing is re-dated: the audit trail (18.1) is the same before and after.
+and nothing is re-dated: the audit trail is the same before and after.
 
 Two ways:
 
@@ -82,23 +82,24 @@ Both refuse a location that already holds data, with the reason.
 ## The machine swap
 
 Moving a running competition to a replacement machine, losing nothing acknowledged before the
-backup (17.6). Rehearse this once before the first event.
+backup. Rehearse this once before the first event.
 
 1. **Take a backup now** on the old machine if it still runs: *Back up now* on the Settings page, or
    `tpz export <location> swap.zip`. If it does not run, take the newest file from the backup
    location. If the disk is readable, copying the whole competition folder to the new machine is
-   also a complete move (1.2) — start the server over the copy and skip to step 4.
+   also a complete move — start the server over the copy and skip to step 4.
 2. **Stop the old server**, or make sure it cannot come back on the network with the same address
    (two servers at one address would split the devices).
 3. **Give the new machine the old server's address.** Devices hold their identity per server
-   address (4.6, 1.3): with the same address and port, every tablet reconnects into its seat without
+   address: with the same address and port, every tablet reconnects into its seat without
    being seated again. Set the static address on the new machine, or move the router's reservation
-   to its hardware address. If the address must change, the start-up warning says so and every
+   to its hardware address. A new machine that has several addresses takes up the old one by itself when it
+   is among them. If the address must change, the start-up warning says so and every
    device must scan its seat code again.
 4. **Restore** by either route above and start serving. The start-up line names the competition
    and the address; the readiness check shows whether the address matches the one recorded in
    the file (*address* item) and whether the backup location is reachable from the new machine.
-5. **Check the operations view**: rings return to the state they were in at the backup (17.2).
+5. **Check the operations view**: rings return to the state they were in at the backup.
    Anything judged after the backup was taken is gone with the old machine; the head judges of the
    affected rings compare their screens with the paper record and re-enter what is missing.
 6. **Set the backup location again** if it was a folder on the old machine.
