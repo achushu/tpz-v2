@@ -16,8 +16,9 @@ With an install package (`tpz-<version>-windows-<arch>.zip`):
 3. The admin panel opens in the browser. If it does not, open <http://localhost:8080/admin> on the host
    (8080 is the default port).
 4. Create the admin account.
-5. On the **Competition** page, under *Import Competition*, choose a [competition file](docs/competition-file.md) or a
-   spreadsheet saved as CSV, check the preview and press **Confirm import**.
+5. On the **Competition** page, under *Import Competition*, choose a [competition file](docs/competition-file.md),
+   check the preview and press **Confirm import**. A spreadsheet is imported as CSV: see
+   [From a spreadsheet](docs/competition-setup.md#from-a-spreadsheet).
 
 For more information, see [Installing it at a venue](#installing-it-at-a-venue).
 

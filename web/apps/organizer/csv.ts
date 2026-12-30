@@ -32,7 +32,7 @@ export const fields = ['ignore', 'first_name', 'last_name', 'name', 'bib', 'team
 export type Field = typeof fields[number];
 
 /** Recognised headers (2.3): the mapping is proposed from them. */
-const known: Record<string, Field> = {
+export const known: Record<string, Field> = {
   'first name': 'first_name', 'firstname': 'first_name', 'given name': 'first_name',
   'last name': 'last_name', 'lastname': 'last_name', 'surname': 'last_name', 'family name': 'last_name',
   'name': 'name', 'competitor': 'name', 'athlete': 'name',

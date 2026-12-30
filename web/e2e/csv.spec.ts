@@ -1,14 +1,15 @@
 // The built-in CSV import's competition file (2.3), without a browser: what a
 // host's spreadsheet may hold in a cell is written so that the server reads
 // the same text back. The file is checked by the real program (`tpz check`),
-// which is the parser and the schema an import goes through.
+// which is the parser and the schema an import goes through. The column names it
+// recognises are those the setup guide lists.
 import { expect, test } from '@playwright/test';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildFile, parseCSV, proposeMapping, toYAML } from '../apps/organizer/csv';
-import { binary } from './server';
+import { buildFile, known, parseCSV, proposeMapping, toYAML } from '../apps/organizer/csv';
+import { binary, root } from './server';
 
 // Written plain: ordinary names, in any script.
 const plain = ['Northgate Wushu', 'José Ñandú', '李娜', 'St. Mary', 'Lakeside/North', 'Team_7', 'Wu-Tang'];
@@ -57,4 +58,23 @@ test('a spreadsheet with awkward cells becomes a file the program accepts', () =
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('the setup guide lists the column names the import recognises, each with its field', () => {
+  const guide = readFileSync(join(root, 'docs', 'competition-setup.md'), 'utf8');
+  const section = guide.split(/^### /m).find((part) => part.startsWith('From a spreadsheet')) || '';
+  // The table's rows, without its head: a field and its column names, each written as code.
+  const table = section.split(/\r?\n/).filter((line) => line.startsWith('|')).slice(2).map((line) => line.split('|').slice(1, -1).map((s) => s.trim()));
+  expect(table.length, 'rows in the table of "From a spreadsheet"').toBeGreaterThan(0);
+
+  const text = JSON.parse(readFileSync(join(root, 'web', 'text', 'en.json'), 'utf8')) as Record<string, string>;
+  const listed: string[] = [];
+  for (const [field, columns] of table) {
+    for (const [, name] of columns.matchAll(/`([^`]+)`/g)) {
+      const proposed = text['org.field.' + proposeMapping([name])[0]].replace(/ *\(.*\)/, '');
+      expect(proposed, `the field of a column "${name}"`).toBe(field);
+      listed.push(name.toLowerCase());
+    }
+  }
+  expect(listed.sort()).toEqual(Object.keys(known).sort());
 });

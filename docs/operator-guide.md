@@ -76,6 +76,10 @@ A judge can also do it alone: open the seat's code on the spare tablet and confi
 head judge's seat is protected: another device can take it only once the old one has been gone for two
 minutes (**Settings**, *Head judge seat abandoned after*), unless you move it.
 
+To let a device finish the event first, choose *at the next event* instead of *now*. It moves when the ring it is in
+now, not the ring of its new seat, goes from one event to another. Until then that ring's card on **Operations** names
+it under *Moves at the next event*. A new choice for the same device replaces the one before.
+
 ### A failing device mid-routine
 
 - A **score** position: the head judge can enter the judge's score on the position's behalf, marked as
@@ -221,7 +225,8 @@ device holds must be released before it can be removed.
 An event's row on the **Events & rings** board says how far it is: upcoming, on the floor, how many of its results are published, or
 done. It also shows when the event is estimated to start and how long it takes, and each ring when it finishes, so
 that a move shows at once whether it balances the rings. The estimates start from typical times for the ruleset and
-level and follow each event's own pace as it runs.
+level and follow each event's own pace as it runs. How long routines have taken is on [the Timing
+page](#the-timing-page).
 
 - **Planned start.** Before the day, enter one under *Getting ready* on the *Competition* page to see times. A ring
   that starts at another hour is given its own on its card on **Events & rings**, and clearing that gives it the competition's again. Once
@@ -272,6 +277,21 @@ start.
 **The settings of the whole competition** are on the *Settings* page. The competition's
 planned start is under *Getting ready* on the *Competition* page, a ring's on its card on *Events & rings*, and
 the timing estimates and the all-around are on *Timing* and *Results*.
+
+### The Timing page
+
+The **Timing** page shows how long the routines have taken, which helps to plan the next competition. When a ring will
+finish is on its card on **Operations**.
+
+- **Cycle time statistics.** A cycle is the time from one published result to the next in the same ring. Choose what
+  to compare: rings, events, styles, experience and so on. Where routines were timed, *duration* is the routine and
+  *remainder* the scoring and the change of competitors.
+- **Measurements** lists every routine published.
+- **Estimate settings.** A cycle longer than the *Timing outlier threshold*, 900 seconds unless you change it, is left
+  out of the statistics and the estimates, as is one that spans a pause or a break. The *Default cycle time* is used
+  only for a ruleset you added: the shipped ones have typical times of their own.
+
+**CSV per routine** and **CSV summary** download the figures.
 
 ### The relay
 

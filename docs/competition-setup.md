@@ -115,9 +115,9 @@ Make it from a file or by hand, then set the rulesets and styles.
 
 ### From a file
 
-Import a competition file, which makes the competition: the host's spreadsheet through the CSV mapping, or a
-converter's output ([competition-file.md](competition-file.md)). The import is on the **Competition** page, under
-*Import Competition*.
+Import a competition file, such as a converter's output ([competition-file.md](competition-file.md)), which makes the
+competition. A host's spreadsheet is imported as CSV: see [From a spreadsheet](#from-a-spreadsheet). The import is on
+the **Competition** page, under *Import Competition*.
 
 1. Choose the file. It is checked and previewed as soon as it is chosen, a CSV once its columns are mapped; to correct
    one, edit it and choose it again.
@@ -126,6 +126,57 @@ converter's output ([competition-file.md](competition-file.md)). The import is o
    *Female (120), Male (131), mael (1)*: labels come from files alone, and one that was applied stays in the lists. One
    event or competitor is put right in its own card.
 4. Press **Confirm import**. Nothing changes until then.
+
+### From a spreadsheet
+
+A CSV does not name the competition, so first import [basic-competition.yaml](../examples/basic-competition.yaml), as
+under [By hand](#by-hand).
+
+Save the sheet as a CSV file separated by commas, in UTF-8: in Excel, *CSV UTF-8 (Comma delimited)*. In another
+encoding accented and Chinese names come out garbled. If *Map the columns* shows a single column, the file is
+separated by semicolons: in the region settings of Windows set the *Decimal symbol* to a point and the *List
+separator* to a comma, start Excel again and save the file anew.
+
+The first row holds the column names. Each row below it enters one competitor in one event. These names are
+recognised, in capitals or not:
+
+| Field | Column names |
+|---|---|
+| First name | `First name`, `Firstname`, `Given name` |
+| Last name | `Last name`, `Lastname`, `Surname`, `Family name` |
+| Full name | `Name`, `Competitor`, `Athlete` |
+| Bib / registration number | `Bib`, `Number`, `Registration`, `Reg`, `ID` |
+| Team / school | `Team`, `School`, `Club` |
+| Gender | `Gender`, `Sex` |
+| Age group | `Age group`, `Age`, `Division` |
+| Experience | `Experience`, `Level` |
+| Contact | `Contact`, `Email`, `Phone` |
+| Event | `Event`, `Category` |
+| Ring | `Ring` |
+| Style | `Style` |
+| Declared difficulty | `Nandu`, `Declared`, `Difficulty` |
+
+Choose the field of any other column yourself, or leave it ignored. Where two columns have the same field, only the
+first is read: set the one you do not want to *(ignore)*. Then press **Make competition file** and go on with the
+preview, step 2 of [From a file](#from-a-file). A row without a name or an event is listed and left out.
+
+- **Events.** Rows with the same event name in a ring are one event. Where women and men, or two levels, are judged
+  apart, the event name has to say so: `Advanced Changquan Female`.
+- **Order.** Events run in the order in which they first appear, and competitors in the order of their rows.
+- **Ring.** A ring column holds the rings' names, and a name the competition does not have makes a new ring. Without
+  the column, every event goes to the ring typed below the columns.
+- **Ruleset.** The one chosen below the columns is given to every event. For events of two rulesets make a CSV of each
+  and import one after the other. The new events of the second go to the end of their ring: move them on **Events &
+  rings**.
+- **Style.** An event takes its style and its labels from its first row. A style is written as in
+  [competition-file.md](competition-file.md#sections), in lower case.
+- **Declared difficulty.** One cell holds all the sections, separated by semicolons. IWUF with difficulty has four,
+  and an empty one keeps its place: `312A+324B 323B+1; 323A+3; 143B;`.
+
+A corrected CSV can be imported again, and updates the same records. A competitor is recognised by the bib or, without
+one, by name and team; an event by its ring and name. Leave these as they were in the file, and correct them in the
+record's own card after the last import. Two competitors of the same name and team are taken for one unless they have
+bibs.
 
 ### By hand
 
@@ -146,6 +197,11 @@ reference chart lists and the routine's time limits.
 
 These three are scored as events without difficulty: give them **IWUF 2024 without difficulty** (`iwuf-2024-ab`). The
 ruleset with difficulty knows the styles too, but would score such a routine out of 8.0, with no difficulty declared.
+
+A ruleset that is not shipped comes as a definition file ([ruleset-format.md](ruleset-format.md)). Add it before you
+import a file whose events use it: on the **Competition** page, under *Rulesets*, open *Add definition*, choose the
+file and press **Add definition**. A definition with mistakes is refused, and each is listed with its place. One that
+was added stays as it is: a corrected definition needs a new version number.
 
 ### Getting ready
 
@@ -170,6 +226,11 @@ Each card is saved with its own *Save*. The all-around options, if standings are
 
 On the **Seats & layouts** page set each ring's judge seats and timekeeper seat, and check the panel layout proposed
 for each ruleset the ring runs. Print or show the seat codes: each device joins by scanning its own.
+
+A judge's name can be typed beside the seat. The head judge sees it with the judge's inputs, and it is recorded with
+each input from then on: opening a competitor's row on **Results** shows it beside each score and checklist.
+**Operations → Devices** shows it with the seat. The name belongs to the seat, so change it when another judge sits
+down. The public sees the names only while *Show judges' inputs publicly* is on, under **Settings → Public results**.
 
 ## The readiness check
 

@@ -30,7 +30,8 @@ Node, which is not installed system-wide; a portable copy lives in `tools/node` 
     go build -o ../tools/tpz.exe ../cmd/tpz    # the binary the scenarios run
     node_modules/.bin/playwright test -c e2e/playwright.config.ts   # scenario.spec.ts (ring), organizer.spec.ts,
                                                                     # moved.spec.ts, update.spec.ts (the program's update)
-                                                                    # and csv.spec.ts (the CSV import's file; no browser);
+                                                                    # and csv.spec.ts (the CSV import's file, and its column
+                                                                    # names in the setup guide; no browser);
                                                                     # guides.spec.ts (the converter without a browser, and the page)
     go test ./web                              # text catalogs complete and agreeing; bundles and styles within Chrome 88 (task 49)
 
