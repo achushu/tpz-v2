@@ -3,9 +3,14 @@ package domain
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"tpz/internal/store"
 )
 
 // Day-of management (Requirement 13): merging competitors, ring breaks,
@@ -233,7 +238,7 @@ func TestCompetitorUnmerge(t *testing.T) {
 	r.verify()
 }
 
-// A competitor added by mistake is retired (13.9), once without active entries.
+// A competitor is retired (13.5), once without active entries.
 func TestCompetitorRetired(t *testing.T) {
 	r := newRing(t)
 	id := r.competitor("late", "Late Entry")
@@ -248,5 +253,151 @@ func TestCompetitorRetired(t *testing.T) {
 		}
 		return nil
 	})
+	// Retired, they take no entry: neither the withdrawn one again nor a new one.
+	r.refuse(&EntryUpdate{ID: entry, Status: ptr(StatusActive)}, CodeWrongState, "is retired")
+	r.refuse(&EntryCreate{Event: r.iw, Competitor: id}, CodeWrongState, "is retired")
+	r.do(&CompetitorUpdate{ID: id, Status: ptr(StatusActive)})
+	r.do(&EntryUpdate{ID: entry, Status: ptr(StatusActive)})
 	r.verify()
+}
+
+// remove is a RecordDelete as a client sends it.
+func remove(t *testing.T, record, id string) Command {
+	t.Helper()
+	c, err := Decode(record+".delete", []byte(`{"id":"`+id+`"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// An addition is undone by removing the record while nothing uses it (13.9).
+func TestRecordDelete(t *testing.T) {
+	r := newRing(t)
+	// Twice over: what is removed leaves its key and its name free.
+	var ring, event, competitor, entry string
+	add := func() {
+		ring = r.do(&RingCreate{Key: "ring-9", Name: "Ring 9"})
+		event = r.do(&EventCreate{Key: "new", Name: "New", Ring: ring, Ruleset: uswu})
+		competitor = r.competitor("late", "Late Entry")
+		entry = r.do(&EntryCreate{Key: "new/late", Event: event, Competitor: competitor})
+	}
+	for range 2 {
+		add()
+		r.refuse(remove(t, "ring", ring), CodeInUse, `"Ring 9"`)
+		r.refuse(remove(t, "event", event), CodeInUse, `"New"`)
+		r.refuse(remove(t, "competitor", competitor), CodeInUse, `"Late Entry"`)
+		c := remove(t, "entry", entry).(*RecordDelete)
+		r.do(c)
+		if c.Key != "new/late" || c.Event != event || c.Competitor != competitor {
+			t.Errorf("the log says of the entry %+v", c)
+		}
+		r.do(remove(t, "competitor", competitor))
+		c = remove(t, "event", event).(*RecordDelete)
+		r.do(c)
+		if c.Key != "new" || c.Name != "New" || c.Ring != ring {
+			t.Errorf("the log says of the event %+v", c)
+		}
+		r.do(remove(t, "ring", ring))
+		r.refuse(remove(t, "ring", ring), CodeNotFound, "no such ring")
+	}
+	r.verify()
+
+	// Whatever uses a record keeps it, a row that is over included. Each use is
+	// put in the state alone, in a transaction that is not kept.
+	add()
+	free := r.do(&RingCreate{Name: "Ring 10"})
+	unused := r.do(&EventCreate{Name: "Unused", Ring: ring, Ruleset: uswu})
+	alone := r.competitor("alone", "Alone")
+	device := r.do(&DeviceRegister{Label: "Tablet"})
+	seat, other := r.seats["Judge 1"].ID, r.entries["d"]
+	kept := errors.New("not kept")
+	for _, use := range []struct{ record, id, sql string }{
+		{"ring", free, ""},
+		{"ring", free, `INSERT INTO events SELECT 'e', 'e', 'E', '` + free + `', ord, ruleset_id, ruleset_version, style, labels, pairing_allowed, 'retired' FROM events LIMIT 1`},
+		{"ring", free, `INSERT INTO seats VALUES ('s', '` + free + `', 'head', 0, '', '')`},
+		{"ring", free, `INSERT INTO layouts VALUES ('` + free + `', 'uswu-ten-point', 2, '{}')`},
+		{"ring", free, `INSERT INTO breaks VALUES ('b', '` + free + `', 'Lunch', 0, 1, 1)`},
+		{"ring", free, `INSERT INTO cursors VALUES ('` + free + `', '', '', '', '', '')`},
+		{"ring", free, `INSERT INTO pairs VALUES ('p', '` + free + `', '` + entry + `', '` + other + `', '', '', '', 0)`},
+		{"ring", free, `INSERT INTO pending_moves VALUES ('` + device + `', '` + seat + `', '` + free + `')`},
+		{"ring", free, `INSERT INTO display_queue VALUES ('` + free + `', 0, '', '', 0)`},
+		{"ring", free, `INSERT INTO display_modes VALUES ('` + free + `', 'message', '')`},
+		{"ring", free, `UPDATE devices SET ring_id='` + free + `', standby=1`},
+		{"event", unused, ""},
+		{"event", unused, `INSERT INTO entries VALUES ('n', 'n', '` + unused + `', '` + alone + `', 'a', 'withdrawn', NULL)`},
+		{"event", unused, `UPDATE competition SET settings='{"all_around_events":["` + unused + `"]}'`},
+		{"competitor", alone, ""},
+		{"competitor", alone, `INSERT INTO entries VALUES ('n', 'n', '` + unused + `', '` + alone + `', 'a', 'withdrawn', NULL)`},
+		{"entry", entry, ""},
+		{"entry", entry, `INSERT INTO scores VALUES ('x', '` + entry + `', '', '', '', '', '', '', 0, 'cleared')`},
+		{"entry", entry, `INSERT INTO marks VALUES ('x', '` + entry + `', '', '', '', '', '', 0, 0, '')`},
+		{"entry", entry, `INSERT INTO dones VALUES ('` + entry + `', '', '', '', '')`},
+		{"entry", entry, `INSERT INTO checklists VALUES ('x', '` + entry + `', '', '', '', '', '', 0, 'cleared')`},
+		{"entry", entry, `INSERT INTO checklist_drafts VALUES ('` + entry + `', '', '', '', '', '')`},
+		{"entry", entry, `INSERT INTO adjustments VALUES ('x', '` + entry + `', '', '', '', '', '', '', 1)`},
+		{"entry", entry, `INSERT INTO results(id, entry_id, seq, value, components, explanation, ruleset_id, ruleset_version, status, published_wall, by_kind, by_id) VALUES ('x', '` + entry + `', 1, '', '', '', '', 1, '', 0, '', '')`},
+		{"entry", entry, `INSERT INTO timers(entry_id, start_run, start_mono, start_wall, start_by_kind, start_by) VALUES ('` + entry + `', '', 0, 0, '', '')`},
+		{"entry", entry, `INSERT INTO pairs VALUES ('p', '` + ring + `', '` + entry + `', '` + other + `', '', '', '', 0)`},
+		{"entry", entry, `INSERT INTO pairs VALUES ('p', '` + ring + `', '` + other + `', '` + entry + `', '', '', '', 0)`},
+		{"entry", entry, `INSERT INTO cursors VALUES ('` + ring + `', '` + entry + `', '', '', '', '')`},
+		{"entry", entry, `INSERT INTO cursors VALUES ('` + ring + `', '', '', '` + entry + `', '', '')`},
+	} {
+		_, err := r.s.Transact(ctx, func(tx *store.Tx) error {
+			if use.sql != "" {
+				if _, err := tx.Exec(use.sql); err != nil {
+					return fmt.Errorf("%s: %w", use.sql, err)
+				}
+			}
+			if _, err := r.m.Prepare(tx.Tx, r.req(), remove(t, use.record, use.id)); err != nil {
+				return err
+			}
+			return kept
+		})
+		if use.sql == "" {
+			if !errors.Is(err, kept) {
+				t.Errorf("an unused %s: %v", use.record, err)
+			}
+			continue
+		}
+		if rej, ok := IsRejection(err); !ok || rej.Code != CodeInUse {
+			t.Errorf("%s: want in-use, got %v", use.sql, err)
+		}
+	}
+
+	// Removing is the organizer's, a ring's too.
+	for _, record := range []struct{ kind, id string }{{"ring", free}, {"event", unused}, {"competitor", alone}, {"entry", entry}} {
+		rejectedWith(t, r.as(r.head, "", remove(t, record.kind, record.id)), CodeNotEntitled, "may not delete")
+	}
+}
+
+// Every foreign key at a record is among the uses that keep it (13.9), so that
+// a table added later is not forgotten. An entry's routine goes with it.
+func TestDeleteKnowsEveryReference(t *testing.T) {
+	f := newFixture(t)
+	f.read(func(tx *sql.Tx) error {
+		refs, err := queryAll(tx, func(row scanner) ([3]string, error) {
+			var r [3]string
+			return r, row.Scan(&r[0], &r[1], &r[2])
+		}, `SELECT k."table", m.name, k."from" FROM sqlite_master m, pragma_foreign_key_list(m.name) k WHERE m.type='table'`)
+		if err != nil {
+			return err
+		}
+		seen := 0
+		for record, r := range records {
+			for _, ref := range refs {
+				if ref[0] != r.table || ref[1] == "routines" {
+					continue
+				}
+				seen++
+				if !slices.Contains(r.uses, recordUse{ref[1], ref[2] + "=?"}) {
+					t.Errorf("%s.%s names a %s, which removing one does not look at", ref[1], ref[2], record)
+				}
+			}
+		}
+		if seen < 20 {
+			t.Errorf("only %d references found", seen)
+		}
+		return nil
+	})
 }

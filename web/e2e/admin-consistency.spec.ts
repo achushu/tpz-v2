@@ -212,6 +212,23 @@ test('organizer: the cards of the events board', async ({ browser }) => {
     await expect(ring2.getByTestId('ring-start')).toHaveValue('');
     await expect(page.getByTestId('undo')).toHaveCount(0);
 
+    // ---- a planned start with a digit too many in its year cannot be saved, and the card is not stuck with it ----
+    const start = ring2.getByTestId('ring-start');
+    await start.click({ position: { x: 8, y: 8 } });
+    await page.keyboard.type('1107');
+    await page.keyboard.type('20261');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.type('0900AM');
+    await expect(start).toHaveValue('20261-11-07T09:00');
+    await unsaved(ring2);
+    await expect(page.getByTestId('ring-ring-2-save')).toBeDisabled();
+    await page.getByTestId('ring-ring-2-discard').click();
+    await start.fill('2030-05-04T09:30');
+    await page.getByTestId('ring-ring-2-save').click();
+    await settled(ring2);
+    await page.getByTestId('undo').click();
+    await expect(start).toHaveValue('');
+
     // ---- an event's card is a card of its own, its fields saved as one and undone as one ----
     await page.getByTestId('event-beg-ds').getByTestId('event-open').click();
     const card = page.getByTestId('event-detail-beg-ds');
@@ -277,6 +294,249 @@ test('organizer: the cards of the events board', async ({ browser }) => {
   });
 });
 
+test('organizer: a record added, undone and added again under the same name', async ({ browser }) => {
+  await admin(browser, '#events', async (page) => {
+    const error = page.getByTestId('error');
+    const undo = page.getByTestId('undo');
+    const addRing = async (name: string) => {
+      await page.getByTestId('ring-new-name').fill(name);
+      await page.getByTestId('ring-create').click();
+    };
+    // What an undo removes is not among the retired either (13.9).
+    await page.getByTestId('show-retired').check();
+
+    // ---- a ring renamed and another given its name: both are taken back ----
+    const ring2 = page.getByTestId('ring-ring-2');
+    await ring2.getByTestId('ring-name').fill('Main');
+    await page.getByTestId('ring-ring-2-save').click();
+    await settled(ring2);
+    await addRing('Ring 2');
+    const added = page.locator('section[data-testid^="ring-tpz-"]');
+    await expect(added.getByTestId('ring-name')).toHaveValue('Ring 2');
+    await undo.click();
+    await expect(added).toHaveCount(0);
+    await undo.click();
+    await expect(ring2.getByTestId('ring-name')).toHaveValue('Ring 2');
+    await expect(undo).toHaveCount(0);
+    await expect(error).toHaveCount(0);
+
+    // ---- an event: its key is free again ----
+    const addEvent = async () => {
+      await page.getByTestId('ring-ring-1').getByTestId('event-new').click();
+      await page.getByTestId('event-name').fill('Staff Final');
+      await page.getByTestId('event-create').click();
+    };
+    const event = page.locator('tr[id^="event-"]').filter({ hasText: 'Staff Final' });
+    await addEvent();
+    await expect(page.getByTestId('event-staff-final')).toBeVisible();
+    await undo.click();
+    await expect(event).toHaveCount(0);
+    await addEvent();
+    await expect(page.getByTestId('event-staff-final')).toBeVisible();
+    await expect(error).toHaveCount(0);
+
+    // ---- a ring: its name is free again, and that of one retired is not: it is reinstated instead (13.2) ----
+    const ring9 = page.getByTestId('ring-ring-9');
+    await addRing('Ring 9');
+    await expect(ring9).toBeVisible();
+    await undo.click();
+    await expect(ring9).toHaveCount(0);
+    await addRing('Ring 9');
+    await expect(ring9).toBeVisible();
+    await expect(error).toHaveCount(0);
+    await ring9.getByTestId('ring-retire').click();
+    await expect(ring9).toHaveClass(/retired/);
+    await addRing('Ring 9');
+    await expect(error).toContainText('the retired ring "Ring 9" has this name; reinstate it instead');
+    await ring9.getByRole('button', { name: 'Reinstate' }).click();
+    await expect(ring9.getByTestId('ring-retire')).toBeVisible();
+    // The name a ring has given up is free, though its key is still taken.
+    await ring9.getByTestId('ring-name').fill('West Hall');
+    await page.getByTestId('ring-ring-9-save').click();
+    await settled(ring9);
+    await addRing('Ring 9');
+    await expect(added.getByTestId('ring-name')).toHaveValue('Ring 9');
+    await expect(error).toHaveCount(0);
+
+    // ---- a competitor, entered in an event as they are added ----
+    await page.getByTestId('nav-roster').click();
+    await page.getByRole('checkbox', { name: 'show retired' }).check();
+    const rows = page.getByTestId('competitors').locator('tbody tr').filter({ hasText: 'Rowan Ashdown' });
+    const addCompetitor = async (key: string) => {
+      await page.getByTestId('competitor-add').click();
+      await page.getByTestId('form-name').fill('Rowan Ashdown');
+      await page.getByTestId('form-key').fill(key);
+      await page.getByTestId('form-enter-beg-ds').check();
+      await page.getByTestId('form-save').click();
+    };
+    await addCompetitor('');
+    await expect(page.getByTestId('competitor-form')).toHaveCount(0);
+    await expect(rows).toHaveCount(1);
+    await undo.click();
+    await expect(rows).toHaveCount(0);
+    await addCompetitor('rowan-ashdown');
+    await expect(page.getByTestId('competitor-form')).toHaveCount(0);
+    await expect(rows).toHaveCount(1);
+    await expect(error).toHaveCount(0);
+    // A key that was typed is refused when it is taken; one made from the name is not sent.
+    await addCompetitor('rowan-ashdown');
+    await expect(error).toContainText('"rowan-ashdown" is already used');
+    await page.getByTestId('form-key').fill('');
+    await page.getByTestId('form-save').click();
+    await expect(page.getByTestId('competitor-form')).toHaveCount(0);
+    await expect(rows).toHaveCount(2);
+    await expect(error).toHaveCount(0);
+
+    // ---- an entry: taken back, they can be entered again ----
+    const card = page.getByTestId('competitor-form');
+    const entries = card.getByTestId('entries').locator('tr');
+    await page.getByTestId('edit-rowan-ashdown').click();
+    for (let n = 0; n < 2; n++) {
+      await page.getByTestId('enter-rowan-ashdown').selectOption({ label: 'Intermediate Daoshu' });
+      await expect(entries).toHaveCount(2);
+      if (n === 0) await undo.click();
+      if (n === 0) await expect(entries).toHaveCount(1);
+    }
+    await expect(error).toHaveCount(0);
+  });
+});
+
+test('organizer: the undo of an addition retires what is used since, and asks about an unsaved card', async ({ browser }) => {
+  await admin(browser, '#events', async (page) => {
+    const error = page.getByTestId('error');
+    const undo = page.getByTestId('undo');
+    const dialog = page.getByTestId('leave-dialog');
+    const addRing = async (name: string) => {
+      await page.getByTestId('nav-events').click();
+      await page.getByTestId('ring-new-name').fill(name);
+      await page.getByTestId('ring-create').click();
+      await expect(undo).toHaveText('Undo: adding ' + name);
+    };
+
+    // ---- a ring given seats is retired, and nothing is said of it ----
+    await addRing('Ring 7');
+    await page.getByTestId('nav-rings').click();
+    const seats7 = page.getByTestId('seats-ring-7');
+    await seats7.getByTestId('judge-count').fill('5');
+    await page.getByTestId('seats-ring-7-save').click();
+    await expect(seats7.getByTestId('seat-table').locator('tbody tr')).not.toHaveCount(0);
+    await settled(seats7);
+    await undo.click();
+    await expect(seats7).toHaveCount(0);
+    await expect(undo).toHaveCount(0);
+    await expect(error).toHaveCount(0);
+    await page.getByTestId('nav-events').click();
+    await page.getByTestId('show-retired').check();
+    await expect(page.getByTestId('ring-ring-7')).toHaveClass(/retired/);
+
+    // ---- a ring whose card is unsaved: the card would go with it (20.19) ----
+    await addRing('Ring 8');
+    const ring8 = page.getByTestId('ring-ring-8');
+    await ring8.getByTestId('ring-name').fill('North Hall');
+    await undo.click();
+    await expect(page.getByTestId('leave-cards').locator('li')).toHaveText(['Ring 8']);
+    await page.getByTestId('leave-stay').click();
+    await expect(ring8.getByTestId('ring-name')).toHaveValue('North Hall');
+    await unsaved(ring8);
+    await undo.click();
+    await page.getByTestId('leave-go').click();
+    await expect(ring8).toHaveCount(0);
+    await expect(undo).toHaveCount(0);
+    // The same of its seats, on their page.
+    await addRing('Ring 8');
+    await page.getByTestId('nav-rings').click();
+    const seats8 = page.getByTestId('seats-ring-8');
+    await seats8.getByTestId('judge-count').fill('5');
+    await undo.click();
+    await expect(page.getByTestId('leave-cards').locator('li')).toHaveText(['Ring 8']);
+    await page.getByTestId('leave-go').click();
+    await expect(seats8).toHaveCount(0);
+    // Another card that is unsaved stays as it is, and is not asked about.
+    await addRing('Ring 8');
+    const ring1 = page.getByTestId('ring-ring-1');
+    await ring1.getByTestId('ring-name').fill('South Hall');
+    await undo.click();
+    await expect(ring8).toHaveCount(0);
+    await expect(dialog).toHaveCount(0);
+    await unsaved(ring1);
+    await expect(error).toHaveCount(0);
+  });
+});
+
+test('organizer: a retired competitor is reinstated, and an event only in a ring that is not retired', async ({ browser }) => {
+  await admin(browser, '#roster', async (page) => {
+    const error = page.getByTestId('error');
+    const undo = page.getByTestId('undo');
+    const card = page.getByTestId('competitor-form');
+    const entry = page.getByTestId('entry-beg-ds/rowan-again');
+
+    // Two records of one competitor, both entered in an event: the entry of the one to go is withdrawn, and stays with them (13.1).
+    const name = page.getByTestId('form-name');
+    for (const key of ['rowan', 'rowan-again']) {
+      await page.getByTestId('competitor-add').click();
+      await name.fill('Rowan Ashdown');
+      await page.getByTestId('form-key').fill(key);
+      await page.getByTestId('form-enter-beg-ds').check();
+      await page.getByTestId('form-save').click();
+      await expect(card).toHaveCount(0);
+    }
+    await page.getByTestId('edit-rowan-again').click();
+    await entry.getByTestId('entry-withdraw').click();
+    await expect(entry).toHaveClass(/retired/);
+    await page.getByTestId('merge-rowan-again').click();
+    await page.getByTestId('merge-into-search').fill('rowan ashdown');
+    await page.getByTestId('merge-dialog').getByTestId('confirm-yes').click();
+    await expect(page.getByTestId('competitor-rowan-again')).toHaveCount(0);
+
+    // ---- retired, they take no entry: the event's card does not offer it (13.5) ----
+    await page.getByTestId('nav-events').click();
+    await page.getByTestId('event-beg-ds').getByTestId('event-open').click();
+    const rows = page.getByTestId('event-detail-beg-ds').getByTestId('entries').locator('tr').filter({ hasText: 'Rowan Ashdown' });
+    await expect(rows).toHaveCount(2);
+    await expect(rows.getByTestId('entry-more')).toHaveCount(1);
+    await expect(rows.getByTestId('entry-reinstate')).toHaveCount(0);
+
+    // ---- reinstated on their card, with the entry as it was; undone, they are retired again ----
+    await page.getByTestId('nav-roster').click();
+    await page.getByRole('checkbox', { name: 'show retired' }).check();
+    await page.getByTestId('edit-rowan-again').click();
+    await expect(page.getByTestId('merge-rowan-again')).toHaveCount(0);
+    await expect(entry.getByTestId('entry-reinstate')).toHaveCount(0);
+    await page.getByTestId('reinstate-rowan-again').click();
+    await expect(page.getByTestId('competitor-rowan-again')).not.toHaveClass(/retired/);
+    await expect(page.getByTestId('merge-rowan-again')).toBeVisible();
+    await expect(page.getByTestId('reinstate-rowan-again')).toHaveCount(0);
+    await expect(entry).toHaveClass(/retired/);
+    await expect(entry.getByTestId('entry-reinstate')).toBeVisible();
+    await expect(undo).toHaveText('Undo: reinstating Rowan Ashdown');
+    await undo.click();
+    await expect(page.getByTestId('competitor-rowan-again')).toHaveClass(/retired/);
+    await page.getByTestId('reinstate-rowan-again').click();
+    await entry.getByTestId('entry-reinstate').click();
+    await expect(entry).not.toHaveClass(/retired/);
+
+    // ---- an event of a retired ring waits for its ring (13.2) ----
+    await page.getByTestId('nav-events').click();
+    await page.getByTestId('show-retired').check();
+    await page.getByTestId('ring-new-name').fill('Ring 9');
+    await page.getByTestId('ring-create').click();
+    const ring9 = page.getByTestId('ring-ring-9');
+    await ring9.getByTestId('event-new').click();
+    await page.getByTestId('event-name').fill('Staff Final');
+    await page.getByTestId('event-create').click();
+    await page.getByTestId('event-staff-final').getByTestId('event-open').click();
+    const event = page.getByTestId('event-detail-staff-final');
+    await event.getByTestId('event-retire').click();
+    await expect(event.getByTestId('event-reinstate')).toBeVisible();
+    await ring9.getByTestId('ring-retire').click();
+    await expect(event.getByTestId('event-reinstate')).toHaveCount(0);
+    await ring9.getByRole('button', { name: 'Reinstate' }).click();
+    await event.getByTestId('event-reinstate').click();
+    await expect(event.getByTestId('event-retire')).toBeVisible();
+    await expect(error).toHaveCount(0);
+  });
+});
+
 test('organizer: the cards of the competitors and the seats', async ({ browser }) => {
   await admin(browser, '#roster', async (page, server, context) => {
     // ---- a search does not hide an unsaved card ----
@@ -297,6 +557,7 @@ test('organizer: the cards of the competitors and the seats', async ({ browser }
     const name = ring.getByTestId('judge-name').first();
     const layout = ring.getByTestId('layout-iwuf-2024');
     const rows = ring.getByTestId('seat-table').locator('tbody tr');
+    await expect(rows.first()).toBeVisible(); // count() does not wait for the page to be drawn
     const seats = await rows.count();
     await name.fill('Judge Zhang');
     await layout.getByTestId('assign-1').selectOption('');

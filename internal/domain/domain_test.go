@@ -199,6 +199,13 @@ func TestCompetitionAndRings(t *testing.T) {
 	f.refuse(&RingUpdate{ID: f.ring, Status: ptr(StatusRetired)}, CodeInUse, "still has 1 active event")
 	f.do(&RingUpdate{ID: third, Status: ptr(StatusRetired)})
 	f.refuse(&EventCreate{Name: "x", Ring: third, Ruleset: uswu}, CodeWrongState, "is retired")
+	// No two rings have one name, however it is written, and a retired ring keeps its own (13.2).
+	f.refuse(&RingCreate{Name: "ring 1 "}, CodeDuplicate, `a ring named "Ring 1" already exists`)
+	f.refuse(&RingCreate{Name: "Warm-up"}, CodeDuplicate, `the retired ring "Warm-up" has this name; reinstate it instead`)
+	f.refuse(&RingUpdate{ID: f.rings[1], Name: ptr("Ring 1")}, CodeDuplicate, "already exists")
+	f.refuse(&RingUpdate{ID: f.rings[1], Name: ptr("Warm-up")}, CodeDuplicate, "retired ring")
+	f.do(&RingUpdate{ID: f.rings[1], Name: ptr("RING 2")}) // its own name, written otherwise
+	f.do(&RingUpdate{ID: f.rings[1], Name: ptr("Ring 2")})
 	f.read(func(tx *sql.Tx) error {
 		rings, _ := ListRings(tx)
 		if got := keysOf(rings, func(r Ring) string { return r.Name + ":" + r.Status }); got != "Ring 1:active Ring 1b:active Ring 2:active Warm-up:retired" {
@@ -206,6 +213,17 @@ func TestCompetitionAndRings(t *testing.T) {
 		}
 		return nil
 	})
+	// A retired ring has no active event: one is reinstated after its ring, or by moving it (13.2).
+	f.do(&RingUpdate{ID: third, Status: ptr(StatusActive)})
+	closed := f.do(&EventCreate{Name: "Closed", Ring: third, Ruleset: uswu})
+	f.do(&EventUpdate{ID: closed, Status: ptr(StatusRetired)})
+	f.do(&RingUpdate{ID: third, Status: ptr(StatusRetired)})
+	f.refuse(&EventUpdate{ID: closed, Status: ptr(StatusActive)}, CodeWrongState, `ring "Warm-up" is retired`)
+	f.do(&EventUpdate{ID: closed, Name: ptr("Closed for good")})
+	f.do(&EventUpdate{ID: closed, Status: ptr(StatusActive), Ring: &f.ring, Confirm: Confirmed})
+	f.do(&EventUpdate{ID: closed, Status: ptr(StatusRetired)})
+	f.refuse(&EventUpdate{ID: closed, Status: ptr(StatusActive), Ring: &third}, CodeWrongState, `ring "Warm-up" is retired`)
+	f.do(&EventUpdate{ID: closed, Status: ptr(StatusActive)})
 	f.verify()
 }
 

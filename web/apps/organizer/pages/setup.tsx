@@ -1,5 +1,5 @@
 // The competition's own page (2.1, 1.4): the address devices open; until
-// the start, the steps of getting ready (20.16); the import, which is what
+// the start, the steps of getting ready with the planned start (20.16); the import, which is what
 // makes the competition (2.3); the rulesets (3.3); and the reset to before any
 // event was judged (13.10). Until there is a competition the page is the import
 // and the rulesets, which a file may need added before it. The status and its
@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { t } from '../../../shared/i18n';
 import { usePoll, useStore } from '../../../shared/store';
 import { Button, Confirm, Field, Modal } from '../../../shared/ui';
-import { api, newID, showError, state } from '../org';
+import { api, newID, showError, state, unsaved } from '../org';
 import { GettingReady } from '../checklist';
 import { useScrollTo } from '../address';
 import { Import } from './import';
@@ -19,12 +19,13 @@ export function SetupPage(props: { part?: string }) {
   const s = useStore(state);
   const m = s.manage!;
   const comp = m.competition;
+  const held = useStore(unsaved);
   useScrollTo(props.part || '');
   return (
     <div class="page setup" data-testid="setup">
       {comp ? <AddressCard key="address" held={(m.rings || []).flatMap((r) => r.seats || []).filter((x) => x.device).length} /> : null}
-      {/* Until the competition starts, what is left to do before it can (20.16). */}
-      {comp && comp.status === 'setup' ? <GettingReady key="ready" manage={m} /> : null}
+      {/* Until the competition starts, what is left to do before it can (20.16), and after that while the card is unsaved (20.19). */}
+      {comp && (comp.status === 'setup' || held['getting-ready']) ? <GettingReady key="ready" manage={m} /> : null}
       <Import key="import" />
       <Rulesets key="rulesets" />
       {comp ? <ResetCard key="reset" name={comp.name} /> : null}

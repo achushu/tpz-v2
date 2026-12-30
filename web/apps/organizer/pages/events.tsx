@@ -16,13 +16,13 @@ import { useStore } from '../../../shared/store';
 import { Button, Field, Modal } from '../../../shared/ui';
 import type { Clash, CompetitorRecord, Estimate, ManageEntry, ManageEvent, ManageRing, ManageRuleset, ManageView, RingEstimate } from '../../../shared/orgtypes';
 import { rejection } from '../../../sync/sync';
-import { competitorName, competitorOf, create, enter, labelCategories, leave, offerUndo, saveSettings, send, showError, slug, state, unsaved } from '../org';
+import { competitorName, competitorOf, create, enter, labelCategories, leave, newKey, offerUndo, saveSettings, send, showError, state, takeBack, unsaved } from '../org';
 import type { Step } from '../org';
 import { useScrollTo } from '../address';
 import { EntryState, setEntryStatus, useGuarded } from '../entry';
 import type { Guarded } from '../entry';
 import { clock, lasting, plannedStart, useTiming } from '../timingdata';
-import { PlannedStart, RingFinish, startField, startPatch } from '../ringtimes';
+import { RingFinish, startField, startPatch } from '../ringtimes';
 import { outcome, SaveCard, Setting, together, useCard } from '../setting';
 import type { Card, CardField } from '../setting';
 import { CompetitorChoice } from '../choice';
@@ -176,7 +176,7 @@ export function EventsPage(props: { part?: string }) {
   for (const c of (unfinished && timing && timing.clashes) || []) clashes.set(c.entry, (clashes.get(c.entry) || []).concat(c));
 
   const toMove = events.find((e) => e.id === moving);
-  // One with an unsaved card stays in the list whatever happens to it (20.19).
+  // One with an unsaved card stays in the list when it is retired (20.19).
   const ringEvents = (ring: string) => events.filter((e) => e.ring === ring && (showRetired || e.status === 'active' || held['event:' + e.id]));
   const shownRings = rings.filter((r) => showRetired || r.status === 'active' || held['ring:' + r.id] || events.some((e) => e.ring === r.id && held['event:' + e.id]));
 
@@ -186,12 +186,11 @@ export function EventsPage(props: { part?: string }) {
         <div class="row-fields">
           <h2>{t('org.events.rings')}</h2>
           <input type="text" placeholder={t('org.events.ring.new')} value={newRing} onInput={(e) => setNewRing(e.currentTarget.value)} data-testid="ring-new-name" />
-          <Button kind="primary" disabled={!newRing.trim()} onClick={() => { const name = newRing.trim(); void create('ring.create', { key: slug(name), name }, t('org.undo.add', { name })); setNewRing(''); }} testid="ring-create">{t('org.events.ring.create')}</Button>
+          <Button kind="primary" disabled={!newRing.trim()} onClick={() => { const name = newRing.trim(); void create('ring.create', { key: newKey('rings', name), name }, t('org.undo.add', { name })); setNewRing(''); }} testid="ring-create">{t('org.events.ring.create')}</Button>
           <label><input type="checkbox" checked={showRetired} onChange={(e) => setShowRetired(e.currentTarget.checked)} data-testid="show-retired" /> {t('org.roster.retired')}</label>
           <a href="#rulesets" data-testid="to-rulesets">{t('org.rulesets.title')}</a>
         </div>
       </section>
-      {unfinished || held['planned-start'] ? <PlannedStart competition={m.competition!} /> : null}
       {shownRings.map((r, i, all) => (
         <RingBlock key={r.id} ring={r} settings={m.competition!.settings || {}} events={ringEvents(r.id)} place={placeIn(rings, r.id)} estimate={estimates.get(r.id)} at={timing ? timing.at : ''} clashes={clashes} planning={unfinished} moved={moved}
           prev={i > 0 ? all[i - 1] : null} next={i < all.length - 1 ? all[i + 1] : null}
@@ -213,7 +212,7 @@ export function EventsPage(props: { part?: string }) {
             <Button kind="primary" disabled={!newEvent.name.trim()} testid="event-create" onClick={() => {
               const [rid, rv] = newEvent.ruleset.split('/');
               const name = newEvent.name.trim();
-              void create('event.create', { key: slug(name), name, ring: newEvent.ring, ruleset: { id: rid, version: Number(rv) }, style: newEvent.style.trim(), labels: {} }, t('org.undo.add', { name }));
+              void create('event.create', { key: newKey('events', name), name, ring: newEvent.ring, ruleset: { id: rid, version: Number(rv) }, style: newEvent.style.trim(), labels: {} }, t('org.undo.add', { name }));
               setNewEvent(null);
             }}>{t('org.events.event.create')}</Button>
           </div>
@@ -376,11 +375,11 @@ function EventDetail(props: { event: ManageEvent; card: Card; rings: ManageRing[
   };
   const doSplit = async () => {
     if (!split || !split.name.trim() || !split.entries.size) return;
-    const id = await create('event.create', { key: slug(split.name), name: split.name.trim(), ring: e.ring, ruleset: e.ruleset, style: e.style || '', labels: e.labels || {}, place: { after: e.id } });
+    const id = await create('event.create', { key: newKey('events', split.name), name: split.name.trim(), ring: e.ring, ruleset: e.ruleset, style: e.style || '', labels: e.labels || {}, place: { after: e.id } });
     if (!id) return;
     setSplit(null);
     const { undo } = await moveAll(entries.filter((x) => split.entries.has(x.id)), id);
-    offerUndo({ label: t('org.undo.split', { name: e.name }), steps: undo.concat({ kind: 'event.update', target: id, payload: { id, status: 'retired' } }) });
+    offerUndo({ label: t('org.undo.split', { name: e.name }), steps: undo.concat(takeBack('event', id)) });
   };
   const doMerge = async () => {
     const into = props.events.find((o) => o.id === mergeInto);
@@ -428,7 +427,7 @@ function EventDetail(props: { event: ManageEvent; card: Card; rings: ManageRing[
               <td>
                 {x.status === 'active' ? <Button disabled={i === 0} onClick={() => moveTo(x, i, i - 1)} testid="entry-up">↑</Button> : null}
                 {x.status === 'active' ? <Button disabled={i === entries.length - 1} onClick={() => moveTo(x, i, i + 1)} testid="entry-down">↓</Button> : null}
-                {x.status !== 'active' ? <Button onClick={() => setEntryStatus(props.guarded, x, 'active')} testid="entry-reinstate">{t('org.events.reinstate')}</Button> : null}
+                {x.status !== 'active' && competitorOf(x.competitor)?.status === 'active' ? <Button onClick={() => setEntryStatus(props.guarded, x, 'active')} testid="entry-reinstate">{t('org.events.reinstate')}</Button> : null}
                 {x.status === 'active' ? <Button onClick={() => setActing(x.id)} title={t('org.events.entry.more')} testid="entry-more">⋮</Button> : null}
               </td>
             </tr>
@@ -445,7 +444,8 @@ function EventDetail(props: { event: ManageEvent; card: Card; rings: ManageRing[
           {props.events.filter((o) => o.id !== e.id && o.status === 'active' && o.ruleset.id === e.ruleset.id && o.ruleset.version === e.ruleset.version).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
         </select>
         <Button disabled={!mergeInto} onClick={() => leave([card.id], () => void doMerge())} testid="event-merge">{t('org.events.merge')}</Button>
-        {e.status === 'active' ? <Button onClick={() => void update({ status: 'retired' }, { status: 'active' }, t('org.undo.retire', { name: e.name }))} testid="event-retire">{t('org.events.retire')}</Button> : <Button onClick={() => void update({ status: 'active' }, { status: 'retired' }, t('org.undo.reinstate', { name: e.name }))}>{t('org.events.reinstate')}</Button>}
+        {e.status === 'active' ? <Button onClick={() => void update({ status: 'retired' }, { status: 'active' }, t('org.undo.retire', { name: e.name }))} testid="event-retire">{t('org.events.retire')}</Button>
+          : ring && ring.status === 'active' ? <Button onClick={() => void update({ status: 'active' }, { status: 'retired' }, t('org.undo.reinstate', { name: e.name }))} testid="event-reinstate">{t('org.events.reinstate')}</Button> : null}
       </div>
       {split ? (
         <Modal form onClose={() => setSplit(null)} testid="split-dialog">

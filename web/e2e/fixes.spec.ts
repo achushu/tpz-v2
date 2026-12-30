@@ -300,7 +300,9 @@ test('undo, merging events, entry keys, failed checks, empty settings, an outage
     await youth.getByTestId('event-merge').click();
     await expect(org.getByTestId('error')).toContainText('Nothing was moved');
     await expect(youth.getByTestId('entries').locator('tr')).toHaveCount(entries);
-    const adults = await (await card('beg-cq-a')).getByTestId('entries').locator('tr').count();
+    const adultRows = (await card('beg-cq-a')).getByTestId('entries').locator('tr');
+    await expect(adultRows.first()).toBeVisible(); // count() does not wait for the card to be drawn
+    const adults = await adultRows.count();
     const source = await card('beg-cq-y');
     await source.getByTestId('event-merge-into').selectOption({ label: 'Beginner Changquan Adult' });
     await source.getByTestId('event-merge').click();
@@ -470,6 +472,7 @@ test('a pair timed and audited apart, a rename undone, the last all-around event
     await org.getByTestId('nav-results').click();
     await org.getByTestId('results-tab-all-around').click();
     const boxes = org.locator('[data-testid^="aa-event-"]');
+    await expect(boxes.first()).toBeVisible(); // count() does not wait for the tab to be drawn
     for (let n = await boxes.count() - 1; n > 0; n--) await boxes.nth(n).uncheck();
     await expect(boxes.first()).toBeDisabled();
     await expect(boxes.first()).toBeChecked();

@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"cmp"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -12,14 +13,18 @@ import (
 )
 
 // Day-of management beyond the record commands (Requirement 13, design §7):
-// merging competitors and taking a merge back, ring breaks for the timing page (26.7), the
-// live-routine guard that makes a change to a ring's current routine a
-// confirmed step with a head judge notice (13.4), and the management view
-// the organizer's boards are built from.
+// merging competitors and taking a merge back, removing a record nothing uses
+// (13.9), ring breaks for the timing page (26.7), the live-routine guard that
+// makes a change to a ring's current routine a confirmed step with a head
+// judge notice (13.4), and the management view the organizer's boards are
+// built from.
 
 func init() {
 	register("competitor.merge", func() Command { return &CompetitorMerge{} })
 	register("competitor.unmerge", func() Command { return &CompetitorUnmerge{} })
+	for record := range records {
+		register(record+".delete", func() Command { return &RecordDelete{record: record} })
+	}
 	register("ring.break", func() Command { return &RingBreak{} })
 	register("ring.break.remove", func() Command { return &RingBreakRemove{} })
 }
@@ -153,6 +158,92 @@ func (c *CompetitorUnmerge) apply(tx *sql.Tx) error {
 		}
 	}
 	return exec(tx, "UPDATE competitors SET status=? WHERE id=?", StatusActive, c.From)
+}
+
+// ---- removing a record nothing uses (13.9) ----
+
+// RecordDelete removes a record nothing uses, which is how an addition is
+// undone (13.9).
+type RecordDelete struct {
+	ID string `json:"id"`
+	// Filled by the server, for the audit trail: the record is no longer there to name.
+	Key        string `json:"key,omitempty"`
+	Name       string `json:"name,omitempty"`
+	Ring       string `json:"ring,omitempty"`       // an event's
+	Event      string `json:"event,omitempty"`      // an entry's
+	Competitor string `json:"competitor,omitempty"` // an entry's
+	record     string // "ring", "event", "competitor" or "entry"
+}
+
+// recordUse is a table whose rows use a record, and which of them do.
+type recordUse struct{ table, where string }
+
+// records are what RecordDelete removes: the table, the columns that tell the
+// audit trail what it was, and what uses one. Any row counts, whatever its
+// status. The all-around's list, which uses an event, is in the settings.
+var records = map[string]struct {
+	table, columns string
+	uses           []recordUse
+}{
+	"ring": {"rings", "key, name, '', '', ''", []recordUse{
+		{"events", "ring_id=?"}, {"seats", "ring_id=?"}, {"layouts", "ring_id=?"}, {"breaks", "ring_id=?"},
+		{"cursors", "ring_id=?"}, {"pairs", "ring_id=?"}, {"pending_moves", "ring_id=?"},
+		{"display_queue", "ring_id=?"}, {"display_modes", "ring_id=?"},
+		// A device keeps the ring it had a seat in, which uses it no longer.
+		{"devices", "ring_id=? AND standby=1"},
+	}},
+	"event":      {"events", "key, name, ring_id, '', ''", []recordUse{{"entries", "event_id=?"}}},
+	"competitor": {"competitors", "key, name, '', '', ''", []recordUse{{"entries", "competitor_id=?"}}},
+	"entry": {"entries", "key, '', '', event_id, competitor_id", []recordUse{
+		{"scores", "entry_id=?"}, {"marks", "entry_id=?"}, {"dones", "entry_id=?"},
+		{"checklists", "entry_id=?"}, {"checklist_drafts", "entry_id=?"}, {"adjustments", "entry_id=?"},
+		{"results", "entry_id=?"}, {"timers", "entry_id=?"}, {"pairs", "entry_a=?"}, {"pairs", "entry_b=?"},
+		// No foreign key guards these: StandsAt reads the cursor's entry as one that is there.
+		{"cursors", "entry_id=?"}, {"cursors", "skip_entry=?"},
+	}},
+}
+
+func (c *RecordDelete) Kind() string   { return c.record + ".delete" }
+func (c *RecordDelete) Target() string { return c.ID }
+
+func (c *RecordDelete) prepare(p *prep) error {
+	r := records[c.record]
+	err := p.tx.QueryRow("SELECT "+r.columns+" FROM "+r.table+" WHERE id=?", c.ID).Scan(&c.Key, &c.Name, &c.Ring, &c.Event, &c.Competitor)
+	if errors.Is(err, sql.ErrNoRows) {
+		return reject(CodeNotFound, "id", "no such %s", c.record)
+	}
+	if err != nil {
+		return err
+	}
+	for _, u := range r.uses {
+		n, err := count(p.tx, "SELECT count(*) FROM "+u.table+" WHERE "+u.where, c.ID)
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			return reject(CodeInUse, "id", "%s %q is still in use (%s)", c.record, cmp.Or(c.Name, c.Key), strings.ReplaceAll(u.table, "_", " "))
+		}
+	}
+	if c.record == "event" {
+		comp, err := GetCompetition(p.tx)
+		if err != nil {
+			return err
+		}
+		if slices.Contains(AllAroundConfigOf(comp.Settings).Events, c.ID) {
+			return reject(CodeInUse, "id", "event %q is among the events of the all-around", c.Name)
+		}
+	}
+	return nil
+}
+
+func (c *RecordDelete) apply(tx *sql.Tx) error {
+	if c.record == "entry" {
+		// Its routine was created with it.
+		if err := exec(tx, "DELETE FROM routines WHERE entry_id=?", c.ID); err != nil {
+			return err
+		}
+	}
+	return exec(tx, "DELETE FROM "+records[c.record].table+" WHERE id=?", c.ID)
 }
 
 // ---- ring breaks (26.7) ----

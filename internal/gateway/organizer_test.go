@@ -1,6 +1,8 @@
 package gateway
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -332,6 +334,38 @@ func TestReadinessAsksTheFoldersWithNoReadOpen(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+// An entry added and removed is no longer there to be asked for (13.9): the
+// trail of its event, and of its event's ring, shows both.
+func TestAuditTrailOfARemovedEntry(t *testing.T) {
+	ts := newTestServer(t)
+	token, org := ts.organizerSession()
+	c := &httpClient{t: t, base: ts.http.URL, token: token}
+	id := func(table, key string) (id string) {
+		ts.Store.Read(context.Background(), func(tx *sql.Tx) (err error) { id, err = domain.IDByKey(tx, table, key); return err })
+		return id
+	}
+	event := id("events", "us")
+	org.command("competitor.create", "", domain.CompetitorCreate{Key: "late", Name: "Late Entry"})
+	org.command("entry.create", "", domain.EntryCreate{Key: "us/late", Event: event, CompetitorKey: "late"})
+	entry := id("entries", "us/late")
+	if ans := org.command("entry.delete", entry, domain.RecordDelete{ID: entry}); !ans.Accepted || id("entries", "us/late") != "" {
+		t.Fatalf("not removed: %+v", ans)
+	}
+	for _, asked := range []string{"event=" + event, "ring=" + ts.ring} {
+		var trail struct{ Entries []AuditEntry }
+		c.getJSON("/api/audit?"+asked, &trail)
+		var kinds []string
+		for _, e := range trail.Entries {
+			if e.Target == entry {
+				kinds = append(kinds, e.Kind)
+			}
+		}
+		if got := strings.Join(kinds, " "); got != "entry.create entry.delete" {
+			t.Errorf("%s: the trail has %q", asked, got)
+		}
+	}
+}
 
 func TestAuditTrailAndReplay(t *testing.T) {
 	sc := newScenario(t)

@@ -4,6 +4,7 @@ import { useStore } from '../../shared/store';
 import { Button, Confirm, ConnectionBadge, LanguageSwitch, Modal, NoticeArea } from '../../shared/ui';
 import { keepPlace } from './address';
 import { api, clearError, command, dismissNote, keepChange, leave, leaving, notes, online, openAlerts, pendingTies, state, sync, undoLast, unsaved } from './org';
+import type { Undo } from './org';
 import { SetupPage } from './pages/setup';
 import { RosterPage } from './pages/roster';
 import { EventsPage } from './pages/events';
@@ -60,6 +61,11 @@ function cardsGone(from: { page: string; part: string }, to: { page: string; par
   const m = state.get().manage;
   const named = ((m && m.events) || []).find((e) => e.key === to.part);
   return named ? Object.keys(unsaved.get()).filter((id) => id.startsWith('event:') && id !== 'event:' + named.id) : [];
+}
+
+/** The cards of the records an undo would remove, a ring's on *Seats & layouts* among them: one retired keeps its card while it is unsaved, one removed cannot. */
+function cardsRemoved(undo: Undo): string[] {
+  return undo.steps.filter((x) => x.or).flatMap(({ kind, target }) => { const card = kind.replace('.delete', ':') + target; return [card, card.replace('ring:', 'ring-seats:')]; });
 }
 
 /** The number this entry of the browser's history was given, or null for one not seen before. */
@@ -148,7 +154,7 @@ export function App(props: { user: string; onSignOut: () => void }) {
           {comp ? <span class="competition" data-testid="org-competition">{comp.name}</span> : null}
           {comp ? <StatusControls status={comp.status} live={live} /> : null}
           <span class="spacer" />
-          {s.undo.length ? <Button onClick={() => void undoLast()} testid="undo" disabled={!live}>{t('org.undo', { what: s.undo[s.undo.length - 1].label })}</Button> : null}
+          {s.undo.length ? <Button onClick={() => leave(cardsRemoved(s.undo[s.undo.length - 1]), () => void undoLast())} testid="undo" disabled={!live}>{t('org.undo', { what: s.undo[s.undo.length - 1].label })}</Button> : null}
           <ConnectionBadge connection={s.connection} />
           <LanguageSwitch />
           <span class="muted">{props.user}</span>

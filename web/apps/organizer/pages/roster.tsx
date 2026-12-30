@@ -7,7 +7,7 @@ import { t } from '../../../shared/i18n';
 import { useStore } from '../../../shared/store';
 import { Button, Confirm, Field, Modal } from '../../../shared/ui';
 import type { CompetitorRecord as Competitor, ManageEvent } from '../../../shared/orgtypes';
-import { command, create, enter, entryKey, labelCategories, leave, offerUndo, send, slug, state, unsaved } from '../org';
+import { command, create, enter, entryKey, labelCategories, leave, newKey, offerUndo, send, state, takeBack, unsaved } from '../org';
 import type { Step } from '../org';
 import { outcome, SaveCard, useCard } from '../setting';
 import type { Card, CardField } from '../setting';
@@ -165,15 +165,15 @@ function AddCompetitor(props: { labels: Record<string, string[]>; events: Manage
   const [v, setV] = useState(blank);
   const [enterIn, setEnterIn] = useState<Set<string>>(new Set());
   const save = async () => {
-    const key = v.key || slug(v.name);
+    const key = v.key || newKey('competitors', v.name);
     const id = await create('competitor.create', { ...v, key });
     if (!id) return;
-    // The entries are withdrawn before the competitor is retired, who would be refused with one left.
-    const steps: Step[] = [{ kind: 'competitor.update', target: id, payload: { id, status: 'retired' } }];
+    // The entries go before the competitor, who is used while there is one.
+    const steps = [takeBack('competitor', id)];
     for (const e of props.events.filter((o) => enterIn.has(o.id))) {
       const entry = await create('entry.create', { key: entryKey(e, { key }), event: e.id, competitor: id });
       if (!entry) break;
-      steps.unshift({ kind: 'entry.update', target: entry, payload: { id: entry, status: 'withdrawn' } });
+      steps.unshift(takeBack('entry', entry));
     }
     offerUndo({ label: t('org.undo.add', { name: v.name }), steps });
     props.onClose();
@@ -199,16 +199,18 @@ function AddCompetitor(props: { labels: Record<string, string[]>; events: Manage
  * every event they are entered in, each withdrawn or reinstated by itself
  * (13.5). Another is entered as it is chosen. Merging the competitor into
  * another starts here too (13.1), in the card of the one that is to go, and so
- * does withdrawing one from every event still to come (13.5).
+ * does withdrawing one from every event still to come (13.5). One who is
+ * retired is reinstated here, their withdrawn entries staying so (13.5).
  */
 function CompetitorDetail(props: { competitor: Competitor; card: Card; labels: Record<string, string[]>; events: ManageEvent[]; guarded: Guarded; onClose: () => void; onMerge?: () => void; onWithdraw?: () => void }) {
   const { competitor: c, card } = props;
   const active = c.status === 'active';
+  const reinstate = () => void command('competitor.update', c.id, { id: c.id, status: 'active' }, { label: t('org.undo.reinstate', { name: c.name }), steps: [{ kind: 'competitor.update', target: c.id, payload: { id: c.id, status: 'retired' } }] });
   const entries = props.events.flatMap((e) => (e.entries || []).filter((x) => x.competitor === c.id).map((x) => ({ e, x })));
   return (
     <SaveCard card={card} testid="competitor-form" class="competitor-detail" head={<>
       <span class="spacer" />
-      {props.onMerge ? <Button onClick={props.onMerge} testid={'merge-' + c.key}>{t('org.roster.merge.open')}</Button> : null}
+      {props.onMerge ? <Button onClick={props.onMerge} testid={'merge-' + c.key}>{t('org.roster.merge.open')}</Button> : <Button onClick={reinstate} testid={'reinstate-' + c.key}>{t('org.events.reinstate')}</Button>}
       <Button onClick={props.onClose}>{t('org.close')}</Button>
     </>}>
       <CompetitorFields values={Object.fromEntries(fieldKeys.map((k) => [k, card.value(k)])) as unknown as Values} set={card.set} labels={props.labels} />

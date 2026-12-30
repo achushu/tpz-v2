@@ -225,6 +225,9 @@ func (c *RingCreate) prepare(p *prep) error {
 	if err := nonEmpty(c.Name, "name"); err != nil {
 		return err
 	}
+	if err := requireFreeRingName(p, c.Name, ""); err != nil {
+		return err
+	}
 	var err error
 	if c.Key, err = assignKey(p, "rings", c.Key, ""); err != nil {
 		return err
@@ -271,6 +274,9 @@ func (c *RingUpdate) prepare(p *prep) error {
 		if err := nonEmpty(*c.Name, "name"); err != nil {
 			return err
 		}
+		if err := requireFreeRingName(p, *c.Name, c.ID); err != nil {
+			return err
+		}
 	}
 	if c.Status != nil {
 		if err := oneOf(*c.Status, "status", StatusActive, StatusRetired); err != nil {
@@ -309,6 +315,36 @@ func (c *RingUpdate) apply(tx *sql.Tx) error {
 		ring.Order = c.Order
 	}
 	return exec(tx, "UPDATE rings SET key=?, name=?, ord=?, status=? WHERE id=?", ring.Key, ring.Name, ring.Order, ring.Status, c.ID)
+}
+
+// SameRingName reports whether two ring names are one to a reader: letter
+// case and the spaces around them do not tell rings apart.
+func SameRingName(a, b string) bool {
+	return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
+}
+
+// RingNameFree refuses a name that another of the rings has (13.2). A retired
+// ring keeps its name, since it can be reinstated. exclude is the ring that is
+// to have the name, or empty for a new one.
+func RingNameFree(rings []Ring, name, exclude string) error {
+	for _, r := range rings {
+		switch {
+		case r.ID == exclude || !SameRingName(r.Name, name):
+		case r.Status == StatusRetired:
+			return reject(CodeDuplicate, "name", "the retired ring %q has this name; reinstate it instead", r.Name)
+		default:
+			return reject(CodeDuplicate, "name", "a ring named %q already exists", r.Name)
+		}
+	}
+	return nil
+}
+
+func requireFreeRingName(p *prep, name, exclude string) error {
+	rings, err := ListRings(p.tx)
+	if err != nil {
+		return err
+	}
+	return RingNameFree(rings, name, exclude)
 }
 
 func set[T any](dst *T, src *T) {
@@ -674,14 +710,17 @@ func (c *EventUpdate) prepare(p *prep) error {
 		c.Ring = &id
 	}
 	ring := cur.RingID
-	if c.Ring != nil && *c.Ring != cur.RingID {
-		if err := requireActiveRing(p, *c.Ring); err != nil {
+	set(&ring, c.Ring)
+	// An active event is never in a retired ring (13.2).
+	if ring != cur.RingID || c.Status != nil && *c.Status == StatusActive {
+		if err := requireActiveRing(p, ring); err != nil {
 			return err
 		}
-		if err := checkDestinationLayout(p, *c.Ring, ref, c.Confirm); err != nil {
+	}
+	if ring != cur.RingID {
+		if err := checkDestinationLayout(p, ring, ref, c.Confirm); err != nil {
 			return err
 		}
-		ring = *c.Ring
 	}
 	if c.Place != nil || ring != cur.RingID {
 		if c.Order, err = placement(p, "events", "ring_id=?", []any{ring}, c.ID, c.Place); err != nil {
@@ -786,6 +825,9 @@ func (c *EntryCreate) prepare(p *prep) error {
 	}
 	if comp == nil {
 		return reject(CodeNotFound, "competitor", "no such competitor")
+	}
+	if comp.Status != StatusActive {
+		return reject(CodeWrongState, "competitor", "competitor %q is retired", comp.Name)
 	}
 	if err := uniqueEntry(p, c.Event, c.Competitor, ""); err != nil {
 		return err
@@ -922,6 +964,15 @@ func (c *EntryUpdate) prepare(p *prep) error {
 			return err
 		}
 		withdrawing = *c.Status == StatusWithdrawn && cur.Status != StatusWithdrawn
+		if *c.Status == StatusActive {
+			comp, err := GetCompetitor(p.tx, cur.CompetitorID)
+			if err != nil {
+				return err
+			}
+			if comp.Status != StatusActive {
+				return reject(CodeWrongState, "status", "competitor %q is retired", comp.Name)
+			}
+		}
 	}
 	if moving || withdrawing {
 		routine, err := GetRoutine(p.tx, c.ID)

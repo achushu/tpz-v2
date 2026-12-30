@@ -1,11 +1,15 @@
 // Getting ready (20.16): what stands between a new competition and its
 // start, in the order it is done, each step with its state as the server's
 // views give it and a way to the page where it is done. It decides nothing:
-// the competition can be started with any step open.
+// the competition can be started with any step open. Above the steps is the
+// competition's planned start (26.13), which is saved with the card.
 import type { ComponentChildren } from 'preact';
 import { t } from '../../shared/i18n';
 import type { ManageView } from '../../shared/orgtypes';
+import { saveSettings } from './org';
 import { useReadiness, worstOf } from './readiness';
+import { startField, startPatch } from './ringtimes';
+import { outcome, SaveCard, Setting, useCard } from './setting';
 
 type Done = 'yes' | 'no' | 'optional';
 
@@ -22,7 +26,12 @@ function Step(props: { id: string; done: Done; label: string; detail: string; ch
 
 export function GettingReady(props: { manage: ManageView }) {
   const m = props.manage;
-  const settings = (m.competition && m.competition.settings) || {};
+  const comp = m.competition!;
+  const settings = comp.settings || {};
+  const card = useCard('getting-ready', t('org.ready.title'), { start: startField(settings) }, async (changed, v) => {
+    const { patch, back } = startPatch(settings, v.start);
+    return outcome(await saveSettings(patch, { label: t('org.undo.start', { name: comp.name }), steps: [back] }), changed);
+  });
   const competitors = (m.competitors || []).filter((c) => c.status === 'active').length;
   const rings = (m.rings || []).filter((r) => r.status === 'active');
   const events = (m.events || []).filter((e) => e.status === 'active');
@@ -37,8 +46,8 @@ export function GettingReady(props: { manage: ManageView }) {
   const verdict = rep ? worstOf(rep.items || []) : '';
   const is = (ok: boolean): Done => (ok ? 'yes' : 'no');
   return (
-    <section class="card getting-ready" data-testid="getting-ready">
-      <h2>{t('org.ready.title')}</h2>
+    <SaveCard card={card} testid="getting-ready">
+      <div class="form-grid"><Setting card={card} name="start" testid="competition-start" /></div>
       <p class="muted">{t('org.ready.text')}</p>
       <ol class="ready-steps">
         <Step id="roster" done={is(competitors > 0)} label={t('org.ready.roster')} detail={t('org.ready.roster.detail', { n: competitors })}>
@@ -67,6 +76,6 @@ export function GettingReady(props: { manage: ManageView }) {
         </Step>
       </ol>
       <p class="muted small">{t('org.ready.start')}</p>
-    </section>
+    </SaveCard>
   );
 }

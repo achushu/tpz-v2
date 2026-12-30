@@ -101,7 +101,8 @@ device. Nothing it does touches a real competition's location.
    that was applied stays in the lists. One event or competitor is put right in its own card. Until the competition is started, the **Competition** page lists what is
    left under *Getting ready* — competitors, events with entries, seats and layouts, the join code,
    the backup location, devices in seats, the readiness check — each step with its state and a link
-   to the page where it is done. None of it is required: *Start* works at any time.
+   to the page where it is done. None of it is required: *Start* works at any time. A **Planned start**
+   entered above the list gives the events their estimated times.
    Give each event its ruleset and its style: the style picks the wording of the deduction codes, the
    codes a judge's reference chart lists and the routine's time limits. A Duilian (choreographed
    sparring) event has the style `duilian`, a Jiti (group) event `jiti`, and any other group routine

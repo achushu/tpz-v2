@@ -357,7 +357,8 @@ type AuditEntry struct {
 
 // auditFilter says which entries concern a routine, event, ring or seat
 // (18.2): by the command's target and the ids its payload names. A ring's
-// trail covers its routines and its seats as well as the ring itself.
+// trail covers its routines and its seats as well as the ring itself, and an
+// event's the entries added to it, those removed since (13.9) included.
 type auditFilter struct {
 	entries map[string]bool
 	rings   map[string]bool
@@ -371,6 +372,7 @@ func (f auditFilter) matches(e store.Entry) bool {
 	var p struct {
 		Entry string `json:"entry"`
 		ID    string `json:"id"`
+		Event string `json:"event"`
 		Ring  string `json:"ring"`
 		Seat  string `json:"seat"`
 		Both  *struct{ Entry string }
@@ -383,7 +385,7 @@ func (f auditFilter) matches(e store.Entry) bool {
 	}
 	json.Unmarshal(e.Payload, &p)
 	if f.entries != nil {
-		if f.entries[e.Target] || f.entries[p.Entry] || f.entries[p.ID] || f.entries[p.To] || (p.Both != nil && f.entries[p.Both.Entry]) || (p.Move != nil && f.entries[p.Move.To]) ||
+		if f.entries[e.Target] || f.entries[p.Entry] || f.entries[p.ID] || f.entries[p.Event] || f.entries[p.To] || (p.Both != nil && f.entries[p.Both.Entry]) || (p.Move != nil && f.entries[p.Move.To]) ||
 			slices.ContainsFunc(p.Entries, func(id string) bool { return f.entries[id] }) {
 			return true
 		}

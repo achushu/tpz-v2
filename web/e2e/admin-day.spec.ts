@@ -114,7 +114,7 @@ test('organizer: every change on the boards is undone, to the place it had', asy
       await expect(page.getByTestId('entry-actions')).toHaveCount(0);
     });
 
-    // An entry added is withdrawn again: nothing with history is removed (13.5).
+    // An entry added is gone again: it had no history yet (13.9).
     await test.step('an entry added', async () => {
       const detail = await card(page, 'int-ds');
       await detail.getByTestId('entry-add-competitor-search').fill('calloway');
@@ -122,7 +122,7 @@ test('organizer: every change on the boards is undone, to the place it had', asy
       await expect(entry('int-ds/s-101')).not.toHaveClass(/retired/);
       await expect(undo).toHaveText('Undo: entry of Aiden Calloway');
       await undo.click();
-      await expect(entry('int-ds/s-101')).toHaveClass(/retired/);
+      await expect(entry('int-ds/s-101')).toHaveCount(0);
       await expect(undo).toHaveCount(0);
     });
 
@@ -406,6 +406,29 @@ test('organizer: a late competitor is entered in events while being added, undon
     await page.getByTestId('edit-s-301').click();
     await expect(page.getByTestId('form-name')).toBeVisible();
     await expect(page.getByTestId('form-events')).toHaveCount(0);
+
+    // ---- called to the floor since: the undo asks (13.4), and keeps what is used, withdrawn or retired (13.9) ----
+    await page.getByTestId('competitor-form').getByRole('button', { name: 'Close' }).click();
+    await add('Latest Arrival', 'beg-cq-y', 'beg-ds');
+    await page.getByTestId('status-running').click();
+    const ring = await ringTwo(server, browser);
+    await ring.call('Beginner Broadsword', 'Latest Arrival');
+    const undo = page.getByTestId('undo');
+    await undo.click();
+    const asks = page.getByTestId('undo-confirm');
+    await expect(asks).toContainText('on the floor in Ring 2');
+    await asks.getByTestId('confirm-no').click();
+    await expect(row('Latest Arrival').locator('.entered a')).toContainText(['Beginner Broadsword']);
+    await undo.click();
+    await asks.getByTestId('confirm-yes').click();
+    await expect(row('Latest Arrival')).toHaveCount(0);
+    await expect(undo).toHaveText('Undo: adding 李小红');
+    await expect(ring.row('Beginner Broadsword', 'Latest Arrival')).toHaveClass(/withdrawn/);
+    await expect(ring.row('Beginner Changquan Youth', 'Latest Arrival')).toHaveCount(0);
+    await page.getByRole('checkbox', { name: 'show retired' }).check();
+    await expect(row('Latest Arrival')).toHaveClass(/retired/);
+    await expect(page.getByTestId('error')).toHaveCount(0);
+    await ring.close();
   } finally {
     await context.close();
     await server.dispose();
@@ -456,7 +479,10 @@ test('organizer: the board shows how far each event is, when it starts and who w
     const tomorrow = new Date(Date.now() + 24 * 3600e3 - new Date().getTimezoneOffset() * 60e3).toISOString().slice(0, 10);
     const ofRing = (n: number) => page.getByTestId('ring-ring-' + n).getByTestId('ring-start');
     const finishes = (n: number) => page.getByTestId('ring-ring-' + n).getByTestId('ring-finish');
-    await plan(page.getByTestId('competition-start'), 'competition-start-card', tomorrow + 'T09:00');
+    // The competition's is entered with the steps of getting ready (20.16).
+    await page.getByTestId('nav-setup').click();
+    await plan(page.getByTestId('competition-start'), 'getting-ready', tomorrow + 'T09:00');
+    await page.getByTestId('nav-events').click();
     await expect(ofRing(2)).toHaveValue(tomorrow + 'T09:00');
     await expect(start('beg-cq-y')).toHaveText(/^starts 0?9:00.* · \d+ min$/);
     await expect(length).toHaveText(/^ · (\d+ h )?\d+ min$/);
@@ -476,11 +502,19 @@ test('organizer: the board shows how far each event is, when it starts and who w
     await sameOnOperations('ops-planned.png');
     await page.getByTestId('undo').click();
     await expect(page.getByTestId('undo')).toHaveCount(0);
-    await expect(page.getByTestId('competition-start')).toHaveValue('');
     await expect(finish).toHaveCount(0);
+    await page.getByTestId('nav-setup').click();
+    await expect(page.getByTestId('competition-start')).toHaveValue('');
 
     // ---- running, with none planned: from now ----
+    // The card goes at the start, but not with a planned start that is not saved (20.19).
+    await page.getByTestId('competition-start').fill(tomorrow + 'T10:00');
     await page.getByTestId('status-running').click();
+    await expect(page.getByTestId('comp-status')).toHaveText('running');
+    await expect(page.getByTestId('getting-ready')).toHaveAttribute('data-unsaved', 'yes');
+    await page.getByTestId('getting-ready-discard').click();
+    await expect(page.getByTestId('getting-ready')).toHaveCount(0);
+    await page.getByTestId('nav-events').click();
     await expect(finish).toHaveText(/\d/);
     await expect(length).toHaveText(/ left$/);
     await sameOnOperations('ops-running.png');

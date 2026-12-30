@@ -693,7 +693,7 @@ func checkDestinationLayout(p *prep, ringID string, ref RulesetRef, confirm stri
 func Entitled(q DB, req Request, kind string) error {
 	prefix, _, _ := strings.Cut(kind, ".")
 	actor := req.Actor.Kind
-	management := prefix != "ring" || kind == "ring.seats" || kind == "ring.create" || kind == "ring.update" || strings.HasPrefix(kind, "ring.break")
+	management := prefix != "ring" || kind == "ring.seats" || kind == "ring.create" || kind == "ring.update" || kind == "ring.delete" || strings.HasPrefix(kind, "ring.break")
 	switch prefix {
 	case "display":
 		if actor == store.ActorUser {

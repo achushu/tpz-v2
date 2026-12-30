@@ -1,0 +1,6 @@
+# expect: rings[1].name: ring "ring-2": another ring of the file has this name
+format: tpz-competition
+version: 1
+rings:
+  - { key: ring-1, name: "Ring 1" }
+  - { key: ring-2, name: "ring 1" }

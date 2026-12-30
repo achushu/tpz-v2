@@ -335,4 +335,6 @@ its freshness stand, and the page's files are served as the server serves them (
 
 Organizer commands over the WebSocket beyond Phase 5's: `competitor.merge`, `competitor.unmerge`,
 `ring.break`, `ring.break.remove`, `display.mode`, the record commands of design §7, and organizer notices
-(`identify`, `message`, `reload`) to a device.
+(`identify`, `message`, `reload`) to a device. `ring.delete`, `event.delete`, `competitor.delete` and
+`entry.delete`, each with the record's `id`, remove a record that nothing uses, which is how an addition is
+undone (13.9); one that is used is refused with `in-use`.

@@ -81,6 +81,8 @@ func (v *validator) run() {
 		path := fmt.Sprintf("rings[%d]", i)
 		if v.rings[string(r.Key)] {
 			v.add("ring", string(r.Key), path+".key", "record key is used twice")
+		} else if slices.ContainsFunc(v.f.Rings[:i], func(o Ring) bool { return domain.SameRingName(o.Name, r.Name) }) {
+			v.add("ring", string(r.Key), path+".name", "another ring of the file has this name")
 		}
 		v.rings[string(r.Key)] = true
 	}

@@ -785,3 +785,105 @@ func TestNormalize(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// No two rings have one name (13.2), so a file that would give a ring the name
+// of another is told so in the preview, and the rest can still be imported.
+func TestImportRefusesTheNameOfAnotherRing(t *testing.T) {
+	f := newFixture(t)
+	file := func(rings string) string {
+		return "format: tpz-competition\nversion: 1\ncompetition: { name: Names }\nrings:\n" + rings
+	}
+	f.apply(file("  - { key: a, name: East }\n  - { key: b, name: West }\n  - { key: d, name: South }\n"), Options{})
+	p := f.plan(file("  - { key: a, name: North }\n  - { key: b, name: East }\n  - { key: c, name: south }\n"), Options{})
+	var got []string
+	for _, it := range p.Items {
+		if it.Kind == "ring" {
+			got = append(got, it.Key+" "+string(it.Action)+" "+it.Reason)
+		}
+	}
+	// The name that ring a gives up in the same file is free for ring b.
+	if s := strings.Join(got, "|"); s != `a change |b change |c error a ring named "South" already exists` {
+		t.Errorf("rings: %s", s)
+	}
+}
+
+// A retired competitor takes no entry (13.5), and an import leaves them retired:
+// a file that enters one is told so in the preview, whether it lists them or not.
+func TestImportRefusesAnEntryOfARetiredCompetitor(t *testing.T) {
+	f := newFixture(t)
+	const head = "format: tpz-competition\nversion: 1\ncompetition: { name: Retired }\n"
+	const setup = "rings:\n  - { key: r, name: Ring }\nevents:\n  - { key: e, name: Event, ring: r, ruleset: { id: uswu-ten-point, version: 2 } }\n"
+	const competitor = "competitors:\n  - { key: c, name: Late Entry }\n"
+	const entry = "entries:\n  - { key: e/c, event: e, competitor: c }\n"
+	f.apply(head+setup+competitor, Options{})
+	var id string
+	f.read(func(tx *sql.Tx) error { id, _ = domain.IDByKey(tx, "competitors", "c"); return nil })
+	if _, err := f.Model.Do(ctx, f.Store, f.req(), &domain.CompetitorUpdate{ID: id, Status: ptr(domain.StatusRetired)}); err != nil {
+		t.Fatal(err)
+	}
+	for _, src := range []string{head + entry, head + competitor + entry} {
+		p := f.plan(src, Options{})
+		if it := p.Items[len(p.Items)-1]; it.Key != "e/c" || it.Action != Error || it.Reason != `depends on competitor "c", who is retired` {
+			t.Errorf("item %+v", it)
+		}
+	}
+}
+
+// A record that needs one the import leaves retired is told so in the preview,
+// and what the preview does not refuse is accepted when it is applied (2.4).
+func TestImportOfRecordsThatNeedARetiredOne(t *testing.T) {
+	const head = "format: tpz-competition\nversion: 1\ncompetition: { name: Retired }\n"
+	const uswu, iwuf = "{ id: uswu-ten-point, version: 2 }", "{ id: iwuf-2024-ab, version: 2 }"
+	// Somebody new, so that every import has something to apply.
+	const added = "competitors:\n  - { key: n, name: Newcomer }\n"
+	saved := domain.RoutinesHaveInputs
+	defer func() { domain.RoutinesHaveInputs = saved }()
+	domain.RoutinesHaveInputs = func(q domain.DB, eventID string) (bool, error) { return true, nil }
+	for _, c := range []struct{ name, src, want string }{
+		{"a retired ring given the name of another",
+			"rings:\n  - { key: b, name: East }\n" + added + "events:\n  - { key: new, name: New, ring: b, ruleset: " + uswu + " }\n",
+			`ring/b error a ring named "East" already exists|event/new error depends on ring "b", which is retired`},
+		{"an event of a retired ring that the file does not list",
+			added + "events:\n  - { key: new, name: New, ring: b, ruleset: " + uswu + " }\n",
+			`event/new error depends on ring "b", which is retired`},
+		{"an entry of a retired event that the file does not list",
+			added + "entries:\n  - { key: gone/n, event: gone, competitor: n }\n",
+			`entry/gone/n error depends on event "gone", which is retired`},
+		{"an entry of a retired event left alone as a conflict",
+			added + "events:\n  - { key: gone, name: Gone, ring: a, ruleset: " + iwuf + " }\nentries:\n  - { key: gone/n, event: gone, competitor: n }\n",
+			`event/gone conflict changes the ruleset from uswu-ten-point v2 to iwuf-2024-ab v2, but routines in this event have inputs; change it in the organizer app|entry/gone/n error depends on event "gone", which is retired`},
+		{"a retired competitor under another key",
+			added + "  - { key: new, name: Late Entry }\nentries:\n  - { key: e/new, event: e, competitor: new }\n",
+			`competitor/new change |entry/e/new error depends on competitor "new", who is retired`},
+		{"a ring and an event that the file lists, and so reinstates",
+			"rings:\n  - { key: b, name: West }\n" + added + "events:\n  - { key: gone, name: Gone, ring: a, ruleset: " + uswu + " }\n  - { key: new, name: New, ring: b, ruleset: " + uswu + " }\nentries:\n  - { key: gone/n, event: gone, competitor: n }\n",
+			`ring/b change |event/gone change |event/new create |entry/gone/n create `},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.apply(head+"rings:\n  - { key: a, name: East }\n  - { key: b, name: West }\ncompetitors:\n  - { key: old, name: Late Entry }\n"+
+				"events:\n  - { key: e, name: Event, ring: a, ruleset: "+uswu+" }\n  - { key: gone, name: Gone, ring: a, ruleset: "+uswu+" }\n", Options{})
+			id := func(table, key string) string {
+				var id string
+				f.read(func(tx *sql.Tx) (err error) { id, err = domain.IDByKey(tx, table, key); return err })
+				return id
+			}
+			f.Do(domaintest.Organizer, &domain.RingUpdate{ID: id("rings", "b"), Status: ptr(domain.StatusRetired)})
+			f.Do(domaintest.Organizer, &domain.EventUpdate{ID: id("events", "gone"), Status: ptr(domain.StatusRetired)})
+			f.Do(domaintest.Organizer, &domain.CompetitorUpdate{ID: id("competitors", "old"), Status: ptr(domain.StatusRetired)})
+			p, _ := f.apply(head+c.src, Options{ContinueWithErrors: true, Resolutions: map[string]Resolution{"competitor/new": Same}})
+			var got []string
+			for _, it := range p.Items {
+				if it.Kind != "competition" && it.Key != "n" {
+					got = append(got, fmt.Sprintf("%s/%s %s %s", it.Kind, it.Key, it.Action, it.Reason))
+				}
+			}
+			if s := strings.Join(got, "|"); s != c.want {
+				t.Errorf("preview: %s\nwant: %s", s, c.want)
+			}
+			if id("competitors", "n") == "" {
+				t.Error("the rest was not imported")
+			}
+		})
+	}
+}

@@ -8,6 +8,8 @@
 package importer
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -167,9 +169,9 @@ type planner struct {
 	p        *Preview
 	// problems from validation per "<kind>/<key>".
 	problems map[string][]string
-	// imported records per "<kind>/<key>": true when the record will exist
-	// after the import (existing, or created by it).
-	available map[string]bool
+	// statuses of the file's rings, competitors and events after the import,
+	// per "<kind>/<key>". One that is not imported has none (see lacking).
+	statuses  map[string]string
 	labels    map[string][]string // existing labels per category
 	newLabels map[string]map[string]bool
 }
@@ -182,7 +184,7 @@ func (pl *planner) add(it Item) {
 }
 
 func (pl *planner) run() error {
-	pl.available = map[string]bool{}
+	pl.statuses = map[string]string{}
 	pl.newLabels = map[string]map[string]bool{}
 	var err error
 	if pl.labels, err = domain.GetLabels(pl.q); err != nil {
@@ -343,6 +345,12 @@ func (pl *planner) invalid(kind, key, name string) (Item, bool) {
 }
 
 func (pl *planner) rings() error {
+	// The rings as they are once the file's rings so far are applied, for
+	// their names: no two rings have one (13.2).
+	rings, err := domain.ListRings(pl.q)
+	if err != nil {
+		return err
+	}
 	prevKey := ""
 	for _, r := range pl.f.Rings {
 		key := string(r.Key)
@@ -354,7 +362,15 @@ func (pl *planner) rings() error {
 		if err != nil {
 			return err
 		}
-		pl.available["ring/"+key] = true
+		if err := domain.RingNameFree(rings, r.Name, id); err != nil {
+			rej, ok := domain.IsRejection(err)
+			if !ok {
+				return err
+			}
+			pl.add(Item{Kind: "ring", Key: key, Name: r.Name, Action: Error, Reason: rej.Message})
+			continue
+		}
+		pl.statuses["ring/"+key] = domain.StatusActive
 		if id == "" {
 			pl.add(Item{Kind: "ring", Key: key, Name: r.Name, Action: Create,
 				Changes: []FieldChange{{Field: "name", To: r.Name}},
@@ -362,10 +378,9 @@ func (pl *planner) rings() error {
 			prevKey = key
 			continue
 		}
-		cur, err := domain.GetRing(pl.q, id)
-		if err != nil {
-			return err
-		}
+		at := slices.IndexFunc(rings, func(x domain.Ring) bool { return x.ID == id })
+		cur := rings[at]
+		rings[at].Name = r.Name
 		upd := &domain.RingUpdate{ID: id}
 		var changes []FieldChange
 		if cur.Name != r.Name {
@@ -440,8 +455,8 @@ func (pl *planner) competitors() error {
 		for cat, v := range c.Labels() {
 			pl.useLabel(cat, v)
 		}
-		pl.available["competitor/"+key] = true
 		if id == "" {
+			pl.statuses["competitor/"+key] = domain.StatusActive
 			pl.add(Item{Kind: "competitor", Key: key, Name: c.Name, Action: Create,
 				Changes: competitorFields(domain.Competitor{}, c, true),
 				cmd: &domain.CompetitorCreate{Key: key, Name: c.Name, Bib: string(c.Bib), Team: c.Team, Gender: c.Gender,
@@ -452,6 +467,8 @@ func (pl *planner) competitors() error {
 		if err != nil {
 			return err
 		}
+		// One retired stays so, as after a merge, and takes no entry.
+		pl.statuses["competitor/"+key] = cur.Status
 		changes := competitorFields(*cur, c, false)
 		upd := &domain.CompetitorUpdate{ID: id}
 		for _, ch := range changes {
@@ -538,15 +555,11 @@ func (pl *planner) events() error {
 			continue
 		}
 		ringKey := string(e.Ring)
-		if !pl.available["ring/"+ringKey] {
-			// Validation found the ring; it must be an existing one unless its
-			// own import failed.
-			if exists, err := domain.IDByKey(pl.q, "rings", ringKey); err != nil {
-				return err
-			} else if exists == "" {
-				pl.add(Item{Kind: "event", Key: key, Name: e.Name, Action: Error, Reason: fmt.Sprintf("depends on ring %q, which is not imported", ringKey)})
-				continue
-			}
+		if reason, err := pl.lacking("ring", ringKey); err != nil {
+			return err
+		} else if reason != "" {
+			pl.add(Item{Kind: "event", Key: key, Name: e.Name, Action: Error, Reason: reason})
+			continue
 		}
 		for cat, v := range e.Labels {
 			pl.useLabel(cat, v)
@@ -571,14 +584,13 @@ func (pl *planner) events() error {
 			if e.Pairing != nil {
 				changes = append(changes, FieldChange{Field: "pairing", To: fmt.Sprint(*e.Pairing)})
 			}
-			pl.available["event/"+key] = true
+			pl.statuses["event/"+key] = domain.StatusActive
 			pl.add(Item{Kind: "event", Key: key, Name: e.Name, Action: Create, Changes: changes,
 				cmd: &domain.EventCreate{Key: key, Name: e.Name, RingKey: ringKey, Ruleset: e.Ruleset, Style: e.Style,
 					Labels: copyLabels(e.Labels), PairingAllowed: e.Pairing, Place: place}})
 			ro.anchor = key
 			continue
 		}
-		pl.available["event/"+key] = true
 		cur, err := domain.GetEvent(pl.q, id)
 		if err != nil {
 			return err
@@ -652,6 +664,7 @@ func (pl *planner) events() error {
 				continue
 			}
 		}
+		pl.statuses["event/"+key] = domain.StatusActive
 		pl.finishUpdate(Item{Kind: "event", Key: key, Name: e.Name, existing: id}, changes, upd)
 		ro.left(key, cur.Order, stays)
 		ro.anchor = key
@@ -724,8 +737,15 @@ func (pl *planner) entries() error {
 			continue
 		}
 		eventKey, compKey := string(en.Event), string(en.Competitor)
-		if dep, missing := pl.missingDependency(eventKey, compKey); missing {
-			pl.add(Item{Kind: "entry", Key: key, Name: key, Action: Error, Reason: dep})
+		reason, err := pl.lacking("event", eventKey)
+		if err == nil && reason == "" {
+			reason, err = pl.lacking("competitor", compKey)
+		}
+		if err != nil {
+			return err
+		}
+		if reason != "" {
+			pl.add(Item{Kind: "entry", Key: key, Name: key, Action: Error, Reason: reason})
 			continue
 		}
 		id, err := domain.IDByKey(pl.q, "entries", key)
@@ -881,19 +901,27 @@ func orderChange(p *domain.Place) []FieldChange {
 	}
 }
 
-// missingDependency says whether an entry's event or competitor will not be
-// there after the import.
-func (pl *planner) missingDependency(eventKey, compKey string) (string, bool) {
-	for _, dep := range []struct{ kind, table, key string }{{"event", "events", eventKey}, {"competitor", "competitors", compKey}} {
-		if pl.available[dep.kind+"/"+dep.key] {
-			continue
-		}
-		id, err := domain.IDByKey(pl.q, dep.table, dep.key)
-		if err != nil || id == "" {
-			return fmt.Sprintf("depends on %s %q, which is not imported", dep.kind, dep.key), true
+// lacking says why a record cannot have the ring, event or competitor it
+// names: it will not be there after the import, or be there but retired,
+// which takes no event or entry (13.2, 13.5). It is empty for one that will be
+// there and active. One that the file does not list, or whose own import
+// failed, stays as it is in the competition.
+func (pl *planner) lacking(kind, key string) (string, error) {
+	status, imported := pl.statuses[kind+"/"+key]
+	if !imported {
+		if err := pl.q.QueryRow("SELECT status FROM "+kind+"s WHERE key=?", key).Scan(&status); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return "", err
 		}
 	}
-	return "", false
+	switch {
+	case status == domain.StatusActive:
+		return "", nil
+	case status == "":
+		return fmt.Sprintf("depends on %s %q, which is not imported", kind, key), nil
+	case kind == "competitor":
+		return fmt.Sprintf("depends on competitor %q, who is retired", key), nil
+	}
+	return fmt.Sprintf("depends on %s %q, which is retired", kind, key), nil
 }
 
 func joinDeclared(sections []string) string {

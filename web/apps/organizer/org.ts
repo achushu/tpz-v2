@@ -12,8 +12,8 @@ import type { CompetitorRecord, GuideGroup, ManageView, OpsView } from '../../sh
 import type { ResultsView } from '../../shared/results';
 import { appVersion, bearer, download as downloadFile, sessionToken, setSessionToken, storageKey, wsURL } from '../../shared/net';
 
-/** One command of an undo. */
-export interface Step { kind: string; target: string; payload: Record<string, unknown> }
+/** One command of an undo. `or` is sent in its place when the server answers that the record it would remove is used. */
+export interface Step { kind: string; target: string; payload: Record<string, unknown>; or?: Step }
 
 /** What takes a change back (13.9): its compensating commands, in the order they are sent. */
 export interface Undo { label: string; steps: Step[] }
@@ -175,7 +175,11 @@ export async function send(kind: string, target: string, payload: unknown, undo?
 /** Sends a command as `send` does, and shows a rejection as the page's error. */
 export async function command(kind: string, target: string, payload: unknown, undo?: Undo): Promise<Answer> {
   const before = state.get().error;
-  const a = await send(kind, target, payload, undo);
+  return shown(await send(kind, target, payload, undo), before);
+}
+
+/** Shows what became of a command: a rejection as the page's error, which was `before` when it was sent. */
+function shown(a: Answer, before: string): Answer {
   // An error raised since this was sent belongs to something later, and stays.
   if (a.accepted) state.update((s) => ({ ...s, error: s.error === before ? '' : s.error }));
   else if (a.code !== 'needs-confirmation') showError(rejection(a));
@@ -187,14 +191,21 @@ export function offerUndo(undo: Undo): void { state.update((s) => ({ ...s, undo:
 
 /**
  * Creates a record and returns its identifier, which the server assigns, or ''
- * when it was refused. With `undo` as its label the record can be taken back:
- * an entry is withdrawn, anything else retired, since nothing is deleted (13.5).
+ * when it was refused. With `undo` as its label the record can be taken back.
  */
 export async function create(kind: string, payload: Record<string, unknown>, undo?: string): Promise<string> {
   const a = await command(kind, '', payload);
   const id = a.accepted && a.details ? (a.details as { target?: string }).target || '' : '';
-  if (id && undo) offerUndo({ label: undo, steps: [{ kind: kind.replace('.create', '.update'), target: id, payload: { id, status: kind === 'entry.create' ? 'withdrawn' : 'retired' } }] });
+  if (id && undo) offerUndo({ label: undo, steps: [takeBack(kind.replace('.create', '') as Added, id)] });
   return id;
+}
+
+type Added = 'ring' | 'event' | 'competitor' | 'entry';
+
+/** The step that takes an added record back (13.9): it is removed, or, used since, an entry is withdrawn and anything else retired. */
+export function takeBack(record: Added, id: string): Step {
+  return { kind: record + '.delete', target: id, payload: { id },
+    or: { kind: record + '.update', target: id, payload: { id, status: record === 'entry' ? 'withdrawn' : 'retired' } } };
 }
 
 /** Sets settings of the competition, from the card they are edited in. */
@@ -208,14 +219,18 @@ export function saveSettings(patch: Record<string, unknown>, undo?: Undo): Promi
  * what is left of the undo stays the latest; `agreed` names the questions the
  * organizer said yes to, by the field each is about, so that one of many like
  * commands is asked about once. What to do with a routine's inputs (3.6) has no
- * yes, and an undo discards none: it is refused.
+ * yes, and an undo discards none: it is refused. A record that turns out to be
+ * used is not removed but retired or withdrawn, and that refusal is not shown.
  */
 export async function undoLast(agreed: string[] = []): Promise<void> {
   const u = state.get().undo[state.get().undo.length - 1];
   if (!u) return;
   state.update((s) => ({ ...s, undo: s.undo.slice(0, -1), undoAsks: null }));
-  for (const [n, step] of u.steps.entries()) {
-    let a = await command(step.kind, step.target, step.payload);
+  for (const [n, first] of u.steps.entries()) {
+    const before = state.get().error;
+    let step = first;
+    let a = await send(step.kind, step.target, step.payload);
+    if (a.code === 'in-use' && step.or) { step = step.or; a = await command(step.kind, step.target, step.payload); } else shown(a, before);
     const about = a.field || '';
     if (a.code === 'needs-confirmation' && agreed.includes(about)) a = await command(step.kind, step.target, { ...step.payload, confirm: 'confirmed' });
     if (a.accepted) continue;
@@ -328,6 +343,16 @@ export function entryKey(event: { key: string }, competitor: { key: string }): s
   const key = event.key + '/' + competitor.key;
   const m = state.get().manage;
   return ((m && m.events) || []).some((o) => (o.entries || []).some((x) => x.key === key)) ? '' : key;
+}
+
+/**
+ * The key of a new record, made from its name. One already used, by a retired
+ * record too, is left to the server to replace.
+ */
+export function newKey(among: 'rings' | 'events' | 'competitors', name: string): string {
+  const key = slug(name);
+  const m = state.get().manage;
+  return ((m && m[among]) || [] as { key: string }[]).some((x) => x.key === key) ? '' : key;
 }
 
 /** Enters a competitor in an event, last in its order (13.1). */

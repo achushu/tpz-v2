@@ -84,6 +84,8 @@ interface Held { drafts: Record<string, { value: Value; from: Value }>; elsewher
  */
 function validValue(f: CardField, v: Value): boolean {
   if (f.required) return String(v).trim() !== '';
+  // A date box takes a year of more than four digits, which is no date; an empty one clears it.
+  if (f.instant) return !v || !isNaN(new Date(String(v)).getTime());
   if (!f.figure) return true;
   const n = Number(v);
   return String(v).trim() !== '' && isFinite(n) && n >= f.figure.min && (f.figure.max === undefined || n <= f.figure.max) && (!f.figure.whole || n % 1 === 0);
@@ -156,7 +158,8 @@ export function useCard(id: string, title: string, fields: Fields | ((draft: (ke
     h.sending = {};
     for (const key of changed) h.sending[key] = values[key];
     again();
-    const o = await save(changed, values);
+    let o: Outcome;
+    try { o = await save(changed, values); } catch (e) { o = { saved: [], refused: String(e) }; }
     h.sending = null;
     for (const key of o.saved) {
       const d = h.drafts[key];

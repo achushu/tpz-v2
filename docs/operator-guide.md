@@ -76,19 +76,22 @@ every event still to come, and results already published stay. An entry can also
 row in the event, or taken to another event with **Move to…** there, until it has its first score. A late
 competitor is entered in events, ticked in the form, as they are added; one already on the roster with
 **Enter in…** in their card, which takes effect as the event is chosen. A competitor entered twice is merged
-into the other from its card. What is typed in the card is kept only with **Save**.
+into the other from its card. To bring back one who was merged or retired, tick **show retired / withdrawn** and
+press **Reinstate** in their card; their withdrawn entries are reinstated one by one, and those a merge moved
+stay with the other competitor. What is typed in the card is kept only with **Save**.
 
 A change that touches a ring's current routine asks for confirmation and is told to
 that ring's head judge. If the current competitor is withdrawn or goes to another ring, the head
 judge's *Next* goes on from where the ring stood. Every change on these boards has an **Undo** in the
 header, which puts what was moved back where it was; only a ruleset change that discarded inputs has
-none. Changes appear on the devices without any action by the judges.
+none. Undoing an addition removes what was added, or retires or withdraws it if it has been used since. Changes appear on the devices without any action by the judges.
 
 An event's row on the board says how far it is: upcoming, on the floor, how many of its results are
 published, or done. It also shows when the event is estimated to start and how long it takes, and each ring
 when it finishes, so that a move shows at once whether it balances the rings. Before the day, enter a
-**Planned start** at the top of the page to see times; a ring that starts at another hour is given its own, and
-clearing that gives it the competition's again. Without a planned start the page shows only how long each event
+**Planned start** under *Getting ready* on the *Competition* page to see times; a ring that starts at another
+hour is given its own on its card, and clearing that gives it the competition's again. Once the competition is
+started, only the rings' can be changed. Without a planned start the page shows only how long each event
 and ring takes, until the competition starts. A ring that has begun, or whose planned start has passed, is
 counted from now.
 
@@ -173,8 +176,9 @@ back.
   force; *Discard* puts it back. A message at the bottom of the screen says that it was saved, or why not. If
   somebody else changes what you are editing, your change is kept and the message gives the other value. The page
   asks before you leave a card that is not saved.
-- **The settings of the whole competition** are on the *Settings* page. Planned starts, the timing
-  estimates and the all-around are on their own pages, *Events & rings*, *Timing* and *Results*.
+- **The settings of the whole competition** are on the *Settings* page. The competition's
+  planned start is under *Getting ready* on the *Competition* page, a ring's on its card on *Events & rings*, and
+  the timing estimates and the all-around are on *Timing* and *Results*.
 - **What waits for you** is counted on the tabs: open alerts on *Operations*, ties to resolve on
   *Results*, seats to configure on *Seats & layouts*.
 

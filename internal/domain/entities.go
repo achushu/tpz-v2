@@ -16,7 +16,8 @@ const (
 	StatusPaused   = "paused"
 	StatusFinished = "finished"
 
-	// Rings and events are retired, never deleted (13.2, design §7).
+	// Rings, events and competitors are retired; one nothing uses is removed
+	// when its addition is undone (13.2, 13.9, design §7).
 	StatusActive  = "active"
 	StatusRetired = "retired"
 
