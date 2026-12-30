@@ -5,6 +5,7 @@ import { Button, Confirm, ConnectionBadge, LanguageSwitch, Modal, NoticeArea } f
 import { keepPlace } from './address';
 import { api, clearError, command, dismissNote, keepChange, leave, leaving, notes, online, openAlerts, pendingTies, state, sync, undoLast, unsaved } from './org';
 import type { Undo } from './org';
+import { announceReadiness } from './readiness';
 import { SetupPage } from './pages/setup';
 import { RosterPage } from './pages/roster';
 import { EventsPage } from './pages/events';
@@ -225,7 +226,7 @@ function LeaveDialog() {
   );
 }
 
-/** What the application says of the cards (20.19), in the look of the notices it stands above. */
+/** What the application says of the cards (20.19) and of the readiness check (19.12), in the look of the notices it stands above. */
 function Notes() {
   const list = useStore(notes);
   return (
@@ -233,6 +234,7 @@ function Notes() {
       {list.map((n) => (
         <div class={'notice ' + n.severity} key={n.id} data-testid={'note-' + n.id}>
           <span class="text">{n.text}</span>
+          {n.link ? <a href={n.link.href} data-testid="note-link">{n.link.text}</a> : null}
           <Button onClick={() => dismissNote(n.id)} testid="note-dismiss">{t('notice.dismiss')}</Button>
         </div>
       ))}
@@ -248,21 +250,28 @@ function badge(n: number, title: string): { text: string; title: string } | unde
 /**
  * The competition's status and the commands that change it (19.10), in the
  * header so that they are at hand on every page and stand in one place.
- * Pausing and resuming are undone by each other; finishing asks first.
+ * Pausing and resuming are undone by each other; finishing asks first. When
+ * judging starts or goes on, what the readiness check does not pass is said
+ * (19.12), for as long as the competition runs.
  */
 function StatusControls(props: { status: string; live: boolean }) {
   const [finishing, setFinishing] = useState(false);
-  const set = (status: string) => void command('competition.status', 'competition', { status });
+  const set = async (status: string) => {
+    const a = await command('competition.status', 'competition', { status });
+    if (a.accepted && status === 'running') void announceReadiness();
+  };
   const status = props.status;
+  // Not dismissed for `running`: the view that says so can come after the notice.
+  useEffect(() => { if (status !== 'running') dismissNote('readiness'); }, [status]);
   return (
     <span class="org-status" data-status={status}>
       <span class="status-name" data-testid="comp-status">{textOr('org.status.name.' + status, status)}</span>
-      {status !== 'running' ? <Button disabled={!props.live} onClick={() => set('running')} testid="status-running">{t(status === 'setup' ? 'org.status.start' : 'org.setup.resume')}</Button> : null}
-      {status === 'running' ? <Button disabled={!props.live} onClick={() => set('paused')} testid="status-paused">{t('org.setup.pause')}</Button> : null}
+      {status !== 'running' ? <Button disabled={!props.live} onClick={() => void set('running')} testid="status-running">{t(status === 'setup' ? 'org.status.start' : 'org.setup.resume')}</Button> : null}
+      {status === 'running' ? <Button disabled={!props.live} onClick={() => void set('paused')} testid="status-paused">{t('org.setup.pause')}</Button> : null}
       {status !== 'finished' && status !== 'setup' ? <Button disabled={!props.live} onClick={() => setFinishing(true)} testid="status-finished">{t('org.setup.finish')}</Button> : null}
       {finishing ? (
         <Confirm title={t('org.status.finish.title')} text={t('org.status.finish.text')} yes={t('org.setup.finish')} testid="finish-confirm"
-          onYes={() => { setFinishing(false); set('finished'); }} onNo={() => setFinishing(false)} />
+          onYes={() => { setFinishing(false); void set('finished'); }} onNo={() => setFinishing(false)} />
       ) : null}
     </span>
   );

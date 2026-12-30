@@ -131,8 +131,8 @@ window.addEventListener('beforeunload', (e) => {
   e.returnValue = '';
 });
 
-/** A notification of the application's own at the bottom of the screen: a save made, a save not made, a field changed elsewhere. */
-export interface Note { id: string; severity: 'info' | 'warning'; text: string }
+/** A notification of the application's own at the bottom of the screen: a save made, a save not made, a field changed elsewhere, what the readiness check found. `link` leads to the page where it is dealt with. */
+export interface Note { id: string; severity: 'info' | 'warning'; text: string; link?: { href: string; text: string } }
 
 export const notes = new Store<Note[]>([]);
 

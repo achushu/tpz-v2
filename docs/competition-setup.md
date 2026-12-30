@@ -160,8 +160,8 @@ this, so the machine is what has to be kept from others, on the day and afterwar
 
 Do the setup with the real devices, seat every one, run one routine per ring, and leave the system
 running overnight paused, as [rehearsal.md](rehearsal.md) describes. In the morning the devices
-reconnect by themselves within seconds of being woken. After **Resume**, open **Operations → Readiness** and
-look it through.
+reconnect by themselves within seconds of being woken. After **Resume**, a notice says how much of the
+readiness check does not pass, and **Readiness** in it opens the list.
 
 ## Updating the program
 

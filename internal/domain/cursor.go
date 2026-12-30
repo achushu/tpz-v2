@@ -483,24 +483,29 @@ func leftBehind(q DB, order []OrderedEntry, cur *Cursor, current []string) ([]Or
 
 // NextEvent is the event a ring is at or comes to: that of the first entry in
 // running order that is current or whose routine is unpublished, nil when the
-// ring has none. The readiness check asks it for the seats the event's layout
-// needs (19.11). The states are the order's, read once for the ring, not once
-// for each routine the ring has behind it.
-func NextEvent(q DB, ringID string) (*Event, error) {
+// ring has none. completed says that the ring has entries and all of them are
+// published, the current one too: that one stays current, and next, until the
+// ring moves on. The readiness check asks for both, the event for the seats
+// its layout needs (19.11). The states are the order's, read once for the
+// ring, not once for each routine the ring has behind it.
+func NextEvent(q DB, ringID string) (next *Event, completed bool, err error) {
 	order, err := RunningOrder(q, ringID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	cur, err := GetCursor(q, ringID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
+	completed = len(order) > 0
 	for i := range order {
-		if order[i].Entry.ID == cur.EntryID || order[i].State != RoutinePublished {
-			return &order[i].Event, nil
+		published := order[i].State == RoutinePublished
+		if next == nil && (!published || order[i].Entry.ID == cur.EntryID) {
+			next = &order[i].Event
 		}
+		completed = completed && published
 	}
-	return nil, nil
+	return next, completed, nil
 }
 
 func (c *RingNext) Kind() string   { return "ring.next" }

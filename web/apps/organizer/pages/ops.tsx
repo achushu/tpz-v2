@@ -6,12 +6,12 @@
 // ring finish, its breaks and its schedule (26.1, 26.7). Pause and resume
 // are in the header, on every page; the health thresholds are on the Settings
 // page.
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { t, textOr } from '../../../shared/i18n';
 import { useDraft, useStore } from '../../../shared/store';
 import { Button, seatLabel } from '../../../shared/ui';
 import type { Alert, Device, HealthStatus, OpsRing, RingEstimate } from '../../../shared/orgtypes';
-import { ago, api, command, deviceLabel, openAlerts as countOpen, state, sync } from '../org';
+import { ago, api, command, deviceLabel, dismissNote, notes, openAlerts as countOpen, state, sync } from '../org';
 import { useReadiness, worstOf } from '../readiness';
 import { ReleaseSeat, SeatAssign } from '../assign';
 import { RelayList } from '../relays';
@@ -290,6 +290,10 @@ function AlertList(props: { alerts: Alert[]; rings: OpsRing[] }) {
 
 function ReadinessPanel(props: { rings: OpsRing[] }) {
   const [rep, load] = useReadiness(5000);
+  // The notice of what does not pass leads here (19.12), so none stands beside
+  // the list, one that comes while it is open included.
+  useStore(notes);
+  useEffect(() => dismissNote('readiness'));
   const [ring, setRing] = useState('');
   const items = (rep && rep.items || []).filter((i) => !ring || !i.ring || i.ring === ring);
   const worst = worstOf(items);

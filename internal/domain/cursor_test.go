@@ -288,39 +288,40 @@ func TestNextDoesNotAskForEachEntryPassed(t *testing.T) {
 // TestNextEvent (19.11): the event a ring is at is that of its first entry
 // that is current or unpublished, and finding it asks no more of a ring with
 // more routines behind it. The readiness check, asked every few seconds,
-// asked once for each of them: some two thousand queries by the evening.
+// asked once for each of them: some two thousand queries by the evening. The
+// ring is completed when every routine is published, whatever is current.
 func TestNextEvent(t *testing.T) {
 	r := newRing(t)
-	next := func() (event string, asked int) {
+	next := func() (event string, completed bool, asked int) {
 		t.Helper()
 		r.read(func(tx *sql.Tx) error {
 			q := &countingDB{DB: tx}
-			ev, err := NextEvent(q, r.ring)
+			ev, done, err := NextEvent(q, r.ring)
 			if err != nil {
 				return err
 			}
 			if ev != nil {
 				event = ev.ID
 			}
-			asked = q.asked
+			completed, asked = done, q.asked
 			return nil
 		})
-		return event, asked
+		return event, completed, asked
 	}
-	event, before := next()
-	if event != r.iw {
-		t.Fatalf("a ring that has not begun is at %s, want its first event", event)
+	event, completed, before := next()
+	if event != r.iw || completed {
+		t.Fatalf("a ring that has not begun is at %s (completed %v), want its first event", event, completed)
 	}
 	// An unpublished routine before the current one still names its event.
 	r.goTo(r.entries["d"])
 	r.setState(r.entries["a"], RoutinePublished)
-	if event, _ := next(); event != r.iw {
+	if event, _, _ := next(); event != r.iw {
 		t.Errorf("with b and c to come the ring is at %s, want the first event", event)
 	}
 	for _, l := range []string{"b", "c"} {
 		r.setState(r.entries[l], RoutinePublished)
 	}
-	event, after := next()
+	event, _, after := next()
 	if event != r.us {
 		t.Errorf("with the first event published the ring is at %s, want the second", event)
 	}
@@ -330,9 +331,12 @@ func TestNextEvent(t *testing.T) {
 	// The current entry's event, though its routine is published; and none
 	// when the ring has nothing current and nothing left.
 	r.setState(r.entries["d"], RoutinePublished)
+	if event, completed, _ := next(); event != r.us || completed {
+		t.Errorf("with the current routine published and one to come the ring is at %s (completed %v), want the second event", event, completed)
+	}
 	r.setState(r.entries["e"], RoutinePublished)
-	if event, _ := next(); event != r.us {
-		t.Errorf("with every routine published the ring is at %s, want its current entry's event", event)
+	if event, completed, _ := next(); event != r.us || !completed {
+		t.Errorf("with every routine published the ring is at %s (completed %v), want its current entry's event, completed", event, completed)
 	}
 	if _, err := r.s.Transact(ctx, func(tx *store.Tx) error {
 		_, err := tx.Exec("DELETE FROM cursors WHERE ring_id=?", r.ring)
@@ -340,8 +344,8 @@ func TestNextEvent(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if event, _ := next(); event != "" {
-		t.Errorf("a ring with nothing left is at %s", event)
+	if event, completed, _ := next(); event != "" || !completed {
+		t.Errorf("a ring with nothing left is at %s (completed %v), want no event, completed", event, completed)
 	}
 }
 

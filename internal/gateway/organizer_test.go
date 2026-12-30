@@ -269,6 +269,103 @@ func TestReadinessCoversTheRingsDisplay(t *testing.T) {
 	wait(health.Warn, "no display")
 }
 
+// readinessOf asks for the readiness check and returns a ring's items, by
+// their subject.
+func (ts *testServer) readinessOf(c *httpClient, ring string) map[string]health.Item {
+	ts.t.Helper()
+	var rep health.Report
+	if code := c.getJSON("/api/ops/readiness", &rep); code != 200 {
+		ts.t.Fatalf("readiness %d", code)
+	}
+	items := map[string]health.Item{}
+	for _, i := range rep.Items {
+		if i.Ring == ring {
+			items[i.Subject] = i
+		}
+	}
+	return items
+}
+
+// TestReadinessRatesASeatedDeviceAnew (19.4, 19.12): a rating made while the
+// competition is paused overlooks a page in the background, and stood until
+// the device's next heartbeat or the next tick. The check asked for as judging
+// goes on passed the seat.
+func TestReadinessRatesASeatedDeviceAnew(t *testing.T) {
+	ts := newTestServer(t)
+	c := &httpClient{t: t, base: ts.http.URL, token: ts.organizerToken()}
+	ts.Do(organizer, &domain.CompetitionStatus{Status: domain.StatusRunning})
+	head := dial(t, ts)
+	device := head.hello("Laptop").Device.ID
+	if ans := head.command("seat.claim", "", domain.SeatClaim{Seat: ts.seats["Head judge"].ID}); !ans.Accepted {
+		t.Fatalf("claim %+v", ans)
+	}
+	recorded := func(visible bool) {
+		t.Helper()
+		head.heartbeat(health.Figures{Visible: visible})
+		st := ts.statusWhen(device, func(st health.Status) bool { return st.Last != nil && st.Last.Visible == visible })
+		if st.Last == nil || st.Last.Visible != visible {
+			t.Fatalf("the heartbeat was not recorded: %+v", st)
+		}
+	}
+	seat := func() health.Item {
+		t.Helper()
+		return ts.readinessOf(c, ts.ring)["Head judge"]
+	}
+	recorded(true)
+	if i := seat(); i.Verdict != health.Pass {
+		t.Fatalf("a device in front: %+v", i)
+	}
+	ts.Do(organizer, &domain.CompetitionStatus{Status: domain.StatusPaused})
+	recorded(false)
+	if i := seat(); i.Verdict != health.Pass {
+		t.Errorf("in the background during a pause: %+v", i)
+	}
+	ts.Do(organizer, &domain.CompetitionStatus{Status: domain.StatusRunning})
+	if i := seat(); i.Verdict != health.Fail || !strings.Contains(i.Detail, "background") {
+		t.Errorf("in the background as judging goes on: %+v", i)
+	}
+}
+
+// TestReadinessPassesACompletedRing (19.11): a ring whose routines are all
+// published has nothing left to judge, so its empty seats and missing display
+// are no faults; until the last is published, and once one is reopened, they
+// are. A ring without entries is not completed.
+func TestReadinessPassesACompletedRing(t *testing.T) {
+	ts := newTestServer(t)
+	c := &httpClient{t: t, base: ts.http.URL, token: ts.organizerToken()}
+	failing := func(when string) {
+		t.Helper()
+		if items := ts.readinessOf(c, ts.ring); items["Head judge"].Verdict != health.Fail {
+			t.Errorf("%s the empty seats are not failures: %+v", when, items)
+		}
+	}
+	failing("before the first routine")
+	for i, entry := range ts.entries {
+		next := &domain.RingNext{}
+		next.Ring = ts.ring
+		if i > 0 {
+			next.Expect = ts.entries[i-1]
+		}
+		ts.Do(ts.headActor(), next)
+		ts.publishCurrent(entry, "8.00", "8.50", "8.50", "8.50", "9.00")
+		if i < len(ts.entries)-1 {
+			failing("with routines to come")
+		}
+	}
+	items := ts.readinessOf(c, ts.ring)
+	if len(items) != 1 || items["events"].Verdict != health.Pass {
+		t.Errorf("a completed ring: %+v, want one item, passed", items)
+	}
+	ts.Do(ts.headActor(), &domain.Reopen{Entry: ts.entries[len(ts.entries)-1], Reason: "a wrong score"})
+	failing("with a routine reopened")
+
+	empty := &domain.RingCreate{Key: "ring-2", Name: "Ring 2"}
+	ts.Do(organizer, empty)
+	if i := ts.readinessOf(c, empty.ID)["events"]; i.Verdict != health.Warn || !strings.Contains(i.Detail, "no entries") {
+		t.Errorf("a ring without entries: %+v", i)
+	}
+}
+
 // stuckChecks are a server's checks with a backup location that does not
 // answer until it is released.
 type stuckChecks struct {

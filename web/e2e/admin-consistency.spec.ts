@@ -276,6 +276,8 @@ test('organizer: the cards of the events board', async ({ browser }) => {
 
     // ---- a question answered no: nothing is sent and nothing is said ----
     await page.getByTestId('status-running').click();
+    // Nobody is seated, and the start says so (19.12).
+    await page.getByTestId('note-readiness').getByTestId('note-dismiss').click();
     const ring = (await joinInfo(server.url)).rings.find((r) => r.name === 'Ring 1')!;
     const head = await device(browser, 'head', laptop, `${server.url}/head?ring=${ring.id}&seat=${ring.seats.find((x) => x.label === 'Head judge')!.id}`);
     try {

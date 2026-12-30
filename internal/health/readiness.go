@@ -176,7 +176,8 @@ func ServerItems(checks ServerChecks) []Item {
 
 // Readiness computes the check (19.11): the server's items, which ServerItems
 // gave, then for each active ring the seats its next event's layout needs, the
-// state of every seated device and that of the ring's display. Checking a ring
+// state of every seated device and that of the ring's display. A completed
+// ring, whose entries are all published, is one passed item. Checking a ring
 // is the organizer's; a head judge's part is the "Ready?" answer, shown per
 // seat. It is asked every few seconds while the organizer's operations page
 // is open, so what it reads of a ring does not grow with the day.
@@ -199,12 +200,16 @@ func (m *Monitor) Readiness(q domain.DB, model *domain.Model, server []Item, con
 		if r.Status != domain.StatusActive {
 			continue
 		}
-		seats, err := domain.ListSeats(q, r.ID)
+		// The next event: the current one, or the first with an unpublished entry.
+		next, completed, err := domain.NextEvent(q, r.ID)
 		if err != nil {
 			return nil, err
 		}
-		// The next event: the current one, or the first with an unpublished entry.
-		next, err := domain.NextEvent(q, r.ID)
+		if completed {
+			add(r.ID, "events", Pass, "every routine is published: nothing left to judge")
+			continue
+		}
+		seats, err := domain.ListSeats(q, r.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -223,7 +228,7 @@ func (m *Monitor) Readiness(q domain.DB, model *domain.Model, server []Item, con
 				}
 			}
 		} else {
-			add(r.ID, "events", Warn, "no unpublished entries: nothing to run")
+			add(r.ID, "events", Warn, "no entries: nothing to run")
 		}
 		for _, s := range seats {
 			required := s.Kind != domain.SeatJudge || needed[s.Number]
@@ -235,6 +240,11 @@ func (m *Monitor) Readiness(q domain.DB, model *domain.Model, server []Item, con
 				continue
 			}
 			m.mu.Lock()
+			// Rated now: a rating made during a pause overlooks a device that
+			// is silent or in the background (19.12).
+			if d := m.devices[s.Device]; d != nil {
+				m.rate(d, true)
+			}
 			st := m.status(s.Device)
 			m.mu.Unlock()
 			verdict, detail := m.verdict("device "+st.Label, st, connected(s.Device), s.Kind != domain.SeatHead)

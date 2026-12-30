@@ -37,8 +37,9 @@ test('organizer: a reset needs the password; Merge is in the competitor\'s Edit 
     await dialog.getByTestId('reset-password').fill('correct horse battery');
     await dialog.getByTestId('reset-password').press('Enter');
     await expect(dialog).toHaveCount(0);
-    await expect(page.getByTestId('reset-done')).toBeVisible();
+    await expect(page.getByTestId('reset-done')).toContainText('Press Start');
     await expect(page.getByTestId('comp-status')).toHaveText('setup');
+    await expect(page.getByTestId('status-running')).toHaveText('Start');
 
     // ---- Merge is in the Edit form, not on the row ----
     await page.getByTestId('nav-roster').click();

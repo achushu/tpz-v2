@@ -40,8 +40,10 @@ recording health history without raising alerts for devices that drop.
 1. Wake each tablet by tapping it; do nothing else. Each must reconnect, resynchronise and be ready
    within 5 seconds, showing *not ready* until it is. Note any device that needed a reload or
    a rejoin: that is a defect.
-2. Press **Resume**, then open **Operations → Readiness** and look it through: it must pass
-   for every ring, and no alert may have been raised during the pause.
+2. Press **Resume** and read the notice at the bottom of the page, if one appears. Then open
+   **Operations → Readiness** and look it through: it must pass for every ring, and no alert may have been
+   raised during the pause. The notice must have counted the items that do not pass, or not have appeared
+   when everything passes.
 3. `tpz health-stats -since 16h` shows which devices dropped overnight and came back, and the
    longest gap each survived.
 

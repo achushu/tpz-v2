@@ -7,8 +7,9 @@ func init() {
 }
 
 // CompetitionStatus starts, pauses, resumes or finishes the competition
-// (19.10). Pausing suppresses disconnection alerts; resuming runs the
-// readiness check, both in the health monitor.
+// (19.10). Pausing suppresses disconnection alerts in the health monitor; the
+// organizer application asks for the readiness check when it starts or resumes
+// the competition (19.12).
 type CompetitionStatus struct {
 	Status string `json:"status"`
 }

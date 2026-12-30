@@ -19,8 +19,9 @@ read there while the server is away too. What to do when something goes wrong is
 1. **Operations → Readiness.** Every item should pass. *Warn* on a seat means the device is
    degraded; *fail* means the seat is empty or its device is disconnected or failing. Each ring's
    *Display* item is judged the same way, except that a ring with no display connected is a *warn*,
-   because it can be judged without one; the venue board does not count as a ring's display. The
-   server items cover the store, the disk, the backup location, power and the address.
+   because it can be judged without one; the venue board does not count as a ring's display. A ring
+   whose routines are all published passes, whatever its seats and display. The server items cover the
+   store, the disk, the backup location, power and the address.
 2. **Operations → Rings.** Each ring card shows the seats with their devices and ratings. Use
    **Ask "Ready?"** to have a ring's devices confirm; each judge taps once, and the seat shows *ready*.
 3. **Settings → Backups.** Backups are taken every 15 minutes into a folder `backups` beside the
@@ -164,7 +165,8 @@ device holds must be released before it can be removed.
 ### Pause and resume
 
 **Pause**, in the header of every page, at lunch and overnight: health is still recorded but no alerts are raised for devices that
-sleep or drop. After **Resume**, open **Operations → Readiness** and look it through.
+sleep or drop. After **Start** or **Resume**, a notice at the bottom of the page says how much of the readiness
+check does not pass, and **Readiness** in it opens the list.
 
 ### Backups and a crashed server
 

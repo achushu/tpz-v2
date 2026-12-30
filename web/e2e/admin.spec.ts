@@ -144,6 +144,79 @@ test('organizer: grouped pages, the Settings and About pages, the status in the 
   }
 });
 
+// The readiness check asked for by itself as judging starts or goes on (19.12). Nobody is seated, so it has much to say.
+test('organizer: Start and Resume say what the readiness check does not pass', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const server = new Server(18208);
+  const context = await browser.newContext({ viewport: laptop });
+  try {
+    const page = await openAdmin(server, context, '#timing');
+    const org = page.getByTestId('organizer');
+    const status = page.getByTestId('comp-status');
+    const note = page.getByTestId('note-readiness');
+    const resume = page.getByTestId('status-running');
+    const pause = async () => {
+      await page.getByTestId('status-paused').click();
+      await expect(status).toHaveText('paused');
+    };
+
+    // ---- Start: what does not pass is said, and the page stays ----
+    await expect(status).toHaveText('setup', { timeout: 15_000 });
+    await resume.click();
+    await expect(note).toContainText(/Readiness check: fail \d+/);
+    await expect(org).toHaveAttribute('data-page', 'timing');
+    await note.getByTestId('note-dismiss').click();
+    await expect(note).toHaveCount(0);
+
+    // ---- Resume says it again, a pause takes it away, and its link opens the list ----
+    await pause();
+    await resume.click();
+    await expect(note).toBeVisible();
+    await pause();
+    await expect(note).toHaveCount(0);
+    await resume.click();
+    await note.getByTestId('note-link').click();
+    await expect(page).toHaveURL(/#ops\/readiness$/);
+    const list = page.getByTestId('readiness');
+    await expect(list).toBeVisible();
+    await expect(note).toHaveCount(0);
+
+    // ---- with the list open there is no notice. The answers are numbered: the check made on Resume is
+    // one of the first two after it, so once the list shows a later one, that check has been answered ----
+    let asked = 0;
+    await page.route('**/api/ops/readiness', (r) => r.fulfill({ json: { at: '', worst: 'fail', items: [{ subject: 'store', verdict: 'fail', detail: `answer ${++asked}.` }] } }));
+    await pause();
+    await resume.click();
+    await expect(status).toHaveText('running');
+    const before = asked;
+    await expect.poll(async () => Number((await list.textContent())!.match(/answer (\d+)\./)?.[1] || 0), { timeout: 30_000 }).toBeGreaterThan(before + 1);
+    await expect(note).toHaveCount(0);
+    await page.unroute('**/api/ops/readiness');
+
+    // ---- a check that could not be made gives the reason ----
+    await page.getByTestId('nav-timing').click();
+    await page.route('**/api/ops/readiness', (r) => r.fulfill({ status: 500, json: { error: 'the store did not answer' } }));
+    await pause();
+    await resume.click();
+    await expect(note).toContainText('Readiness check: the store did not answer');
+    await page.unroute('**/api/ops/readiness');
+
+    // ---- everything passes: nothing is said, by the time a card saved afterwards has said its own ----
+    await page.route('**/api/ops/readiness', (r) => r.fulfill({ json: { at: '', worst: 'pass', items: [{ subject: 'store', verdict: 'pass' }] } }));
+    await pause();
+    const answer = page.waitForResponse('**/api/ops/readiness');
+    await resume.click();
+    await answer;
+    await page.getByTestId('setting-cycle').fill('120');
+    await page.getByTestId('timing-settings-save').click();
+    await expect(page.getByTestId('note-saved')).toBeVisible();
+    await expect(page.getByTestId('notes').locator('.notice')).toHaveCount(1);
+  } finally {
+    await context.close();
+    await server.dispose();
+  }
+});
+
 // The address given out (1.3). The scenarios' server listens on one address alone, so the several
 // of a laptop with a VPN and a virtual machine are answered here in its place.
 test('organizer: another of the machine\'s addresses is given out', async ({ browser }) => {
