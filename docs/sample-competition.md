@@ -28,9 +28,9 @@ or in Git Bash or another POSIX shell:
 ```
 
 The location is the folder `sample-competition` beside the program; a real competition's location is
-never touched. Running the script again changes nothing in it and starts the server over it as it was
-left. To start over, stop the server and delete the folder. `sample.ps1 prepare` (or `./sample.sh
-prepare`) loads the competition without starting the server.
+never touched. Running the script again keeps the results, and puts the file's records, the seats and
+the settings below back as they were. To start over, stop the server and delete the folder. `sample.ps1
+prepare` (or `./sample.sh prepare`) loads the competition without starting the server.
 
 The script is these commands, which also work from a source checkout:
 

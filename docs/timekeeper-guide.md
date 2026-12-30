@@ -17,7 +17,7 @@ outside them.
 1. When the head judge calls the competitor, the name appears. Nothing else is needed from you until the
    routine begins.
 2. **Start** at the first movement, as the rules define. The head judge may press start too; if both
-   of you do, the earlier tap counts.
+   of you do, the first tap to reach the server counts.
 3. **Stop** at the end. The duration is shown to the head judge, who adds a time deduction, if any,
    as an adjustment; it is never offered or applied by the application. The button
    stays **Stop**: if you stopped too early, press it again and the time is taken again, from the
@@ -35,7 +35,8 @@ reconnecting, the badge shows *not ready* and taps are refused; this takes a few
 ## When something goes wrong
 
 - **Offline.** The badge changes at once. Your taps are still taken and sent when the connection
-  returns, with the moment you tapped. Keep timing.
+  returns, with the moment you tapped. Keep timing. Do not reload the page while you are offline: it cannot be
+  opened again until the connection is back.
 - **The tablet dies.** The head judge can start and stop the timer from the head judge application; the
   organizer can give the seat to a standby tablet, which shows the timer as it stands.
 - **Asleep.** Wake the tablet; it reconnects and resynchronises by itself within a few seconds. Keep it

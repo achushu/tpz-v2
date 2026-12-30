@@ -11,7 +11,8 @@ the connection badge shows whether the server is reachable. Unlike the judging a
 disables its controls while offline and says so: an organizer change is never queued.
 
 This guide and the others are on the application's **Guides** page, with a search over all of them. They can be
-read there while the server is away too.
+read there while the server is away too. What to do when something goes wrong is in
+[troubleshooting.md](troubleshooting.md).
 
 ## Before the first routine
 
@@ -21,8 +22,7 @@ read there while the server is away too.
    because it can be judged without one; the venue board does not count as a ring's display. The
    server items cover the store, the disk, the backup location, power and the address.
 2. **Operations → Rings.** Each ring card shows the seats with their devices and ratings. Use
-   **Ready?** to ask a ring's devices to confirm; each judge taps once, and the seat shows *answered
-   Ready*.
+   **Ask "Ready?"** to have a ring's devices confirm; each judge taps once, and the seat shows *ready*.
 3. **Settings → Backups.** Backups are taken every 15 minutes into a folder `backups` beside the
    competition's, which is on the same disk: choose a location on another one. Press **Back up now** once so
    that the first file exists.
@@ -37,23 +37,34 @@ read there while the server is away too.
    so a long time slows every routine by as much.
 6. **Settings → Public results** if results are to be shown outside the venue: make results public,
    choose the name format and turn the feed on; under *Relay keys* below it issue a key for each relay.
+7. **Best practice: keep a record on paper too.** Have somebody at each ring's table write down every
+   published result: event, competitor, score. If the laptop is lost between two backups, it is what you
+   re-enter from.
+8. When the hall is ready, press **Start** at the top of the page (**Resume**, if it was left paused
+   overnight). This starts the competition, not a routine's timer.
 
 ## During the day
 
 - **Watch the Operations page.** The alert count is on its tab. An alert names the seat and ring and
-  suggests the remedy: most often *put a standby device into the seat*. Dismiss alerts you
-  have dealt with; they stay in the list for review.
+  suggests the remedy: most often *put a standby device into the seat*. Dismiss the alerts you
+  have dealt with: a dismissed alert leaves the list. One whose cause has gone is marked *cleared* and
+  stays until you dismiss it. While the cause remains, a dismissed alert comes back.
 - **Device actions** (Operations → Devices): identify (the device shows its label full-screen), send a
   message, reload the application, release the seat, move the device to a seat or a ring. The
   message is non-blocking on the judge's screen.
 
 ### Swapping a device
 
-1. Have the standby tablet join the ring as standby (scan the ring's standby code, or *Join as
-   standby*). It appears under the ring card.
-2. In the seat's menu choose the standby device. That is the whole action: the seat moves, the new
-   device shows the seat's inputs so far, and the old device shows a blocking "replaced" message.
+1. On the standby tablet open the server's address, choose the ring under *Judging ring* and press
+   **Stand by for this ring**. Do this for the spares before the day starts.
+2. On **Seats & layouts**, in the seat's row, choose the tablet under *Move a device here…*, leave *now*,
+   and press **Move**. **Operations → Devices → Actions → Move to seat…** does the same. The seat moves,
+   the new device shows its inputs so far, and the old one shows *This device was replaced*.
 3. If the old device later comes back with inputs it never sent, they are reported, never applied.
+
+A judge can also do it alone: open the seat's code on the spare tablet and confirm **Take over**. The
+head judge's seat is protected: another device can take it only once the old one has been gone for two
+minutes (**Settings**, *Head judge seat abandoned after*), unless you move it.
 
 ### A failing device mid-routine
 
@@ -61,6 +72,21 @@ read there while the server is away too.
   such everywhere; or swap the device.
 - A **marks or checklist** position: swap the device; until then the two remaining judges' agreement
   carries the panel, and the routine still completes.
+
+### The displays
+
+How a display is opened is in [competition-setup.md](competition-setup.md#the-displays). The ring's card on
+**Operations** has the display's mode. Choose one and press **Set**:
+
+| Mode | Shows |
+|---|---|
+| Live | The competitor on the floor, then each result as it is published, for the time set |
+| Last result | The ring's latest published result, which stays until the next one |
+| Standings | The standings of the event the ring is on |
+| Blank / message | Only the names of the competition and the ring, with the message you type, if any: a break, a ceremony |
+
+A mode stays until you change it, so set *Live* again afterwards. Changing it ends a result that is being
+shown. The venue board has no mode of its own; a ring that is blank shows its message there.
 
 ### Day-of changes
 
@@ -121,22 +147,24 @@ normalised name, different key) are yours to resolve; they are never merged auto
 
 The file's order is followed: an event the file has at another place in its ring, or an entry at
 another place in its event, is moved there and shown as an *order* change. The event a ring is on is
-not moved by an import; it is shown as a conflict, to move on the **Events** board or by importing
+not moved by an import; it is shown as a conflict, to move on the **Events & rings** board or by importing
 again once the ring has moved on. Events and entries that are missing from the file are left as
-they are: retire or withdraw them on the **Events** board.
+they are: retire or withdraw them on the **Events & rings** board.
 
 ### Changing a ring's judges or ruleset
 
-A ring moving from an IWUF event (ten judges) to a USWU event (five) first has its spare seats
-released (Operations → Devices → release) and then its seat count reduced on the **Seats & layouts** page. The
-layout for the next event is proposed for the seats that remain; the judges' positions change on their
-screens when the ring moves to the event. The other direction — five seats to an IWUF event — is not
-possible: the ruleset needs ten.
+Nothing has to be done when a ring goes from one ruleset to another. The judges' positions change on their
+screens as the ring moves to the event, and a judge the ruleset has no position for reads *Standing by*: of
+ten judges, five score a USWU event. A ring needs at least 7 judge seats for IWUF with difficulty, and 4 for
+IWUF without difficulty or USWU.
+
+To add or remove seats, change **Judge seats** on **Seats & layouts** and check the layouts below it. A seat a
+device holds must be released before it can be removed.
 
 ### Pause and resume
 
 **Pause**, in the header of every page, at lunch and overnight: health is still recorded but no alerts are raised for devices that
-sleep or drop. **Resume** runs the readiness check again.
+sleep or drop. After **Resume**, open **Operations → Readiness** and look it through.
 
 ### Backups and a crashed server
 
@@ -213,6 +241,6 @@ judged: every score, mark, timing, adjustment and result is discarded, no ring k
 running order, and the competition returns to setup. Rings, seats, layouts, the devices in their seats,
 the roster, events and entries stay, so the hall does not have to be set up again. It asks for your
 password before it acts, and does nothing until the server has found it right. The audit trail keeps
-what was discarded, but the application has no way back: download the competition log file first (System
+what was discarded, but the application has no way back: download the competition log file first (Settings
 → Backups → Complete backup) if the results may be wanted. Press **Start** in the header when judging is to
 start.

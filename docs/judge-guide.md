@@ -6,7 +6,7 @@ panel your seat sits on for the current event: a **score**, **deduction marks** 
 
 ## Taking your seat
 
-Scan the code of your seat, or open its link, and tap **Take seat**. Without a code, open the
+Scan the code of your seat, or open its link: the tablet takes the seat at once. Without a code, open the
 server's address, choose the ring under the rings to judge at, then your seat; a competition with a
 join code asks for it there. The language is chosen on these screens, beside the rings and the seats,
 and not once you are seated. A seat that another device holds asks once whether to take it over.
@@ -180,7 +180,8 @@ keyboard, the keys go to the score pad you last touched.
 
 - **Offline.** The badge changes at once and a notice says inputs will be sent when the connection
   returns. Keep judging: scores, marks and checklist settings are kept on the device, shown as unsent
-  and sent in order when the connection is back. Nothing is lost on a reload either.
+  and sent in order when the connection is back. Do not reload the page while you are offline: it
+  cannot be opened again until the connection is back.
 - **Clock not synchronised; marking is disabled until it is.** After waking or reconnecting, a marks
   judge's device needs a few seconds to synchronise before **Mark** works.
 - **This device was replaced.** Another device took your seat. This is the one screen that stops you;

@@ -28,7 +28,7 @@ assumed. Record the result of every step in the table at the end.
    *check manually* and what was done about it.
 3. Judge one full routine per ring, including a pair on a USWU ring and an IWUF routine with marks,
    scores and a checklist. Confirm the display shows the result for the configured time.
-4. Pause the competition. Leave everything on and walk away.
+4. Press **Start**, if it was not pressed yet, then **Pause**. Leave everything on and walk away.
 
 ## Overnight
 
@@ -40,8 +40,8 @@ recording health history without raising alerts for devices that drop.
 1. Wake each tablet by tapping it; do nothing else. Each must reconnect, resynchronise and be ready
    within 5 seconds, showing *not ready* until it is. Note any device that needed a reload or
    a rejoin: that is a defect.
-2. Resume the competition. The readiness check runs itself; it must pass for every ring, and no
-   alert may have been raised during the pause.
+2. Press **Resume**, then open **Operations → Readiness** and look it through: it must pass
+   for every ring, and no alert may have been raised during the pause.
 3. `tpz health-stats -since 16h` shows which devices dropped overnight and came back, and the
    longest gap each survived.
 
@@ -52,9 +52,9 @@ announced time so that the organizer can watch the operations view:
 
 | # | Exercise | What to watch |
 |---|---|---|
-| 1 | **Device swap**: put a standby device into a judge seat mid-routine. | The judge's inputs so far are on the new device; the old one shows a blocking "replaced" message; the alert names both devices. |
+| 1 | **Device swap**: put a standby device into a judge seat mid-routine. | The judge's inputs so far are on the new device; the old one shows a blocking "replaced" message. |
 | 2 | **Dying tablet**: a judge's tablet runs its battery down or is switched off mid-routine. | The alert comes before the device dies where the battery was reported; the head judge enters the score on the position's behalf or the organizer hands the seat over; the routine completes. |
-| 3 | **Ruleset change mid-ring**: an IWUF event finishes and a USWU event starts on the same ring, five judges released, seats reduced to five. | Every remaining device changes panel position with no action; inputs land on the right positions. |
+| 3 | **Ruleset change mid-ring**: a ring of ten judges goes from an IWUF event to a USWU event and back. | Five judges score and five read *Standing by*, with no action by anyone; inputs land on the right positions; the IWUF positions return. |
 | 4 | **Pairs**: a pair formed with the next entry and one across an event boundary. | Both judged, both published together, the display shows each result for the full time. |
 | 5 | **Judge moved to another ring** immediately. | The device shows its new ring, seat and position without a reload. |
 | 6 | **Wi-Fi blink**: a tablet is carried out of range for a minute while holding a submitted score. | The score is queued, the connection indicator says so, and it is sent on return without the judge doing anything. |

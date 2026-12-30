@@ -205,7 +205,7 @@ else. An invalid
 declaration is reported to you and the judge at once; proceed with a difficulty of zero. The
 declared difficulty is shown above the difficulty panel's matrix, after *Nandu:*, but is not changed
 from this application: ask the
-organizer to correct it on the **Events** page ([operator-guide.md](operator-guide.md)).
+organizer to correct it on the **Events & rings** page ([operator-guide.md](operator-guide.md)).
 
 ## When something goes wrong
 
@@ -213,8 +213,8 @@ organizer to correct it on the **Events** page ([operator-guide.md](operator-gui
   the position's behalf. For a marks or checklist position, the two remaining judges' agreement
   carries the panel; nothing stops.
 - **Offline.** The badge changes at once and a notice says inputs are queued. Keep working: your
-  commands, including a confirmed publish, are sent when the connection returns. Nothing is
-  lost on a reload either.
+  commands, including a confirmed publish, are sent when the connection returns. Do not reload the
+  page while you are offline: it cannot be opened again until the connection is back.
 - **The server restarts.** The ring returns to exactly where it was and your device resumes its seat.
 - **Ready?** The organizer can ask the ring's devices to confirm they are ready; every seat, yours
   included, answers with one tap and the organizer's readiness check shows who has.

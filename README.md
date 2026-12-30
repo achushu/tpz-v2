@@ -98,7 +98,8 @@ and updates a machine that has one.
 1. Unpack the package to a folder on the server machine's main disk, not a network share. The zip is
    named for its version, `tpz-<version>-windows-<arch>.zip`, and holds one folder, `tpz-v2`, with
    everything in it.
-2. Run `tpz.exe serve`. It creates the competition's folder beside the program, prints the address that
+2. Run `tpz.exe serve`. In PowerShell type `.\tpz.exe` for `tpz` or `tpz.exe`, here and in every command
+   of the guides. The program creates the competition's folder beside itself, prints the address that
    devices open, with a scannable code, and opens the organizer application in the browser. If the
    machine's firewall asks, allow the program to accept connections on the venue's network (port 8080
    unless you choose another): the devices cannot reach the server otherwise.
@@ -262,6 +263,7 @@ After adding, removing or updating a dependency, run `go run ./tools/notices` to
 | A first look with the sample competition | [sample-competition.md](docs/sample-competition.md) |
 | The evening-before rehearsal | [rehearsal.md](docs/rehearsal.md) |
 | Running the day | [operator-guide.md](docs/operator-guide.md), [head-judge-guide.md](docs/head-judge-guide.md), [judge-guide.md](docs/judge-guide.md), [timekeeper-guide.md](docs/timekeeper-guide.md) |
+| When something goes wrong on the day | [troubleshooting.md](docs/troubleshooting.md) |
 | Backups, restore and a replacement machine | [backup-and-swap.md](docs/backup-and-swap.md) |
 | Public results on a relay | [relay-host.md](docs/relay-host.md) |
 | Preparing an entry list | [competition-file.md](docs/competition-file.md), [converters.md](docs/converters.md) |

@@ -15,7 +15,7 @@ import { join } from 'node:path';
  * here. protocol.md is left out: it is for whoever writes another client.
  */
 const groups = [
-  { id: 'day', guides: ['operator-guide', 'head-judge-guide', 'judge-guide', 'timekeeper-guide'] },
+  { id: 'day', guides: ['operator-guide', 'troubleshooting', 'head-judge-guide', 'judge-guide', 'timekeeper-guide'] },
   { id: 'prepare', guides: ['competition-setup', 'sample-competition', 'rehearsal'] },
   { id: 'data', guides: ['backup-and-swap', 'relay-host'] },
   { id: 'formats', guides: ['competition-file', 'converters', 'ruleset-format'] },

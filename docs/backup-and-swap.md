@@ -99,9 +99,12 @@ backup. Rehearse this once before the first event.
 4. **Restore** by either route above and start serving. The start-up line names the competition
    and the address; the readiness check shows whether the address matches the one recorded in
    the file (*address* item) and whether the backup location is reachable from the new machine.
+   With `-tls`, a restored server has a new certificate, and each device asks once more whether to trust it.
+   Copying the whole competition folder (step 1) keeps the old one.
 5. **Check the operations view**: rings return to the state they were in at the backup.
    Anything judged after the backup was taken is gone with the old machine; the head judges of the
-   affected rings compare their screens with the paper record and re-enter what is missing.
+   affected rings compare their screens with the paper record, if one was kept, and re-enter what is
+   missing.
 6. **Set the backup location again** if it was a folder on the old machine.
 
 ## Verifying a location

@@ -9,8 +9,7 @@ day are [operator-guide.md](operator-guide.md), [head-judge-guide.md](head-judge
 ## The server machine
 
 - **An ordinary laptop is enough** for 8 rings, 120 devices, 500 competitors and 2,000 entries.
-  Use the package ([README](../tools/package/main.go) in the package); nothing is
-  installed system-wide and nothing is fetched from the internet.
+  Use the package; nothing is installed system-wide and nothing is fetched from the internet.
 - **Mains power, sleep disabled.** The program asks the operating system not to sleep while it runs
   (Windows, macOS and Linux with systemd), and the readiness check reports the request and whether the
   machine is on mains. Still set the power plan so that the machine never sleeps or hibernates on
@@ -18,7 +17,7 @@ day are [operator-guide.md](operator-guide.md), [head-judge-guide.md](head-judge
 - **Time.** Set the clock once; it does not have to be exact. Devices' clocks do not matter either:
   timing uses the server's monotonic clock.
 - **Disk.** The competition location grows slowly (well under a megabyte per hour of judging); the
-  readiness check warns below the day's expected free space. Put the backup location on a different
+  readiness check warns below 2 GB free and fails below 512 MB. Put the backup location on a different
   disk or a USB drive.
 - **Firewall.** Allow inbound connections to the server's port (default 8080) on the venue LAN
   profile. The public feed listener (default 8081) is only for relays; block it from everything else
@@ -75,6 +74,21 @@ day are [operator-guide.md](operator-guide.md), [head-judge-guide.md](head-judge
 - **One tab per device.** Two tabs of the same application on one device would hold the same identity
   and confuse the seat; close the extra tab.
 
+## The displays
+
+A display is a web page on a TV or on a laptop connected to one. It needs no sign-in and no seat.
+
+1. In its browser open the server's address and, under *Display ring*, choose the ring, or **Venue board (all
+   rings)** for one screen that shows every ring and the latest results in turn.
+2. Make the browser full screen (F11 on Windows).
+3. Set the machine never to sleep or turn its screen off, and keep it on mains: the page cannot keep the
+   screen on.
+4. Choose what the displays show on **Settings**, under *Display*.
+
+A TV on a second output of your own laptop works too: **open display** on the ring's card on **Operations**
+opens the page in a tab, to move to that screen. A display reconnects by itself after a lost connection or a
+restart. What it shows during the day is in [operator-guide.md](operator-guide.md#the-displays).
+
 ## Trying it first
 
 The package carries a sample competition — invented names, two rings, all three rulesets — and a
@@ -84,7 +98,8 @@ device. Nothing it does touches a real competition's location.
 
 ## First start
 
-1. Unpack the package, which holds one folder called `tpz-v2`, and in that folder run `tpz serve` (on Windows, `tpz.exe serve`). The terminal shows the
+1. Unpack the package, which holds one folder called `tpz-v2`, and in that folder run `tpz serve` (on Windows, `tpz.exe serve`). In PowerShell type
+   `.\tpz.exe` for `tpz` or `tpz.exe`, here and in every command of the guides. The terminal shows the
    address it gives out, the other addresses of the machine, and a scannable code for the first, and opens the
    organizer application in the machine's browser (`-no-open` starts without it).
 2. If the browser did not open, open `<address>/admin` on the laptop. The first-start page asks for the organizer account's name
@@ -115,7 +130,8 @@ device. Nothing it does touches a real competition's location.
    **Results** page. Each card is saved with its own *Save*. Under *Display* set what
    the scoreboards show: how long a result is held, the displays' language, and whether they list
    the judges' scores and in a random order, the rank, the running time, and live deduction and
-   difficulty results while a routine is judged.
+   difficulty results while a routine is judged. How a display is opened is under
+   [The displays](#the-displays).
 5. On the **Seats & layouts** page set each ring's judge seats and timekeeper seat, and check the panel layout
    proposed for each ruleset the ring runs. Print or show the seat codes: each device joins by scanning
    its own.
@@ -144,8 +160,8 @@ this, so the machine is what has to be kept from others, on the day and afterwar
 
 Do the setup with the real devices, seat every one, run one routine per ring, and leave the system
 running overnight paused, as [rehearsal.md](rehearsal.md) describes. In the morning the devices
-reconnect by themselves within seconds of being woken; the readiness check runs itself when the
-competition is resumed.
+reconnect by themselves within seconds of being woken. After **Resume**, open **Operations → Readiness** and
+look it through.
 
 ## Updating the program
 
