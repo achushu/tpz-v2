@@ -248,6 +248,48 @@ func TestHeadJudgeJoiningCallsTheFirstEntry(t *testing.T) {
 	}
 }
 
+// A head judge who comes to a ring by a move that waited for another ring's next
+// event has sat down there like any other (4.5, 5.10): the first entry is called.
+func TestHeadJudgeMovedAtTheNextEventCallsTheFirstEntry(t *testing.T) {
+	w := newWorld(t, nil)
+	New(w.Store, w.Model, nil)
+	competitor := &domain.CompetitorCreate{Key: "late", Name: "Late Entry"}
+	w.Do(organizer, competitor)
+	entered := func(key, ring string) string {
+		ev := &domain.EventCreate{Key: key, Name: key, Ring: ring, Ruleset: domain.RulesetRef{ID: "uswu-ten-point", Version: 2}}
+		w.Do(organizer, ev)
+		en := &domain.EntryCreate{Key: key + "/late", Event: ev.ID, Competitor: competitor.ID}
+		w.Do(organizer, en)
+		return en.ID
+	}
+	next := entered("us-next", w.ring)
+	other := &domain.RingCreate{Key: "ring-2", Name: "Ring 2"}
+	w.Do(organizer, other)
+	w.Do(organizer, &domain.RingSeats{Ring: other.ID, Judges: 5, Timekeeper: true})
+	first := entered("us-other", other.ID)
+
+	laptop := w.device("Laptop")
+	w.Do(laptop, &domain.SeatClaim{Seat: w.head.ID, Device: laptop.ID})
+	w.Do(organizer, &domain.SeatAssign{Seat: w.Ring(other.ID).Head.ID, Device: laptop.ID, When: "next-event"})
+	cursor := func() (id string) {
+		w.Store.Read(ctx, func(tx *sql.Tx) error {
+			c, err := domain.GetCursor(tx, other.ID)
+			id = c.EntryID
+			return err
+		})
+		return id
+	}
+	if got := cursor(); got != "" {
+		t.Fatalf("a move that waits called %s", got)
+	}
+	g := &domain.RingGoto{Entry: next}
+	g.Ring, g.Expect, g.Confirm = w.ring, w.entries[0], domain.Confirmed
+	w.Do(w.head, g)
+	if got := cursor(); got != first {
+		t.Errorf("after the head judge was moved there the ring is at %q, want its first entry %s", got, first)
+	}
+}
+
 // A ring that cannot run its first event is left without a current entry
 // when the head judge joins, and nothing is logged for the attempt; the head
 // judge calls the first entry once the organizer has fixed the seats.

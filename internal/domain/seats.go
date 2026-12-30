@@ -100,6 +100,39 @@ func JudgeSeatCount(q DB, ringID string) (int, error) {
 	return count(q, "SELECT count(*) FROM seats WHERE ring_id=? AND kind=?", ringID, SeatJudge)
 }
 
+// SeatTaken is a device coming to a seat, as a command's payload records it.
+type SeatTaken struct {
+	Seat      string `json:"seat"`
+	Device    string `json:"device"`
+	MovedFrom string `json:"moved_from,omitempty"`
+	Replaced  string `json:"replaced,omitempty"`
+	Ground    string `json:"ground,omitempty"` // of a claim (4.9)
+}
+
+// SeatsTaken lists the devices that came to a seat by a command in the log,
+// in the order they did: by a claim, by the organizer's assignment, or by a
+// ring's change of event that carried out the assignments waiting for it
+// (4.5). An assignment that waits seats nobody yet. Whoever follows a change
+// of seat asks here, not for the kinds of command.
+func SeatsTaken(e store.Entry) []SeatTaken {
+	switch e.Kind {
+	case "seat.claim", "seat.assign":
+		var p struct {
+			SeatTaken
+			When string `json:"when"`
+		}
+		if json.Unmarshal(e.Payload, &p) == nil && p.When != "next-event" {
+			return []SeatTaken{p.SeatTaken}
+		}
+	case "ring.next", "ring.previous", "ring.goto":
+		var p cursorCommon
+		if json.Unmarshal(e.Payload, &p) == nil && p.Move != nil {
+			return p.Move.Seats
+		}
+	}
+	return nil
+}
+
 // ---- layouts ----
 
 // Assignment is a judge seat's place under a layout: a panel position, or
@@ -468,7 +501,9 @@ func (c *SeatAssign) prepare(p *prep) error {
 
 func (c *SeatAssign) apply(tx *sql.Tx) error {
 	if c.When == "next-event" {
-		return exec(tx, "INSERT INTO pending_moves(device, seat_id, ring_id) VALUES (?, ?, ?) ON CONFLICT(device) DO UPDATE SET seat_id=excluded.seat_id, ring_id=excluded.ring_id", c.Device, c.Seat, c.QueuedIn)
+		// Replaced and not updated, so that a device asked for again comes
+		// after those asked for before (waitingMoves).
+		return exec(tx, "INSERT OR REPLACE INTO pending_moves(device, seat_id, ring_id) VALUES (?, ?, ?)", c.Device, c.Seat, c.QueuedIn)
 	}
 	return bindDevice(tx, c.Seat, c.Device)
 }
@@ -562,7 +597,9 @@ func (c *SeatClaim) apply(tx *sql.Tx) error { return bindDevice(tx, c.Seat, c.De
 
 // SeatRelease frees a seat, by the organizer or by the device holding it:
 // any seat's own device may leave it, the head judge's included. Taking a
-// held head judge seat stays the organizer's or an abandonment's (4.9).
+// held head judge seat stays the organizer's or an abandonment's (4.9). A
+// device released while it waits to move at the next event waits no longer
+// (4.5).
 type SeatRelease struct {
 	Seat     string `json:"seat"`
 	Released string `json:"released,omitempty"`
@@ -587,6 +624,9 @@ func (c *SeatRelease) prepare(p *prep) error {
 }
 
 func (c *SeatRelease) apply(tx *sql.Tx) error {
+	if err := exec(tx, "DELETE FROM pending_moves WHERE device=?", c.Released); err != nil {
+		return err
+	}
 	return exec(tx, "UPDATE seats SET device='' WHERE id=?", c.Seat)
 }
 

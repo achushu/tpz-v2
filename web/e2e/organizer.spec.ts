@@ -443,3 +443,67 @@ test('organizer: first start, import, boards, seats, operations, audit, timing',
     await server.dispose();
   }
 });
+
+test('organizer: a CSV with Chinese names meets the ring made by hand, and a changed team is the same competitor', async ({ browser }) => {
+  const server = new Server(18284);
+  await server.start();
+  const { context, page } = await device(browser, 'organizer', laptop, server.url + '/admin');
+  const choose = (name: string, text: string) => page.getByTestId('import-file').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(text) });
+  try {
+    await signIn(page);
+    await choose('cup.yaml', 'format: tpz-competition\nversion: 1\ncompetition: { name: "Script Cup", theme: red }\n');
+    await page.getByTestId('import-apply').click();
+    await expect(page.getByTestId('org-competition')).toHaveText('Script Cup');
+    await page.getByTestId('nav-events').click();
+    await page.getByTestId('ring-new-name').fill('场地一');
+    await page.getByTestId('ring-create').click();
+    await expect(page.getByTestId('ring-场地一')).toBeVisible();
+
+    // ---- one rule for the keys made by hand and from a CSV (design §8.3) ----
+    await page.getByTestId('nav-setup').click();
+    await choose('roster.csv', 'Name,Event,School\n王小明,长拳,Lakeside\n王小明,刀术,Lakeside\n');
+    await page.getByTestId('csv-ring').fill('场地一');
+    await page.getByTestId('csv-convert').click();
+    await expect(page.getByTestId('item-ring-场地一')).toHaveAttribute('data-action', 'skip');
+    await expect(page.getByTestId('preview-counts')).toContainText(/create: 5 .*error: 0/);
+    await page.getByTestId('import-apply').click();
+    await expect(page.getByTestId('import-done')).toBeVisible();
+
+    // ---- a link to a record whose key is not ASCII opens the record (20.14) ----
+    await page.getByTestId('nav-roster').click();
+    await page.getByTestId('entered-场地一/长拳').click();
+    await expect(page.getByTestId('event-detail-场地一/长拳')).toBeVisible();
+    await page.reload();
+    await expect(page.getByTestId('event-detail-场地一/长拳')).toBeVisible();
+
+    // ---- what was said of a file's rows is not said of the next file ----
+    await page.getByTestId('nav-setup').click();
+    await choose('roster.csv', 'Name,Event\n王小明,\n');
+    await page.getByTestId('csv-convert').click();
+    await expect(page.getByTestId('csv-problems')).toHaveText('row 2: no event');
+    await choose('roster.csv', 'Name,Event\n王小明,长拳\n');
+    await expect(page.getByTestId('csv-problems')).toHaveCount(0);
+
+    // ---- a changed team: the answer is previewed before it is applied (2.8) ----
+    await page.getByTestId('nav-setup').click();
+    await choose('roster.csv', 'Name,Event,School\n王小明,长拳,Northgate\n王小明,刀术,Northgate\n');
+    await page.getByTestId('csv-ring').fill('场地一');
+    await page.getByTestId('csv-convert').click();
+    await page.getByTestId('preview-changes').locator('summary').click();
+    const apply = page.getByTestId('import-apply');
+    await page.getByTestId('import-continue').check();
+    await page.getByTestId('import-replan').click();
+    await expect(apply).toBeEnabled();
+    await page.getByTestId('resolve-王小明-northgate').selectOption('same');
+    await expect(apply).toBeDisabled();
+    await page.getByTestId('import-replan').click();
+    await expect(page.getByTestId('item-competitor-王小明-northgate')).toHaveAttribute('data-action', 'change');
+    await expect(page.getByTestId('item-entry-场地一/长拳/王小明-northgate')).toContainText('key: 场地一/长拳/王小明-lakeside → 场地一/长拳/王小明-northgate');
+    await apply.click();
+    await expect(page.getByTestId('import-done')).toContainText('0 created, 3 changed');
+    await expect(page.getByTestId('import-error')).toHaveCount(0);
+  } finally {
+    await context.close();
+    await server.dispose();
+  }
+});

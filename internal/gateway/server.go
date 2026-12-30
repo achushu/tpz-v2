@@ -604,11 +604,14 @@ func (g *Server) offline(device string) (time.Duration, bool) {
 // display-refresh-design.md §4).
 func (g *Server) onCommit(entries []store.Entry) {
 	for _, e := range entries {
-		if e.Kind == "seat.claim" || e.Kind == "seat.assign" {
-			if g.monitor != nil {
-				g.headJudgeHandover(e)
+		for _, s := range domain.SeatsTaken(e) {
+			if s.Replaced == "" {
+				continue
 			}
-			g.tellReplaced(e)
+			if g.monitor != nil {
+				g.headJudgeHandover(s)
+			}
+			g.tellReplaced(s)
 		}
 		if e.Kind == "entry.update" || e.Kind == "event.update" {
 			g.tellLiveChange(e)
@@ -681,7 +684,9 @@ func (sc *scope) touch(ring string, display, judged bool) {
 
 // scopeOf derives the scope of a batch of log entries from what each
 // command targets: a ring, a seat (whose ring is read), a routine (whose
-// event's ring is read); anything else is competition-wide. So is a change
+// event's ring is read); anything else is competition-wide. A ring's change of
+// event that carried out seat moves touches the rings of those seats too (4.5);
+// the seats left are in the ring itself. Competition-wide too is a change
 // whose ring could not be read: a scope that is too wide costs a little
 // work, and one that is too narrow leaves a ring's screens showing what is
 // no longer so until its next change.
@@ -703,6 +708,14 @@ func (g *Server) scopeOf(entries []store.Entry) scope {
 			case strings.HasPrefix(kind, "ring."), strings.HasPrefix(kind, "pair."), strings.HasPrefix(kind, "layout."), kind == "display.mode":
 				sc.touch(e.Target, true, true)
 				sc.seatless = true
+				for _, taken := range domain.SeatsTaken(e) {
+					s, _ := domain.GetSeat(tx, taken.Seat)
+					if s == nil {
+						sc.all = true
+						break
+					}
+					sc.touch(s.RingID, true, true)
+				}
 			case strings.HasPrefix(kind, "seat."):
 				sc.seatless = true
 				s, _ := domain.GetSeat(tx, e.Target)
@@ -854,35 +867,25 @@ func (g *Server) tellLiveChange(e store.Entry) {
 	g.deliver(head.Device, n)
 }
 
-// tellReplaced sends the replaced notice to the device a handover displaced.
-func (g *Server) tellReplaced(e store.Entry) {
-	var p struct {
-		Replaced string `json:"replaced"`
-		When     string `json:"when"`
-	}
-	if json.Unmarshal(e.Payload, &p) != nil || p.Replaced == "" || p.When == "next-event" {
+// tellReplaced sends the replaced notice to the device a handover displaced,
+// unless it holds a seat by now: two devices that exchange seats when the
+// event changes displace each other for a moment (4.5).
+func (g *Server) tellReplaced(s domain.SeatTaken) {
+	if seat, err := g.seatOf(context.Background(), s.Replaced); err == nil && seat != nil {
 		return
 	}
-	for _, c := range g.connectionsOf(p.Replaced) {
+	for _, c := range g.connectionsOf(s.Replaced) {
 		c.markReplaced()
 	}
 }
 
-func (g *Server) headJudgeHandover(e store.Entry) {
-	var p struct {
-		Seat     string `json:"seat"`
-		Device   string `json:"device"`
-		Replaced string `json:"replaced"`
-		Ground   string `json:"ground"`
-		When     string `json:"when"`
-	}
-	if json.Unmarshal(e.Payload, &p) != nil || p.Replaced == "" || p.When == "next-event" {
-		return
-	}
+// headJudgeHandover raises the organizer's alert when the seat that changed
+// hands is a head judge's (4.9).
+func (g *Server) headJudgeHandover(s domain.SeatTaken) {
 	var seat *domain.Seat
 	var ring string
 	g.store.Read(context.Background(), func(tx *sql.Tx) error {
-		seat, _ = domain.GetSeat(tx, p.Seat)
+		seat, _ = domain.GetSeat(tx, s.Seat)
 		if seat != nil {
 			if r, _ := domain.GetRing(tx, seat.RingID); r != nil {
 				ring = r.Name
@@ -894,11 +897,11 @@ func (g *Server) headJudgeHandover(e store.Entry) {
 		return
 	}
 	ground := "by the organizer"
-	if p.Ground != "" {
-		ground = p.Ground
+	if s.Ground != "" {
+		ground = s.Ground
 	}
-	g.monitor.Raise(health.Alert{Kind: "handover", Seat: seat.Label(), Ring: ring, Device: p.Device,
-		Message: fmt.Sprintf("head judge seat of %s moved from device %s to %s (%s)", ring, p.Replaced, p.Device, ground)})
+	g.monitor.Raise(health.Alert{Kind: "handover", Seat: seat.Label(), Ring: ring, Device: s.Device,
+		Message: fmt.Sprintf("head judge seat of %s moved from device %s to %s (%s)", ring, s.Replaced, s.Device, ground)})
 }
 
 // refreshAll recomputes the subscribed views of every connection. Views are

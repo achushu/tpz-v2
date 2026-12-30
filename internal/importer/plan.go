@@ -1,8 +1,8 @@
 // Package importer is the import pipeline of design §8.1: a competition file
-// is validated, matched against the competition by record key, previewed as
-// creates, field-level changes, skips, conflicts and errors, and, once the
-// organizer confirms, applied as one batch of ordinary management commands
-// (Requirement 2.4–2.8). The setup export (2.12) is the same reader and
+// is validated, matched against the competition by record key (an entry also by
+// its competitor and event), previewed as creates, field-level changes, skips,
+// conflicts and errors, and, once the organizer confirms, applied as one batch
+// of ordinary management commands (Requirement 2.4–2.8). The setup export (2.12) is the same reader and
 // writer in reverse. Whole-competition export and restore are the store's log
 // file, not this pipeline.
 package importer
@@ -171,7 +171,11 @@ type planner struct {
 	problems map[string][]string
 	// statuses of the file's rings, competitors and events after the import,
 	// per "<kind>/<key>". One that is not imported has none (see lacking).
-	statuses  map[string]string
+	statuses map[string]string
+	// ids are the identifiers of the competitors that the file's were matched
+	// with, by the file's record key: one that is the same record under another
+	// key has that key only once the import is applied (see entryOf).
+	ids       map[string]string
 	labels    map[string][]string // existing labels per category
 	newLabels map[string]map[string]bool
 }
@@ -185,6 +189,7 @@ func (pl *planner) add(it Item) {
 
 func (pl *planner) run() error {
 	pl.statuses = map[string]string{}
+	pl.ids = map[string]string{}
 	pl.newLabels = map[string]map[string]bool{}
 	var err error
 	if pl.labels, err = domain.GetLabels(pl.q); err != nil {
@@ -421,11 +426,15 @@ func (pl *planner) competitors() error {
 	if err != nil {
 		return err
 	}
-	byNorm := map[string][]domain.Competitor{}
-	for _, c := range existing {
-		n := Normalize(c.Name)
-		byNorm[n] = append(byNorm[n], c)
+	used := map[string]bool{} // the record keys the file uses for a competitor
+	for _, c := range pl.f.Competitors {
+		used[string(c.Key)] = true
 	}
+	for _, en := range pl.f.Entries {
+		used[string(en.Competitor)] = true
+	}
+	resembled := pl.resembled(existing, used)
+	taken := map[string]bool{} // the identifiers "same record" was said of
 	for _, c := range pl.f.Competitors {
 		key := string(c.Key)
 		if it, bad := pl.invalid("competitor", key, c.Name); bad {
@@ -438,20 +447,28 @@ func (pl *planner) competitors() error {
 		}
 		if id == "" {
 			// Resemblance: an existing competitor with the same normalised name (2.8).
-			if like := byNorm[Normalize(c.Name)]; len(like) > 0 {
-				res := pl.opts.Resolutions["competitor/"+key]
-				switch res {
+			if like, ok := resembled[key]; ok {
+				reason := ""
+				switch pl.opts.Resolutions["competitor/"+key] {
 				case Same:
-					id = like[0].ID
+					// Two records of the file are never made into one.
+					if used[like.Key] || taken[like.ID] {
+						reason = fmt.Sprintf("%q (%s) is another record of the file already; choose different record", like.Name, like.Key)
+						break
+					}
+					id, taken[like.ID] = like.ID, true
 				case Different:
 				default:
-					pl.add(Item{Kind: "competitor", Key: key, Name: c.Name, Action: Conflict,
-						Reason:    fmt.Sprintf("resembles existing competitor %q (%s); say whether it is the same record", like[0].Name, like[0].Key),
-						Resembles: &Resemblance{Key: like[0].Key, Name: like[0].Name}})
+					reason = fmt.Sprintf("resembles existing competitor %q (%s); say whether it is the same record", like.Name, like.Key)
+				}
+				if reason != "" {
+					pl.add(Item{Kind: "competitor", Key: key, Name: c.Name, Action: Conflict, Reason: reason,
+						Resembles: &Resemblance{Key: like.Key, Name: like.Name}})
 					continue
 				}
 			}
 		}
+		pl.ids[key] = id
 		for cat, v := range c.Labels() {
 			pl.useLabel(cat, v)
 		}
@@ -498,6 +515,42 @@ func (pl *planner) competitors() error {
 		pl.finishUpdate(Item{Kind: "competitor", Key: key, Name: c.Name, existing: id}, changes, upd)
 	}
 	return nil
+}
+
+// resembled gives, by record key, the competitor of the competition whom each new
+// one of the file resembles, by name (2.8): the first new record of a name the
+// first competitor whose key the file does not use, the second the second, and
+// so on. One for whom none is left has the first of them, or of all when the
+// file uses every one. No answer has a part in it, so that none changes whom
+// another meant.
+func (pl *planner) resembled(existing []domain.Competitor, used map[string]bool) map[string]domain.Competitor {
+	there := map[string]bool{}
+	byName := map[string][]domain.Competitor{} // those the file does not use first
+	for _, inFile := range []bool{false, true} {
+		for _, c := range existing {
+			if used[c.Key] == inFile {
+				there[c.Key] = true
+				n := Normalize(c.Name)
+				byName[n] = append(byName[n], c)
+			}
+		}
+	}
+	out := map[string]domain.Competitor{}
+	count := map[string]int{} // the new records of a name so far
+	for _, c := range pl.f.Competitors {
+		key, n := string(c.Key), Normalize(c.Name)
+		like := byName[n]
+		if there[key] || len(like) == 0 || len(pl.problems["competitor/"+key]) > 0 {
+			continue
+		}
+		i := count[n]
+		count[n]++
+		if i >= len(like) || used[like[i].Key] {
+			i = 0
+		}
+		out[key] = like[i]
+	}
+	return out
 }
 
 // competitorFields lists the fields of the file's record that differ from
@@ -715,6 +768,10 @@ func mergeLabels(cur, file map[string]string) (map[string]string, bool) {
 }
 
 func (pl *planner) entries() error {
+	match, err := pl.matchEntries()
+	if err != nil {
+		return err
+	}
 	// Running order (design §8.2): within each event the file's entries are in
 	// running order. Walking them, an existing entry stays where it is when
 	// it is after the last entry that stayed; otherwise it is moved after
@@ -726,9 +783,28 @@ func (pl *planner) entries() error {
 	for _, en := range pl.f.Entries {
 		ek := string(en.Event)
 		if order[ek] == nil {
-			order[ek] = &orderWalk{there: pl.inGroup("SELECT count(*) FROM entries e JOIN events g ON e.event_id=g.id WHERE g.key=? AND e.key=?", ek)}
+			event, err := domain.IDByKey(pl.q, "events", ek)
+			if err != nil {
+				return err
+			}
+			order[ek] = &orderWalk{there: func(key string) (string, error) {
+				if e := match[key]; e != nil && e.EventID == event {
+					return e.Key, nil
+				}
+				return "", nil
+			}}
 		}
 		order[ek].keys = append(order[ek].keys, string(en.Key))
+	}
+	moved := map[string]bool{} // the identifiers of the entries moved to another event so far
+	// taken says why a competitor cannot have the entry in an event: they have
+	// another one there, which the records before it do not move away.
+	taken := func(eventKey, compKey string) (string, error) {
+		other, err := pl.entryOf(eventKey, compKey)
+		if err != nil || other == nil || moved[other.ID] {
+			return "", err
+		}
+		return fmt.Sprintf("the competitor already has another entry in the event, %q", other.Key), nil
 	}
 	for _, en := range pl.f.Entries {
 		key := string(en.Key)
@@ -748,13 +824,16 @@ func (pl *planner) entries() error {
 			pl.add(Item{Kind: "entry", Key: key, Name: key, Action: Error, Reason: reason})
 			continue
 		}
-		id, err := domain.IDByKey(pl.q, "entries", key)
-		if err != nil {
-			return err
-		}
+		cur := match[key]
 		eo := order[eventKey]
 		declared := en.Declared.Strings()
-		if id == "" {
+		if cur == nil {
+			if reason, err := taken(eventKey, compKey); err != nil {
+				return err
+			} else if reason != "" {
+				pl.add(Item{Kind: "entry", Key: key, Name: key, Action: Error, Reason: reason})
+				continue
+			}
 			changes := []FieldChange{{Field: "event", To: eventKey}, {Field: "competitor", To: compKey}}
 			if declared != nil {
 				changes = append(changes, FieldChange{Field: "declared", To: joinDeclared(declared)})
@@ -768,27 +847,38 @@ func (pl *planner) entries() error {
 			eo.anchor = key
 			continue
 		}
-		cur, err := domain.GetEntry(pl.q, id)
-		if err != nil {
-			return err
-		}
+		id := cur.ID
 		curEvent, err := domain.GetEvent(pl.q, cur.EventID)
 		if err != nil {
 			return err
 		}
-		curComp, err := domain.GetCompetitor(pl.q, cur.CompetitorID)
+		compID, err := pl.competitorID(compKey)
 		if err != nil {
 			return err
 		}
-		if curComp.Key != compKey {
+		if cur.CompetitorID != compID {
+			curComp, err := domain.GetCompetitor(pl.q, cur.CompetitorID)
+			if err != nil {
+				return err
+			}
 			pl.add(Item{Kind: "entry", Key: key, Name: key, Action: Error, existing: id,
 				Reason: fmt.Sprintf("the existing entry %q belongs to competitor %q, not %q; an entry cannot change competitor", key, curComp.Key, compKey)})
 			continue
 		}
 		upd := &domain.EntryUpdate{ID: id}
 		var changes []FieldChange
+		if cur.Key != key {
+			upd.Key = &key
+			changes = append(changes, FieldChange{"key", cur.Key, key})
+		}
 		moving := curEvent.Key != eventKey
 		if moving {
+			if reason, err := taken(eventKey, compKey); err != nil {
+				return err
+			} else if reason != "" {
+				pl.add(Item{Kind: "entry", Key: key, Name: key, Action: Error, existing: id, Reason: reason})
+				continue
+			}
 			upd.EventKey = eventKey
 			changes = append(changes, FieldChange{"event", curEvent.Key, eventKey})
 		}
@@ -825,39 +915,105 @@ func (pl *planner) entries() error {
 			case has && (moving || upd.Declared != nil):
 				pl.add(Item{Kind: "entry", Key: key, Name: key, Action: Conflict, existing: id, Changes: changes,
 					Reason: "the routine has inputs; changes to its event or declared content are not imported (2.6)"})
-				eo.left(key, cur.Order, stays)
+				eo.left(cur.Key, cur.Order, stays)
 				continue
 			case routine != nil && routine.State == domain.RoutinePublished && moving:
 				pl.add(Item{Kind: "entry", Key: key, Name: key, Action: Conflict, existing: id, Changes: changes,
 					Reason: "the routine has a published result; moving it changes rankings and needs confirmation in the organizer app (13.6)"})
-				eo.left(key, cur.Order, stays)
+				eo.left(cur.Key, cur.Order, stays)
 				continue
 			}
 		}
 		pl.finishUpdate(Item{Kind: "entry", Key: key, Name: key, existing: id}, changes, upd)
+		moved[id] = moving
 		eo.left(key, cur.Order, stays)
 		eo.anchor = key
 	}
 	return nil
 }
 
+// matchEntries gives, by record key, the entry of the competition that each of the
+// file's is: the one with its key, or else the one its competitor has in its
+// event, of which there can be only one, unless the file lists that one under
+// its own key (2.6).
+func (pl *planner) matchEntries() (map[string]*domain.Entry, error) {
+	listed := map[string]bool{}
+	for _, en := range pl.f.Entries {
+		listed[string(en.Key)] = true
+	}
+	match := map[string]*domain.Entry{}
+	for _, en := range pl.f.Entries {
+		key := string(en.Key)
+		id, err := domain.IDByKey(pl.q, "entries", key)
+		if err != nil {
+			return nil, err
+		}
+		if id != "" {
+			if match[key], err = domain.GetEntry(pl.q, id); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		e, err := pl.entryOf(string(en.Event), string(en.Competitor))
+		if err != nil {
+			return nil, err
+		}
+		if e != nil && !listed[e.Key] {
+			match[key] = e
+		}
+	}
+	return match, nil
+}
+
+// competitorID is the identifier of the competitor a record key of the file
+// names, "" for one that is not in the competition. One that the file does not
+// list, or whose own record is not imported, is found by the key.
+func (pl *planner) competitorID(key string) (string, error) {
+	if id, matched := pl.ids[key]; matched {
+		return id, nil
+	}
+	return domain.IDByKey(pl.q, "competitors", key)
+}
+
+// entryOf is the entry that a competitor of the file has in an event now, before
+// the import, or nil.
+func (pl *planner) entryOf(eventKey, compKey string) (*domain.Entry, error) {
+	competitor, err := pl.competitorID(compKey)
+	if err != nil {
+		return nil, err
+	}
+	var id string
+	err = pl.q.QueryRow("SELECT e.id FROM entries e JOIN events g ON e.event_id=g.id WHERE g.key=? AND e.competitor_id=?", eventKey, competitor).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return domain.GetEntry(pl.q, id)
+}
+
 // orderWalk tracks the walk over the file's records of one group in the
 // file's order: one event's entries, or one ring's events.
 type orderWalk struct {
 	keys     []string // the group's records in file order
-	anchor   string   // the previous file record in its place (record key), "" at the start
+	anchor   string   // the previous file record in its place (the key it has by then), "" at the start
 	lastStay string   // current order key of the last existing record that stays
-	// there reports whether a record is in the group now, before the import.
-	there func(key string) (bool, error)
+	// there gives the key that a record of the file has now, before the import,
+	// when it is in the group, else "". An entry that takes another key has the
+	// old one until its own turn.
+	there func(key string) (string, error)
 }
 
 // inGroup is an orderWalk's there for one group: query counts the records with
 // the group's key and the record's.
-func (pl *planner) inGroup(query, group string) func(key string) (bool, error) {
-	return func(key string) (bool, error) {
+func (pl *planner) inGroup(query, group string) func(key string) (string, error) {
+	return func(key string) (string, error) {
 		var n int
-		err := pl.q.QueryRow(query, group, key).Scan(&n)
-		return n > 0, err
+		if err := pl.q.QueryRow(query, group, key).Scan(&n); err != nil || n == 0 {
+			return "", err
+		}
+		return key, nil
 	}
 }
 
@@ -879,10 +1035,10 @@ func (w *orderWalk) place(key string) (*domain.Place, error) {
 		return &domain.Place{AfterKey: w.anchor}, nil
 	}
 	for _, k := range w.keys[slices.Index(w.keys, key)+1:] {
-		if there, err := w.there(k); err != nil {
+		if now, err := w.there(k); err != nil {
 			return nil, err
-		} else if there {
-			return &domain.Place{BeforeKey: k}, nil
+		} else if now != "" {
+			return &domain.Place{BeforeKey: now}, nil
 		}
 	}
 	return nil, nil

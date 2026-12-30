@@ -241,7 +241,7 @@ func init() {
 
 // Move is what every cursor command records: where the cursor went, the
 // event change if any, the seats whose panel position changed with it (5.7,
-// 4.4), and the pair it ended.
+// 4.4), the devices that came to a seat with it, and the pair it ended.
 type Move struct {
 	To        string `json:"to"`
 	FromEvent string `json:"from_event,omitempty"`
@@ -249,7 +249,10 @@ type Move struct {
 	// PositionChanges lists seats whose assignment differs between the two
 	// events' layouts, as "Judge 4: B1 -> standing by".
 	PositionChanges []string `json:"position_changes,omitempty"`
-	EndedPair       string   `json:"ended_pair,omitempty"`
+	// Seats are the seat moves that waited for the event change (4.5), in the
+	// order they are made; read through SeatsTaken.
+	Seats     []SeatTaken `json:"seats,omitempty"`
+	EndedPair string      `json:"ended_pair,omitempty"`
 }
 
 // cursorCommon is shared by the navigation commands.
@@ -373,6 +376,9 @@ func (c *cursorCommon) finish(p *prep, order []OrderedEntry, cur *Cursor, target
 				return err
 			}
 		}
+		if m.Seats, err = waitingMoves(p.tx, c.Ring); err != nil {
+			return err
+		}
 	}
 	c.Move = m
 	return nil
@@ -411,8 +417,8 @@ func (c *cursorCommon) apply(tx *sql.Tx) error {
 			return err
 		}
 	}
-	if c.Move.FromEvent != "" && c.Move.FromEvent != c.Move.ToEvent {
-		if err := applyPendingMoves(tx, c.Ring); err != nil {
+	for _, s := range c.Move.Seats {
+		if err := bindDevice(tx, s.Seat, s.Device); err != nil {
 			return err
 		}
 	}

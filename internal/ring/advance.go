@@ -166,8 +166,9 @@ func (a *Advancer) onCommit(entries []store.Entry) {
 			a.cancel(e.Target)
 		case domain.KindCompetitionReset:
 			a.cancelAll() // no ring has a current entry any more (13.10)
-		case "seat.claim", "seat.assign":
-			a.callFirst(e.Target)
+		}
+		for _, s := range domain.SeatsTaken(e) {
+			a.callFirst(s.Seat)
 		}
 	}
 }
@@ -186,7 +187,7 @@ func (a *Advancer) callFirst(seatID string) {
 	err := a.s.Read(context.Background(), func(tx *sql.Tx) error {
 		seat, err := domain.GetSeat(tx, seatID)
 		if err != nil || seat == nil || seat.Kind != domain.SeatHead || seat.Device == "" {
-			return err // a deferred assignment has not seated the device yet
+			return err // the seat can be free again by now
 		}
 		cur, err := domain.GetCursor(tx, seat.RingID)
 		if err != nil || cur.EntryID != "" {

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { language, t, textOr } from '../../shared/i18n';
 import { useStore } from '../../shared/store';
 import { Button, Confirm, ConnectionBadge, LanguageSwitch, Modal, NoticeArea } from '../../shared/ui';
-import { keepPlace } from './address';
+import { addressNow, keepPlace } from './address';
 import { api, clearError, command, dismissNote, keepChange, leave, leaving, notes, online, openAlerts, pendingTies, state, sync, undoLast, unsaved } from './org';
 import type { Undo } from './org';
 import { announceReadiness } from './readiness';
@@ -88,7 +88,7 @@ function entryNumber(): number | null {
  * `opening` is the page drawn when an address names none.
  */
 function usePage(opening: () => string): { address: string; entry: number } {
-  const [at, setAt] = useState(() => ({ address: location.hash.replace('#', ''), entry: entryNumber() || 0 }));
+  const [at, setAt] = useState(() => ({ address: addressNow(), entry: entryNumber() || 0 }));
   const drawn = useRef(at);
   useEffect(() => {
     let seen = drawn.current.entry;
@@ -96,7 +96,7 @@ function usePage(opening: () => string): { address: string; entry: number } {
     if (entryNumber() === null) { keepPlace(seen, null); history.replaceState({ entry: seen }, ''); }
     const named = (a: string) => { const p = parse(a); return { ...p, page: p.page || opening() }; };
     const on = () => {
-      const to = location.hash.replace('#', '');
+      const to = addressNow();
       let entry = entryNumber();
       const fresh = entry === null;
       if (entry === null) { entry = seen + 1; keepPlace(entry, null); history.replaceState({ entry }, ''); }

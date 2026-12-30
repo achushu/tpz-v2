@@ -11,6 +11,7 @@ import { applyTheme } from '../../shared/theme';
 import type { CompetitorRecord, GuideGroup, ManageView, OpsView } from '../../shared/orgtypes';
 import type { ResultsView } from '../../shared/results';
 import { appVersion, bearer, download as downloadFile, sessionToken, setSessionToken, storageKey, wsURL } from '../../shared/net';
+import { normalize } from './csv';
 
 /** One command of an undo. `or` is sent in its place when the server answers that the record it would remove is used. */
 export interface Step { kind: string; target: string; payload: Record<string, unknown>; or?: Step }
@@ -346,11 +347,11 @@ export function entryKey(event: { key: string }, competitor: { key: string }): s
 }
 
 /**
- * The key of a new record, made from its name. One already used, by a retired
- * record too, is left to the server to replace.
+ * The key of a new record, made from its name as the CSV import makes it. One
+ * already used, by a retired record too, is left to the server to replace.
  */
 export function newKey(among: 'rings' | 'events' | 'competitors', name: string): string {
-  const key = slug(name);
+  const key = normalize(name);
   const m = state.get().manage;
   return ((m && m[among]) || [] as { key: string }[]).some((x) => x.key === key) ? '' : key;
 }
@@ -374,11 +375,6 @@ export function competitorName(entry: { competitor: string }): string {
 export const labelCategories = [
   { key: 'gender', field: 'gender' }, { key: 'age-group', field: 'age_group' }, { key: 'experience', field: 'experience' },
 ] as const;
-
-/** A record key made from a name: its lower-case letters and digits, joined by hyphens. */
-export function slug(name: string): string {
-  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-}
 
 export function newID(prefix: string): string {
   return prefix + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);

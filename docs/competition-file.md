@@ -60,6 +60,9 @@ Without one, derive a key by a documented rule; the built-in CSV import uses the
 otherwise the normalised name plus team. Keys written as numbers are read as text, so
 `1042` and `"1042"` are the same key.
 
+An entry is also known by its competitor and event. One with a new key, for a competitor who is already in the
+event, updates the entry that is there and gives it the new key.
+
 A reference may name a record that is already in the competition rather than in the file: a file that
 only adds entries to existing events is valid when imported into that competition, and reports
 unresolved references when checked on its own.

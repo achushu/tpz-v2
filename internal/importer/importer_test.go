@@ -887,3 +887,322 @@ func TestImportOfRecordsThatNeedARetiredOne(t *testing.T) {
 		})
 	}
 }
+
+// peopleFile is a competition file of ring 1 with events a and b, the given
+// competitors, each written "<key>/<name>/<team>", and the given entries, each
+// written "<event key>/<competitor key>", which is then the entry's key as it is
+// in a file made of a CSV, or with a key of its own after "=".
+func peopleFile(competitors, entries []string) string {
+	var b strings.Builder
+	b.WriteString("format: tpz-competition\nversion: 1\ncompetition: { name: People }\nrings:\n  - { key: ring-1, name: \"Ring 1\" }\ncompetitors:\n")
+	for _, c := range competitors {
+		f := strings.Split(c, "/")
+		fmt.Fprintf(&b, "  - { key: %s, name: \"%s\", team: \"%s\" }\n", f[0], f[1], f[2])
+	}
+	b.WriteString("events:\n")
+	for _, e := range []string{"a", "b"} {
+		fmt.Fprintf(&b, "  - { key: %s, name: \"Event %s\", ring: ring-1, ruleset: { id: uswu-ten-point, version: 2 } }\n", e, e)
+	}
+	if len(entries) > 0 {
+		b.WriteString("entries:\n")
+	}
+	for _, e := range entries {
+		pair, key, own := strings.Cut(e, "=")
+		if !own {
+			key = pair
+		}
+		event, competitor, _ := strings.Cut(pair, "/")
+		fmt.Fprintf(&b, "  - { key: %s, event: %s, competitor: %s }\n", key, event, competitor)
+	}
+	return b.String()
+}
+
+// planApply plans a file and applies it, which checks the replay as well, and
+// returns the preview without the ring's and the events' lines.
+func (f *fixture) planApply(src string, opts Options) string {
+	f.t.Helper()
+	p := f.plan(src, opts)
+	if applied, _ := f.apply(src, opts); summary(applied) != summary(p) {
+		f.t.Errorf("applied:\n%s\npreviewed:\n%s", summary(applied), summary(p))
+	}
+	return people(p)
+}
+
+// people is a preview's lines for competitors and entries.
+func people(p *Preview) string {
+	var lines []string
+	for _, line := range strings.Split(summary(p), "\n") {
+		if strings.Contains(line, " competitor/") || strings.Contains(line, " entry/") {
+			lines = append(lines, line)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// item is a preview's item for a record.
+func item(t *testing.T, p *Preview, kind, key string) Item {
+	t.Helper()
+	for _, it := range p.Items {
+		if it.Kind == kind && it.Key == key {
+			return it
+		}
+	}
+	t.Fatalf("no %s %q in the preview:\n%s", kind, key, summary(p))
+	return Item{}
+}
+
+// places is every entry of events a and b: its event, identifier and place.
+func (f *fixture) places() string {
+	f.t.Helper()
+	var out []string
+	f.read(func(tx *sql.Tx) error {
+		for _, key := range []string{"a", "b"} {
+			ev, _ := domain.IDByKey(tx, "events", key)
+			list, err := domain.ListEntries(tx, ev)
+			if err != nil {
+				return err
+			}
+			for _, e := range list {
+				out = append(out, key, e.ID, e.Order)
+			}
+		}
+		return nil
+	})
+	return strings.Join(out, " ")
+}
+
+func same(keys ...string) Options {
+	o := Options{Resolutions: map[string]Resolution{}}
+	for _, k := range keys {
+		o.Resolutions["competitor/"+k] = Same
+	}
+	return o
+}
+
+// A changed team changes the key of a competitor without a bib, and of their
+// entries: answered with "same record", they are the records that were there.
+func TestSameRecordTakesItsEntriesAlong(t *testing.T) {
+	f := newFixture(t)
+	f.apply(peopleFile([]string{"wei-n/Wei Zhang/Northgate", "li/Li Na/Northgate"}, []string{"a/wei-n", "a/li", "b/li", "b/wei-n"}), Options{})
+	before := f.places()
+	src := peopleFile([]string{"wei-s/Wei Zhang/Southgate", "li/Li Na/Northgate"}, []string{"a/wei-s", "a/li", "b/li", "b/wei-s"})
+	want := `change competitor/wei-s [key,team]
+skip competitor/li
+change entry/a/wei-s [key]
+skip entry/a/li
+skip entry/b/li
+change entry/b/wei-s [key]`
+	if got := f.planApply(src, same("wei-s")); got != want {
+		t.Errorf("preview:\n%s\nwant:\n%s", got, want)
+	}
+	if got := f.places(); got != before {
+		t.Errorf("entries %s, before %s", got, before)
+	}
+	if a, b := f.eventEntries("a"), f.eventEntries("b"); a != "a/wei-s a/li" || b != "b/li b/wei-s" {
+		t.Errorf("event a %q, event b %q", a, b)
+	}
+	if p, entries := f.apply(src, Options{}); len(entries) != 0 {
+		t.Errorf("the file again changed %d things:\n%s", len(entries), summary(p))
+	}
+}
+
+// An entry is matched by its key, else by its competitor and event, of which
+// there can be only one (2.6).
+func TestEntryIsFoundByItsKeyOrItsPair(t *testing.T) {
+	const north, south = "wei/Wei Zhang/Northgate", "wei-s/Wei Zhang/Southgate"
+	for _, c := range []struct {
+		name          string
+		before, after string // the competitor
+		entry, again  string // the entry, then the file's
+		withdrawn     bool
+		inputs        bool
+		want          string
+	}{
+		{"a key of its own", north, south, "a/wei=E1", "a/wei-s=E1", false, false, "skip entry/E1"},
+		{"another key", north, north, "a/wei=E1", "a/wei=E2", false, false, "change entry/E2 [key]"},
+		{"withdrawn", north, south, "a/wei", "a/wei-s", true, false, "change entry/a/wei-s [key,status]"},
+		{"with inputs", north, south, "a/wei", "a/wei-s", false, true, "change entry/a/wei-s [key]"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.apply(peopleFile([]string{c.before}, []string{c.entry}), Options{})
+			before := f.places()
+			if c.withdrawn {
+				var id string
+				f.read(func(tx *sql.Tx) (err error) { id, err = domain.IDByKey(tx, "entries", c.entry); return err })
+				f.Do(domaintest.Organizer, &domain.EntryUpdate{ID: id, Status: ptr(domain.StatusWithdrawn)})
+			}
+			saved := domain.RoutineHasInputs
+			defer func() { domain.RoutineHasInputs = saved }()
+			domain.RoutineHasInputs = func(domain.DB, string) (bool, error) { return c.inputs, nil }
+			src := peopleFile([]string{c.after}, []string{c.again})
+			if got := f.planApply(src, same("wei-s")); !strings.HasSuffix(got, "\n"+c.want) {
+				t.Errorf("preview:\n%s\nwant %s", got, c.want)
+			}
+			if got := f.places(); got != before {
+				t.Errorf("entries %s, before %s", got, before)
+			}
+			if p, entries := f.apply(src, Options{}); len(entries) != 0 {
+				t.Errorf("the file again changed %d things:\n%s", len(entries), summary(p))
+			}
+		})
+	}
+}
+
+// An entry with a key of its own does not go to a new competitor of the name.
+func TestEntryStaysWithItsCompetitor(t *testing.T) {
+	f := newFixture(t)
+	f.apply(peopleFile([]string{"wei/Wei Zhang/Northgate"}, []string{"a/wei=E1"}), Options{})
+	p := f.plan(peopleFile([]string{"wei-s/Wei Zhang/Southgate"}, []string{"a/wei-s=E1"}), Options{Resolutions: map[string]Resolution{"competitor/wei-s": Different}})
+	if it := item(t, p, "entry", "E1"); it.Action != Error || !strings.Contains(it.Reason, `belongs to competitor "wei", not "wei-s"`) {
+		t.Errorf("item %+v", it)
+	}
+}
+
+// Entries are placed against the keys the others have when it is their turn:
+// one that takes a new key has its old one until then, and keeps it when a
+// conflict leaves it as it is.
+func TestEntriesArePlacedAgainstOnesThatTakeAKey(t *testing.T) {
+	f := newFixture(t)
+	f.apply(peopleFile([]string{"wei/Wei Zhang/Northgate"}, []string{"a/wei"}), Options{})
+	src := peopleFile([]string{"wei-s/Wei Zhang/Southgate", "li/Li Na/Northgate", "bo/Bo Li/Northgate"}, []string{"a/li", "a/wei-s", "a/bo"})
+	if got := f.planApply(src, same("wei-s")); !strings.HasSuffix(got, "create entry/a/li\nchange entry/a/wei-s [key]\ncreate entry/a/bo") {
+		t.Errorf("preview:\n%s", got)
+	}
+	if got := f.eventEntries("a"); got != "a/li a/wei-s a/bo" {
+		t.Errorf("event a: %q", got)
+	}
+
+	g := newFixture(t)
+	complete := readTestdata(t)
+	g.apply(complete, Options{})
+	saved := domain.RoutineHasInputs
+	defer func() { domain.RoutineHasInputs = saved }()
+	domain.RoutineHasInputs = func(q domain.DB, entryID string) (bool, error) {
+		e, err := domain.GetEntry(q, entryID)
+		return e != nil && e.Key == "adv-nandu-cq-m/reg-1042", err
+	}
+	declared := `
+format: tpz-competition
+version: 1
+entries:
+  - { key: new, event: adv-nandu-cq-m, competitor: reg-1042, declared: { sections: ["312A", "", "", ""] } }
+  - { key: added, event: adv-nandu-cq-m, competitor: reg-2001, declared: { sections: ["312A", "", "", ""] } }
+`
+	if got := g.planApply(declared, Options{}); got != "conflict entry/new [key,declared]\ncreate entry/added" {
+		t.Errorf("preview:\n%s", got)
+	}
+	if got := g.eventEntries("adv-nandu-cq-m"); got != "adv-nandu-cq-m/reg-1042 added adv-nandu-cq-m/reg-1043" {
+		t.Errorf("event: %q", got)
+	}
+}
+
+// A competitor has one entry in an event, so the preview refuses what would
+// give them a second while the first is still there.
+func TestEntryOfATakenPairIsAnError(t *testing.T) {
+	wei := []string{"wei/Wei Zhang/Northgate"}
+	for _, c := range []struct {
+		name          string
+		before, after []string
+		want          string
+		reason        string // of E1 or E2, whichever is refused
+	}{
+		{"a new entry before the one there is moved away", []string{"a/wei=E1"}, []string{"a/wei=E2", "b/wei=E1"}, "error entry/E2\nchange entry/E1 [event]", `the competitor already has another entry in the event, "E1"`},
+		{"a new entry after it", []string{"a/wei=E1"}, []string{"b/wei=E1", "a/wei=E2"}, "change entry/E1 [event]\ncreate entry/E2", ""},
+		{"an entry moved to where another is", []string{"a/wei=E1", "b/wei=E2"}, []string{"b/wei=E1"}, "error entry/E1", `the competitor already has another entry in the event, "E2"`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.apply(peopleFile(wei, c.before), Options{})
+			src, opts := peopleFile(wei, c.after), Options{ContinueWithErrors: true}
+			p := f.plan(src, opts)
+			for _, it := range p.Items {
+				if it.Action == Error && it.Reason != c.reason {
+					t.Errorf("%s: %q", it.Key, it.Reason)
+				}
+			}
+			if got := f.planApply(src, opts); got != "skip competitor/wei\n"+c.want {
+				t.Errorf("preview:\n%s\nwant:\n%s", got, c.want)
+			}
+		})
+	}
+}
+
+// Whom a new competitor resembles is the first of the name whom the file does
+// not have itself (2.8).
+func TestResemblanceNamesTheOneTheFileDoesNotHave(t *testing.T) {
+	f := newFixture(t)
+	f.apply(peopleFile([]string{"wei-a/Wei Zhang/Northgate", "wei-l/Wei Zhang/Lakeside"}, []string{"a/wei-a", "a/wei-l"}), Options{})
+	for _, listed := range [][]string{{"wei-a/Wei Zhang/Northgate"}, nil} { // as a competitor and in an entry, or in an entry only
+		src := peopleFile(append(listed, "wei-e/Wei Zhang/Eastside"), []string{"a/wei-a", "a/wei-e"})
+		it := item(t, f.plan(src, Options{}), "competitor", "wei-e")
+		if it.Action != Conflict || it.Resembles == nil || it.Resembles.Key != "wei-l" {
+			t.Errorf("item %+v resembles %+v", it, it.Resembles)
+		}
+	}
+}
+
+// "Same record" never makes two people of the file into one: it stays a
+// conflict with its choice.
+func TestSameRecordIsNotAnotherOfTheFile(t *testing.T) {
+	f := newFixture(t)
+	f.apply(peopleFile([]string{"wei-n/Wei Zhang/Northgate"}, []string{"a/wei-n"}), Options{})
+	const reason = `"Wei Zhang" (wei-n) is another record of the file already; choose different record`
+	refused := func(p *Preview, key string) {
+		t.Helper()
+		if it := item(t, p, "competitor", key); it.Action != Conflict || it.Reason != reason || it.Resembles == nil || it.Resembles.Key != "wei-n" {
+			t.Errorf("item %+v resembles %+v", it, it.Resembles)
+		}
+	}
+	refused(f.plan(peopleFile([]string{"wei-n/Wei Zhang/Northgate", "wei-s/Wei Zhang/Southgate"}, []string{"a/wei-n", "a/wei-s"}), same("wei-s")), "wei-s")
+	refused(f.plan(peopleFile([]string{"wei-s/Wei Zhang/Southgate"}, []string{"a/wei-n", "b/wei-s"}), same("wei-s")), "wei-s")
+
+	// One there and two new: either may be the same one, but not both.
+	two := peopleFile([]string{"wei-s/Wei Zhang/Southgate", "wei-t/Wei Zhang/Tideway"}, []string{"a/wei-s", "a/wei-t"})
+	refused(f.plan(two, same("wei-s", "wei-t")), "wei-t")
+	second := same("wei-t")
+	second.Resolutions["competitor/wei-s"] = Different
+	if got := f.planApply(two, second); got != "create competitor/wei-s\nchange competitor/wei-t [key,team]\ncreate entry/a/wei-s\nchange entry/a/wei-t [key]" {
+		t.Errorf("preview:\n%s", got)
+	}
+	if got := f.eventEntries("a"); got != "a/wei-s a/wei-t" {
+		t.Errorf("event a: %q", got)
+	}
+}
+
+// Two of a name there and two new ones: each new one names another, whatever
+// has been answered.
+func TestAnswersDoNotChangeWhomOthersMean(t *testing.T) {
+	f := newFixture(t)
+	f.apply(peopleFile([]string{"wei-1/Wei Zhang/Northgate", "wei-2/Wei Zhang/Lakeside"}, nil), Options{})
+	id := func(key string) string {
+		var id string
+		f.read(func(tx *sql.Tx) (err error) { id, err = domain.IDByKey(tx, "competitors", key); return err })
+		return id
+	}
+	src := peopleFile([]string{"wei-s/Wei Zhang/Southgate", "wei-t/Wei Zhang/Tideway"}, nil)
+	means := map[string]string{"wei-s": "wei-1", "wei-t": "wei-2"}
+	answers := []Resolution{"", Same, Different}
+	for _, first := range answers {
+		for _, second := range answers {
+			p := f.plan(src, Options{Resolutions: map[string]Resolution{"competitor/wei-s": first, "competitor/wei-t": second}})
+			for key, answer := range map[string]Resolution{"wei-s": first, "wei-t": second} {
+				it := item(t, p, "competitor", key)
+				switch answer {
+				case Same:
+					if it.Action != Change || it.existing != id(means[key]) {
+						t.Errorf("answers %q and %q: %s is %+v, not %s", first, second, key, it, means[key])
+					}
+				case Different:
+					if it.Action != Create {
+						t.Errorf("answers %q and %q: %s is %+v", first, second, key, it)
+					}
+				default:
+					if it.Action != Conflict || it.Resembles.Key != means[key] {
+						t.Errorf("answers %q and %q: %s resembles %+v, not %s", first, second, key, it.Resembles, means[key])
+					}
+				}
+			}
+		}
+	}
+}

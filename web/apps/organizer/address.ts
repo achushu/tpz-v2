@@ -4,6 +4,16 @@
 import { useEffect } from 'preact/hooks';
 
 /**
+ * The address now, without its `#`. The browser percent-encodes what is not ASCII
+ * in it, as in a key with Chinese letters, so it is read decoded; one that cannot
+ * be decoded is read as it stands.
+ */
+export function addressNow(): string {
+  const address = location.hash.replace('#', '');
+  try { return decodeURIComponent(address); } catch { return address; }
+}
+
+/**
  * How far down the reader was at an entry of the browser's history that showed
  * a guide, by the number `usePage` gives the entry: Back returns there. It is
  * kept for the browser tab, as the entries are, so that it outlasts a reload.

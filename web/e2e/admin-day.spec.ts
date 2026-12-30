@@ -397,10 +397,10 @@ test('organizer: a late competitor is entered in events while being added, undon
     await expect(row('Late Arrival')).toHaveCount(0);
     await expect(page.getByTestId('undo')).toHaveCount(0);
     await expect(page.getByTestId('error')).toHaveCount(0);
-    // The server makes the keys of a name without Latin letters, and of its entries.
-    await add('王小明', 'beg-ds');
+    // The server makes the keys of a name without letters or digits, and of its entries.
+    await add('???', 'beg-ds');
     await add('李小红', 'beg-ds');
-    await expect(row('王小明').locator('.entered a')).toHaveText(['Beginner Broadsword']);
+    await expect(row('???').locator('.entered a')).toHaveText(['Beginner Broadsword']);
     await expect(row('李小红').locator('.entered a')).toHaveText(['Beginner Broadsword']);
     // An event is offered only while one is added: the row has the same for one already there.
     await page.getByTestId('edit-s-301').click();

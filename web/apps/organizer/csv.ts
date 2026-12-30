@@ -50,8 +50,14 @@ export function proposeMapping(header: string[]): Field[] {
   return header.map((h) => known[h.trim().toLowerCase()] || 'ignore');
 }
 
+/**
+ * The normalised name a record key is made of (design §8.3): lower case without
+ * accents, the letters and digits of every script kept and everything else a
+ * hyphen. Taking the accents off takes Korean and kana apart, and the last step
+ * puts them together again.
+ */
 export function normalize(s: string): string {
-  return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim().replace(/[^a-z0-9一-鿿]+/g, '-').replace(/^-|-$/g, '');
+  return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-|-$/g, '').normalize('NFC');
 }
 
 export interface CSVOptions {
@@ -60,13 +66,19 @@ export interface CSVOptions {
   byRow: boolean;
 }
 
-export interface Problem { row: number; message: string }
+/** Something said of a row of the CSV: a key of the text catalogs, with what it names. */
+export interface Problem { row: number; text: string; params?: Record<string, string> }
 
 /**
  * Builds a competition file from the rows and mapping. The record-key rule:
  * a competitor's key is the bib when a bib column is mapped and filled,
  * otherwise the normalised name plus team; an event's key is the ring key
  * plus the normalised event name; an entry's key is event/competitor.
+ *
+ * Rows that give one key are one record, under the name of the first. A row
+ * with another name than that is listed (2.3), once for each name: names are the
+ * same when they differ in case and spacing only, and not when they differ in
+ * accents, which the key leaves out.
  */
 export function buildFile(rows: string[][], mapping: Field[], opts: CSVOptions): { yaml: string; problems: Problem[]; counts: { competitors: number; events: number; entries: number } } {
   const problems: Problem[] = [];
@@ -78,19 +90,30 @@ export function buildFile(rows: string[][], mapping: Field[], opts: CSVOptions):
   const entryKeys = new Set<string>();
   const labels: Record<string, Set<string>> = { gender: new Set(), 'age-group': new Set(), experience: new Set() };
   const rings = new Map<string, string>();
+  const names = new Map<string, { first: string; seen: Set<string> }>();
+  const named = (row: number, text: string, key: string, name: string) => {
+    const plain = name.normalize('NFC').toLowerCase().replace(/\s+/g, '');
+    const earlier = names.get(text + key);
+    if (!earlier) { names.set(text + key, { first: name, seen: new Set([plain]) }); return; }
+    if (earlier.seen.has(plain)) return;
+    earlier.seen.add(plain);
+    problems.push({ row, text, params: { name, first: earlier.first, key } });
+  };
   rows.slice(1).forEach((row, n) => {
     const line = n + 2;
     let name = get(row, 'name');
     if (!name) name = (get(row, 'first_name') + ' ' + get(row, 'last_name')).trim();
     const event = get(row, 'event');
-    if (!name) { problems.push({ row: line, message: 'no competitor name' }); return; }
-    if (!event) { problems.push({ row: line, message: 'no event' }); return; }
+    if (!name) { problems.push({ row: line, text: 'org.import.csv.no_name' }); return; }
+    if (!event) { problems.push({ row: line, text: 'org.import.csv.no_event' }); return; }
     const bib = get(row, 'bib'), team = get(row, 'team');
     const gender = get(row, 'gender'), age = get(row, 'age_group'), exp = get(row, 'experience');
     const ringName = get(row, 'ring') || opts.ringName;
     const ringKey = get(row, 'ring') ? normalize(get(row, 'ring')) : opts.ringKey;
-    rings.set(ringKey, ringName);
+    if (!rings.has(ringKey)) rings.set(ringKey, ringName);
+    named(line, 'org.import.csv.same_ring', ringKey, ringName);
     const ckey = bib ? normalize(bib) : normalize(name + (team ? ' ' + team : ''));
+    named(line, 'org.import.csv.same_competitor', ckey, name);
     if (!competitors.has(ckey)) {
       const c: Record<string, unknown> = { key: ckey, name };
       if (bib) c.bib = bib;
@@ -103,6 +126,7 @@ export function buildFile(rows: string[][], mapping: Field[], opts: CSVOptions):
       competitors.set(ckey, c);
     }
     const ekey = ringKey + '/' + normalize(event);
+    named(line, 'org.import.csv.same_event', ekey, event);
     if (!events.has(ekey)) {
       const e: Record<string, unknown> = { key: ekey, name: event, ring: ringKey, ruleset: { id: opts.rulesetID, version: opts.rulesetVersion } };
       const style = get(row, 'style');
@@ -115,7 +139,7 @@ export function buildFile(rows: string[][], mapping: Field[], opts: CSVOptions):
       events.set(ekey, e);
     }
     const key = ekey + '/' + ckey;
-    if (entryKeys.has(key)) { problems.push({ row: line, message: `${name} is already entered in ${event}; kept once` }); return; }
+    if (entryKeys.has(key)) { problems.push({ row: line, text: 'org.import.csv.twice', params: { name, event } }); return; }
     entryKeys.add(key);
     const entry: Record<string, unknown> = { key, event: ekey, competitor: ckey };
     const declared = get(row, 'declared');

@@ -356,9 +356,10 @@ type AuditEntry struct {
 }
 
 // auditFilter says which entries concern a routine, event, ring or seat
-// (18.2): by the command's target and the ids its payload names. A ring's
-// trail covers its routines and its seats as well as the ring itself, and an
-// event's the entries added to it, those removed since (13.9) included.
+// (18.2): by the command's target, the ids its payload names and the seats it
+// brought a device to. A ring's trail covers its routines and its seats as well
+// as the ring itself, and an event's the entries added to it, those removed
+// since (13.9) included.
 type auditFilter struct {
 	entries map[string]bool
 	rings   map[string]bool
@@ -393,7 +394,8 @@ func (f auditFilter) matches(e store.Entry) bool {
 	if f.rings != nil && (f.rings[e.Target] || f.rings[p.Ring]) {
 		return true
 	}
-	if f.seats != nil && ((e.Actor.Kind == store.ActorSeat && f.seats[e.Actor.ID]) || f.seats[p.Seat] || f.seats[e.Target]) {
+	if f.seats != nil && ((e.Actor.Kind == store.ActorSeat && f.seats[e.Actor.ID]) || f.seats[p.Seat] || f.seats[e.Target] ||
+		slices.ContainsFunc(domain.SeatsTaken(e), func(s domain.SeatTaken) bool { return f.seats[s.Seat] })) {
 		return true
 	}
 	return false

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -261,6 +262,99 @@ func TestReassignmentNowOrAtNextEvent(t *testing.T) {
 		}
 		return nil
 	})
+	r.verify()
+}
+
+// The command that takes a ring to another event records the moves it carries
+// out, as the organizer would have made them one after another in the order
+// they were asked for (4.5, 4.9, 18.1): two devices exchange seats, and two
+// come to one seat, which the one asked for last keeps, though it was also
+// asked for first. Next and previous carry moves out as going to an entry does.
+func TestCarriedOutMovesAreRecorded(t *testing.T) {
+	r := newRing(t)
+	seat := func(n int) string { return r.judge(n).ID }
+	devices := make([]string, 6) // by the judge seat each holds
+	for n := 1; n <= 5; n++ {
+		device, actor := r.register(fmt.Sprintf("Tablet %d", n))
+		r.must(r.as(actor, device, &SeatClaim{Seat: seat(n)}))
+		devices[n] = device
+	}
+	r.goTo(r.entries["a"])
+	for _, m := range []struct{ device, seat int }{{1, 2}, {2, 1}, {3, 5}, {4, 5}, {3, 5}} {
+		r.do(&SeatAssign{Seat: seat(m.seat), Device: devices[m.device], When: "next-event"})
+	}
+	recorded := func() []SeatTaken {
+		entries := mustList(r.s.Entries(ctx, 0, 0))
+		return SeatsTaken(entries[len(entries)-1])
+	}
+	r.goTo(r.entries["b"])
+	if got := recorded(); got != nil {
+		t.Errorf("a move within the event records %+v", got)
+	}
+	r.goTo(r.entries["d"])
+	want := []SeatTaken{
+		{Seat: seat(2), Device: devices[1], MovedFrom: seat(1), Replaced: devices[2]},
+		{Seat: seat(1), Device: devices[2]},
+		{Seat: seat(5), Device: devices[4], MovedFrom: seat(4), Replaced: devices[5]},
+		{Seat: seat(5), Device: devices[3], MovedFrom: seat(3), Replaced: devices[4]},
+	}
+	if got := recorded(); !slices.Equal(got, want) {
+		t.Errorf("recorded\n%+v, want\n%+v", got, want)
+	}
+	r.read(func(tx *sql.Tx) error {
+		for n, holder := range map[int]string{1: devices[2], 2: devices[1], 3: "", 4: "", 5: devices[3]} {
+			if s, _ := GetSeat(tx, seat(n)); s.Device != holder {
+				t.Errorf("%s is held by %q, want %q", s.Label(), s.Device, holder)
+			}
+		}
+		if pm, _ := PendingMoves(tx, r.ring); len(pm) != 0 {
+			t.Errorf("still waiting: %+v", pm)
+		}
+		return nil
+	})
+	for _, m := range []struct {
+		from, to int // judge seats
+		move     func(cursorCommon) Command
+	}{
+		{5, 4, func(c cursorCommon) Command { return &RingPrevious{c} }},
+		{4, 3, func(c cursorCommon) Command { return &RingNext{cursorCommon: c} }},
+	} {
+		r.do(&SeatAssign{Seat: seat(m.to), Device: devices[3], When: "next-event"})
+		c := m.move(cursorCommon{Ring: r.ring, Expect: r.cursor().EntryID, Confirm: Confirmed})
+		r.must(r.as(r.head, "", c))
+		want := []SeatTaken{{Seat: seat(m.to), Device: devices[3], MovedFrom: seat(m.from)}}
+		if got := recorded(); !slices.Equal(got, want) {
+			t.Errorf("%s recorded %+v, want %+v", c.Kind(), got, want)
+		}
+	}
+	r.verify()
+}
+
+// A device released while it waits to move at the next event does not take the
+// seat when the event changes: whoever released it wants it in none (4.11).
+func TestReleaseEndsAWaitingMove(t *testing.T) {
+	r := newRing(t)
+	devA, actA := r.register("Tablet A")
+	j1, j2 := r.seats["Judge 1"], r.seats["Judge 2"]
+	r.must(r.as(actA, devA, &SeatClaim{Seat: j1.ID}))
+	r.goTo(r.entries["a"])
+	r.do(&SeatAssign{Seat: j2.ID, Device: devA, When: "next-event"})
+	r.do(&SeatRelease{Seat: j1.ID})
+	waiting := func() (moves []PendingMove, seat *Seat) {
+		r.read(func(tx *sql.Tx) error {
+			moves, _ = PendingMoves(tx, r.ring)
+			seat, _ = SeatOfDevice(tx, devA)
+			return nil
+		})
+		return moves, seat
+	}
+	if moves, _ := waiting(); len(moves) != 0 {
+		t.Errorf("the released device still waits to move: %+v", moves)
+	}
+	r.goTo(r.entries["d"])
+	if _, seat := waiting(); seat != nil {
+		t.Errorf("the released device took %s when the event changed", seat.Label())
+	}
 	r.verify()
 }
 

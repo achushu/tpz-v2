@@ -174,9 +174,13 @@ preview, step 2 of [From a file](#from-a-file). A row without a name or an event
   and an empty one keeps its place: `312A+324B 323B+1; 323A+3; 143B;`.
 
 A corrected CSV can be imported again, and updates the same records. A competitor is recognised by the bib or, without
-one, by name and team; an event by its ring and name. Leave these as they were in the file, and correct them in the
-record's own card after the last import. Two competitors of the same name and team are taken for one unless they have
-bibs.
+one, by name and team; an event by its ring and name. A changed event name or ring makes a new event: leave these as
+they were in the file, and correct them in the event's own card after the last import. A changed team or bib may be
+corrected in the file as well. The preview then says that the competitor resembles the one who is there: under
+*Changes* choose **same record**, then press **Preview again**.
+
+Two competitors of the same name and team are taken for one unless they have bibs. Rows with different names that are
+taken for one competitor, event or ring are listed below the columns, as when a bib was typed twice.
 
 ### By hand
 

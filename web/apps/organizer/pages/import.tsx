@@ -18,8 +18,8 @@ import { saveBlob } from '../../../shared/net';
 import { useStore } from '../../../shared/store';
 import { Button, Field as FormField } from '../../../shared/ui';
 import type { ImportItem, ImportPreview } from '../../../shared/orgtypes';
-import { api, labelCategories, newID, online, slug, state } from '../org';
-import { buildFile, fields, parseCSV, proposeMapping, type Field, type Problem } from '../csv';
+import { api, labelCategories, newID, online, state } from '../org';
+import { buildFile, fields, normalize, parseCSV, proposeMapping, type Field, type Problem } from '../csv';
 
 type Resolution = 'same' | 'different';
 
@@ -51,7 +51,7 @@ export function Import() {
       const text = String(r.result || '');
       setFileName(f.name); setPreview(null); setCheckProblems(null); setDone(''); setError('');
       // What was decided about the file before is not said of this one.
-      setResolutions({}); setCont(false);
+      setResolutions({}); setCont(false); setCsvProblems([]);
       if (/\.csv$/i.test(f.name)) {
         const rows = parseCSV(text);
         setCsvRows(rows); setMapping(proposeMapping(rows[0] || [])); setSource('');
@@ -131,7 +131,7 @@ export function Import() {
             </tbody>
           </table>
           <div class="row-fields">
-            <FormField label={t('org.import.csv.ring')}><input type="text" value={csvOpts.ringName} onInput={(e) => { const v = e.currentTarget.value; setCsvOpts({ ...csvOpts, ringName: v, ringKey: slug(v) || 'ring' }); }} data-testid="csv-ring" /></FormField>
+            <FormField label={t('org.import.csv.ring')}><input type="text" value={csvOpts.ringName} onInput={(e) => { const v = e.currentTarget.value; setCsvOpts({ ...csvOpts, ringName: v, ringKey: normalize(v) || 'ring' }); }} data-testid="csv-ring" /></FormField>
             <FormField label={t('org.import.csv.ruleset')}>
               <select value={csvOpts.ruleset} onChange={(e) => setCsvOpts({ ...csvOpts, ruleset: e.currentTarget.value })} data-testid="csv-ruleset">
                 {rulesets.map((r) => <option key={r.id + r.version} value={`${r.id}/${r.version}`}>{r.name} ({r.id} v{r.version})</option>)}
@@ -140,7 +140,7 @@ export function Import() {
             {source ? <Button onClick={downloadYAML} testid="import-download">{t('org.import.download')}</Button> : null}
           </div>
           {source ? <p class="ok" data-testid="csv-converted">{t('org.import.csv.converted')}</p> : null}
-          {csvProblems.length ? <ul class="problems" data-testid="csv-problems">{csvProblems.map((p, i) => <li key={i}>{t('org.import.row', { row: p.row })}: {p.message}</li>)}</ul> : null}
+          {csvProblems.length ? <ul class="problems" data-testid="csv-problems">{csvProblems.map((p, i) => <li key={i}>{t('org.import.row', { row: p.row })}: {t(p.text, p.params)}</li>)}</ul> : null}
         </div>
       ) : null}
 
@@ -177,7 +177,8 @@ export function Import() {
                       {it.resembles ? (
                         <span class="resolve">
                           {t('org.import.resembles', { name: it.resembles.name, key: it.resembles.key })}
-                          <select value={resolutions[it.kind + '/' + it.key] || ''} onChange={(e) => setResolutions({ ...resolutions, [it.kind + '/' + it.key]: e.currentTarget.value as Resolution })} data-testid={'resolve-' + it.key}>
+                          {/* An answer is previewed before it is applied: it may bring other changes, or none that can be made. */}
+                          <select value={resolutions[it.kind + '/' + it.key] || ''} disabled={busy} onChange={(e) => { setResolutions({ ...resolutions, [it.kind + '/' + it.key]: e.currentTarget.value as Resolution }); setCanApply(false); }} data-testid={'resolve-' + it.key}>
                             <option value="">{t('org.import.resolve.choose')}</option>
                             <option value="same">{t('org.import.resolve.same')}</option>
                             <option value="different">{t('org.import.resolve.different')}</option>

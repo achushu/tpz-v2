@@ -391,30 +391,33 @@ func bindDevice(tx *sql.Tx, seat, device string) error {
 	return exec(tx, "UPDATE devices SET ring_id=(SELECT ring_id FROM seats WHERE id=?), standby=0 WHERE id=?", seat, device)
 }
 
-// applyPendingMoves carries out the seat moves queued for a ring's next
-// event change (4.5).
-func applyPendingMoves(tx *sql.Tx, ringID string) error {
-	rows, err := tx.Query("SELECT device, seat_id FROM pending_moves WHERE ring_id=?", ringID)
+// waitingMoves lists the seat moves queued for a ring's next event change
+// (4.5), in the order they were asked for, with the seat each device leaves and
+// the device it replaces as they are when the moves are made one after another.
+func waitingMoves(q DB, ringID string) ([]SeatTaken, error) {
+	moves, err := queryAll(q, func(row scanner) (SeatTaken, error) {
+		var m SeatTaken
+		return m, row.Scan(&m.Seat, &m.Device)
+	}, "SELECT seat_id, device FROM pending_moves WHERE ring_id=? ORDER BY rowid", ringID)
+	if err != nil || len(moves) == 0 {
+		return nil, err
+	}
+	seats, err := HeldSeats(q)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	type mv struct{ device, seat string }
-	var moves []mv
-	for rows.Next() {
-		var m mv
-		if err := rows.Scan(&m.device, &m.seat); err != nil {
-			rows.Close()
-			return err
-		}
-		moves = append(moves, m)
+	holder, seatOf := map[string]string{}, map[string]string{} // device by seat, seat by device
+	for _, s := range seats {
+		holder[s.ID], seatOf[s.Device] = s.Device, s.ID
 	}
-	rows.Close()
-	for _, m := range moves {
-		if err := bindDevice(tx, m.seat, m.device); err != nil {
-			return err
-		}
+	for i := range moves {
+		m := &moves[i]
+		m.MovedFrom, m.Replaced = seatOf[m.Device], holder[m.Seat]
+		delete(holder, m.MovedFrom)
+		delete(seatOf, m.Replaced)
+		holder[m.Seat], seatOf[m.Device] = m.Device, m.Seat
 	}
-	return nil
+	return moves, nil
 }
 
 // PendingMove is a reassignment waiting for the ring's next event change.
