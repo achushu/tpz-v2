@@ -7,6 +7,8 @@ it fetches the public feed from the scoring server and serves the public results
 It has no handler that forwards, proxies or rewrites a request towards the feed, and the host settings
 below make sure the operating system does not route anything either.
 
+The organizer runs the competition from the admin panel.
+
 The relay works on a public network with no internet at all, such as a venue guest Wi-Fi.
 
 ## The parts
@@ -18,7 +20,7 @@ The relay works on a public network with no internet at all, such as a venue gue
 | Relay program | fetches `http://<server LAN address>:8081/feed` every 2 s with its key | serves viewers on `http://<interface B address>:8082/` |
 | Attendees' phones | not connected | open the relay's address, no login |
 
-1. On the organizer laptop, open the organizer application, **Settings → Public results**: turn the
+1. On the organizer laptop, open the admin panel, **Settings → Public results**: turn the
    public feed on, choose how names appear, and save; under *Relay keys* issue a key with a name for this relay. The key is
    shown once; copy it to the relay host only. Revoke it there if it leaks.
 2. Start the server with the feed bound to its LAN address, so the feed is never offered on another
@@ -156,6 +158,6 @@ on venue Wi-Fi the access point, not the relay, is the limit.
 The feed's revision moves only when what the public sees does, so between published results the phones
 download nothing. When it does move, every phone asks for the new copy within one interval: the relay
 compresses it once and sends that to all of them (about a tenth of its size at capacity), and the
-page's files the same way. The organizer can turn this off on **Settings → Compression** in the organizer
-application ("Compress the feed and what relays send") if a public network or a phone turns out not to
+page's files the same way. The organizer can turn this off on **Settings → Compression** in the admin
+panel ("Compress the feed and what relays send") if a public network or a phone turns out not to
 take it; the relay follows with its next fetch, and compresses again whenever it is started.

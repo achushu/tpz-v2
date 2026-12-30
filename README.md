@@ -7,7 +7,22 @@ separately installed database and nothing installed on the devices.
 
 This is version 2: a complete rewrite of the system incorporting over a decade of wushu competition hosting experience.
 
+## Quickstart
+
+With an install package (`tpz-<version>-windows-<arch>.zip`):
+
+1. Unpack it to a folder on the host machine.
+2. In PowerShell, in the unpacked `tpz-v2` folder, run `.\tpz.exe serve`.
+3. The admin panel opens in the browser. If it does not, open <http://localhost:8080/admin> on the host
+   (8080 is the default port).
+4. Create the admin account.
+5. On the **Competition** page, under *Import Competition*, choose a [competition file](docs/competition-file.md) or a
+   spreadsheet saved as CSV, check the preview and press **Confirm import**.
+
+For more information, see [Installing it at a venue](#installing-it-at-a-venue).
+
 - [Ten Point Zero](#ten-point-zero)
+  - [Quickstart](#quickstart)
   - [Is it right for your competition?](#is-it-right-for-your-competition)
     - [What it does](#what-it-does)
     - [What it needs](#what-it-needs)
@@ -16,9 +31,6 @@ This is version 2: a complete rewrite of the system incorporting over a decade o
   - [Trying it](#trying-it)
   - [Installing it at a venue](#installing-it-at-a-venue)
   - [Updating an installation](#updating-an-installation)
-    - [While the server runs](#while-the-server-runs)
-    - [With the server stopped](#with-the-server-stopped)
-    - [Going back](#going-back)
   - [Building from source](#building-from-source)
     - [What you need](#what-you-need)
     - [Building](#building)
@@ -100,7 +112,7 @@ and updates a machine that has one.
    everything in it.
 2. Run `tpz.exe serve`. In PowerShell type `.\tpz.exe` for `tpz` or `tpz.exe`, here and in every command
    of the guides. The program creates the competition's folder beside itself, prints the address that
-   devices open, with a scannable code, and opens the organizer application in the browser. If the
+   devices open, with a scannable code, and opens the admin panel in the browser. If the
    machine's firewall asks, allow the program to accept connections on the venue's network (port 8080
    unless you choose another): the devices cannot reach the server otherwise.
 3. Set the organizer account on the first-start page. There is no default password. It is changed on
@@ -119,57 +131,10 @@ and [docs/relay-host.md](docs/relay-host.md) covers the public results relay.
 
 ## Updating an installation
 
-A machine that already has an installation takes the package of a newer version as its update. Do not
-unpack it over the installation: every version's zip holds a folder called `tpz-v2`, so unpacked where
-the installation's folder is, it would write over the installation's files and keep nothing to go back
-to. Applied in either of the two ways below, it replaces only the files it lists, keeps the version the
-installation had, and leaves the competition's data alone.
-
-### While the server runs
-
-Do this on the server machine's own browser. Other devices are refused, so that a session overheard on
-the venue's network cannot replace the program.
-
-1. In the organizer application, open **About** and find **Software update**.
-2. Choose the package's zip. The server verifies every file at once and shows the version and when it was
-   built. A damaged package, one for another kind of machine, or one whose program could not open this
-   competition is refused here, and nothing has changed.
-3. Press **Update and restart** and confirm. The server installs the package and starts again in the
-   same terminal window, on the same address. The devices show *disconnected* for a moment, reconnect
-   and load the new version by themselves, and every ring is where it was.
-4. The page comes back with the outcome: *updated*, or *put back* when the new version did not start,
-   in which case the version from before is running again.
-
-Pick a moment between events. If a routine is being judged, the page names the ring and asks a second
-time; nothing already entered is lost, but the ring waits while the server restarts.
-
-### With the server stopped
-
-1. Stop the server (Ctrl-C in its terminal window).
-2. Unpack the zip to a folder of its own, away from the installation's, and run `update.bat` in its
-   `tpz-v2` folder (on other systems,
-   `./update.sh <installation folder>`).
-3. Give it the installation's folder, the one holding `tpz.exe`, when it asks.
-4. Start the server as before.
-
-If the competition is not in the folder `competition` inside the installation, run the
-program from the unpacked folder instead, so that it knows where the competition is:
-
-```
-tpz.exe update -location D:\competitions\spring-open C:\tpz
-```
-
-### Going back
-
-The version from before the last update is kept inside the installation, in the folder `.update`. To put
-it back, stop the server and run this in the installation's folder:
-
-```
-tpz.exe update -rollback
-```
-
-[docs/competition-setup.md](docs/competition-setup.md#updating-the-program) has the rest, including what
-to do when a new version cannot open the competitions of the old one.
+A machine that already has an installation takes the package of a newer version as its update. **Do not unpack it over the
+installation.** With the server running, choose the zip under **About → Software update** on the server machine. With it
+stopped, unpack the zip somewhere else and run `update.bat` there. [Updating the program](docs/competition-setup.md#updating-the-program)
+has the steps, how to go back, and what to do when a new version cannot open an older competition.
 
 ## Building from source
 
@@ -247,7 +212,7 @@ go run ./tools/package -zip          # the same, with web/dist as it stands
 
 There is one package, and it carries no toolchain: it is the installation for a new machine and the
 update for an existing one. The packager empties its output folder before it writes. As an update the
-package applies itself: from the organizer application's About page on a running server, or with
+package applies itself: from the admin panel's About page on a running server, or with
 `update.bat` (`tpz update <installation>`) on a stopped one. [internal/update](internal/update/update.go) exchanges the files and
 keeps the previous version; [cmd/tpz/update.go](cmd/tpz/update.go) adds what concerns the competition
 and the hand-over from the running server to the new version.

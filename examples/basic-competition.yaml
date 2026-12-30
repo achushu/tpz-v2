@@ -1,5 +1,5 @@
 # A competition to be built by hand: import it, then add rings, competitors and
-# events in the organizer application. The name is changed under Settings.
+# events in the admin panel. The name is changed under Settings.
 format: tpz-competition
 version: 1
 competition: { name: "New Competition", theme: red }

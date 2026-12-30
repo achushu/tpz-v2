@@ -5,6 +5,8 @@ Everything here is a **competition log file**: a zip
 archive holding the store's log entry for entry, the derived state as a snapshot, and the device
 health history. It is not a competition file; it never passes through import.
 
+The organizer runs the competition from the admin panel.
+
 ## What a backup is
 
 - Written from a consistent online copy of the store (`VACUUM INTO`), so the competition never
@@ -65,7 +67,7 @@ and nothing is re-dated: the audit trail is the same before and after.
 Two ways:
 
 1. **At first start, in the browser.** Start `tpz serve` on the new machine with a new (empty)
-   location, open the organizer application, and under *Or restore a backup* choose the file. The
+   location, open the admin panel, and under *Or restore a backup* choose the file. The
    page reloads to the competition's own sign-in; the account and password are the ones from the
    original machine. This route is only offered while the location has no organizer account and no
    log entries.

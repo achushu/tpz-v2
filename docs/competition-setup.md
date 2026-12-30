@@ -1,7 +1,7 @@
 # Competition setup guide
 
 What to prepare before the devices arrive: the server machine, the network, the device power
-settings, and the first start. The operator guides for the
+settings, and the first start. The organizer runs the competition from the admin panel. The operator guides for the
 day are [operator-guide.md](operator-guide.md), [head-judge-guide.md](head-judge-guide.md),
 [judge-guide.md](judge-guide.md) and [timekeeper-guide.md](timekeeper-guide.md); backups and the replacement machine are in
 [backup-and-swap.md](backup-and-swap.md); the public relay is in [relay-host.md](relay-host.md).
@@ -69,7 +69,7 @@ day are [operator-guide.md](operator-guide.md), [head-judge-guide.md](head-judge
   charging and the health rating flags low battery. The display's TV or laptop should be on
   mains.
 - **Language** is per device and survives reloads: a judging device chooses it on the home
-  page, beside the rings and the seats, and the admin and results applications in their header. The public
+  page, beside the rings and the seats, and the admin panel and the results page in their header. The public
   display's language is the organizer's setting.
 - **One tab per device.** Two tabs of the same application on one device would hold the same identity
   and confuse the seat; close the extra tab.
@@ -101,45 +101,83 @@ device. Nothing it does touches a real competition's location.
 1. Unpack the package, which holds one folder called `tpz-v2`, and in that folder run `tpz serve` (on Windows, `tpz.exe serve`). In PowerShell type
    `.\tpz.exe` for `tpz` or `tpz.exe`, here and in every command of the guides. The terminal shows the
    address it gives out, the other addresses of the machine, and a scannable code for the first, and opens the
-   organizer application in the machine's browser (`-no-open` starts without it).
+   admin panel in the machine's browser (`-no-open` starts without it).
 2. If the browser did not open, open `<address>/admin` on the laptop. The first-start page asks for the organizer account's name
    and password; there is no default. To continue a competition from another machine, use *Or
    restore a backup* on the same page instead ([backup-and-swap.md](backup-and-swap.md)).
-3. Import a competition file, which makes the competition: the host's spreadsheet
-   through the CSV mapping, or a converter's output ([competition-file.md](competition-file.md)). To build a
-   competition by hand, import [basic-competition.yaml](../examples/basic-competition.yaml) from `examples/`,
-   which holds a name and the usual labels, and add the rings, competitors and events on their pages. The
-   import is on the **Competition** page, under *Import Competition*. A file is checked and previewed as soon as
-   it is chosen, a CSV once its columns are mapped; to correct one, edit it and choose it again. Each record's
-   changes are listed under *Changes*, which opens with a press. The preview counts the competitors and events that have each new label, such as
-   *Female (120), Male (131), mael (1)*: look for a misspelt one there, since labels come from files alone and one
-   that was applied stays in the lists. One event or competitor is put right in its own card. Until the competition is started, the **Competition** page lists what is
-   left under *Getting ready* — competitors, events with entries, seats and layouts, the join code,
-   the backup location, devices in seats, the readiness check — each step with its state and a link
-   to the page where it is done. None of it is required: *Start* works at any time. A **Planned start**
-   entered above the list gives the events their estimated times.
-   Give each event its ruleset and its style: the style picks the wording of the deduction codes, the
-   codes a judge's reference chart lists and the routine's time limits. A Duilian (choreographed
-   sparring) event has the style `duilian`, a Jiti (group) event `jiti`, and any other group routine
-   `group`, which lists every code and has no time limit. These three are scored as events without
-   difficulty: give them **IWUF 2024 without difficulty** (`iwuf-2024-ab`). The ruleset with
-   difficulty knows the styles too, but would score such a routine out of 8.0, with no difficulty
-   declared.
-4. On the **Settings** page set the backup location, on another disk than the competition's, and the join
-   code, if the hall is not controlled. The all-around options, if standings are wanted, are on the
-   **Results** page. Each card is saved with its own *Save*. Under *Display* set what
-   the scoreboards show: how long a result is held, the displays' language, and whether they list
-   the judges' scores and in a random order, the rank, the running time, and live deduction and
-   difficulty results while a routine is judged. How a display is opened is under
-   [The displays](#the-displays).
-5. On the **Seats & layouts** page set each ring's judge seats and timekeeper seat, and check the panel layout
-   proposed for each ruleset the ring runs. Print or show the seat codes: each device joins by scanning
-   its own.
-6. Run the **readiness check** (Operations → Readiness) and fix everything it fails.
+
+Then go through the sections below in order, from [Making the competition](#making-the-competition) to
+[The readiness check](#the-readiness-check).
+
+## Making the competition
+
+Make it from a file or by hand, then set the rulesets and styles.
+
+### From a file
+
+Import a competition file, which makes the competition: the host's spreadsheet through the CSV mapping, or a
+converter's output ([competition-file.md](competition-file.md)). The import is on the **Competition** page, under
+*Import Competition*.
+
+1. Choose the file. It is checked and previewed as soon as it is chosen, a CSV once its columns are mapped; to correct
+   one, edit it and choose it again.
+2. Read the preview. Each record's changes are listed under *Changes*, which opens with a press.
+3. Look for a misspelt label. The preview counts the competitors and events that have each new label, such as
+   *Female (120), Male (131), mael (1)*: labels come from files alone, and one that was applied stays in the lists. One
+   event or competitor is put right in its own card.
+4. Press **Confirm import**. Nothing changes until then.
+
+### By hand
+
+To build a competition by hand, import [basic-competition.yaml](../examples/basic-competition.yaml) from `examples/`
+as [above](#from-a-file); it holds a name and the usual labels. Then add the rings, competitors and events on their
+pages.
+
+### Rulesets and styles
+
+Give each event its ruleset and its style: the style picks the wording of the deduction codes, the codes a judge's
+reference chart lists and the routine's time limits.
+
+| Event | Style |
+|---|---|
+| Duilian (choreographed sparring) | `duilian` |
+| Jiti (group) | `jiti` |
+| Any other group routine | `group`, which lists every code and has no time limit |
+
+These three are scored as events without difficulty: give them **IWUF 2024 without difficulty** (`iwuf-2024-ab`). The
+ruleset with difficulty knows the styles too, but would score such a routine out of 8.0, with no difficulty declared.
+
+### Getting ready
+
+Until the competition is started, the **Competition** page lists what is left under *Getting ready* — competitors,
+events with entries, seats and layouts, the join code, the backup location, devices in seats, the readiness check —
+each step with its state and a link to the page where it is done. None of it is required: *Start* works at any time. A
+**Planned start** entered above the list gives the events their estimated times.
+
+## Settings
+
+On the **Settings** page set:
+
+- the backup location, on another disk than the competition's;
+- the join code, if the hall is not controlled;
+- under *Display*, what the scoreboards show: how long a result is held, the displays' language, and whether they list
+  the judges' scores and in a random order, the rank, the running time, and live deduction and difficulty results while
+  a routine is judged. How a display is opened is under [The displays](#the-displays).
+
+Each card is saved with its own *Save*. The all-around options, if standings are wanted, are on the **Results** page.
+
+## Seats and layouts
+
+On the **Seats & layouts** page set each ring's judge seats and timekeeper seat, and check the panel layout proposed
+for each ruleset the ring runs. Print or show the seat codes: each device joins by scanning its own.
+
+## The readiness check
+
+Run the **readiness check** (Operations → Readiness) and fix everything it fails.
 
 ## The organizer's password
 
-To change it, open **Settings → Admin account** in the organizer application, give the current password
+To change it, open **Settings → Admin account** in the admin panel, give the current password
 and the new one twice. Every other device signed in with the account is signed out and returns to the
 sign-in page; the device that made the change stays signed in.
 
@@ -169,10 +207,10 @@ A fix or a new version arrives as the same kind of package the installation was 
 named `tpz-<version>-windows-<arch>.zip`. The version is the release and a build number, such as
 `v2.0.2-b101`; of two packages the one with the higher build number is the newer, and any build number
 is newer than a version that ends in a date. Used as an **update package** it brings an existing
-installation to that version, keeps the version the installation had, and never touches the
-competition's data. There are two ways to apply it, and they do the same thing.
+installation to that version, replaces only the files it lists, keeps the version the installation had, and
+never touches the competition's data. There are two ways to apply it, and they do the same thing.
 
-**From the organizer application, while the server runs.** On the server machine itself, in the
+**From the admin panel, while the server runs.** On the server machine itself, in the
 browser the program opened:
 
 1. Open **About** and find **Software update**.
@@ -190,14 +228,19 @@ asks a second time; nothing already entered is lost, but the ring waits while th
 The page offers this only on the server machine: from any other device it says so, because a session
 overheard on the venue network must not be able to replace the program.
 
-**With the server stopped.** Unpack the zip to a folder of its own, not where the installation's
-folder is: every version's zip holds a folder called `tpz-v2`, and unpacked beside an installation of
-that name it would write over the installation's files. Run `update.bat` in the unpacked folder (on
-other systems, `./update.sh <installation folder>`). It asks for the installation's folder — the one holding
-`tpz.exe` — and offers it by itself when the zip was unpacked inside that folder. It refuses while
-the server is running. An installation from before this feature existed takes its first update this
-way. If the competition's location is not the folder `competition` inside the installation, run the
-program directly so that it knows where the competition is:
+**With the server stopped.** An installation from before this feature existed takes its first update this way.
+
+1. Stop the server with Ctrl-C in its terminal window.
+2. Unpack the zip to a folder of its own, not where the installation's folder is: every version's zip holds a folder
+   called `tpz-v2`, and unpacked beside an installation of that name it would write over the installation's files and
+   leave nothing to go back to.
+3. Run `update.bat` in the folder `tpz-v2` of the unpacked zip (on other systems,
+   `./update.sh <installation folder>`). It asks for the installation's folder — the one holding `tpz.exe` — and
+   offers it by itself when the zip was unpacked inside that folder. It refuses while the server is running.
+4. Start the server as before.
+
+If the competition's location is not the folder `competition` inside the installation, do not run `update.bat` in
+step 3. Run the program in the unpacked folder directly, so that it knows where the competition is:
 
     tpz.exe update -location D:\competitions\spring-open C:\tpz
 

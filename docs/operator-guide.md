@@ -1,18 +1,22 @@
 # Organizer's guide
 
-Running the day from the organizer application.
-Setup beforehand is in [competition-setup.md](competition-setup.md). This guide is written from the
-system as built; it is revised after each rehearsal ([rehearsal.md](rehearsal.md)) with what the day
-showed.
+The organizer runs the competition from the admin panel. This guide is for running the day; setup beforehand is in
+[competition-setup.md](competition-setup.md), and what to do when something goes wrong is in
+[troubleshooting.md](troubleshooting.md).
 
-The organizer application runs on the laptop at `<address>/admin`; the server opens it in the
+The admin panel runs on the laptop at `<address>/admin`; the server opens it in the
 laptop's browser when it starts. Its pages are in the header;
 the connection badge shows whether the server is reachable. Unlike the judging applications, it
 disables its controls while offline and says so: an organizer change is never queued.
 
-This guide and the others are on the application's **Guides** page, with a search over all of them. They can be
-read there while the server is away too. What to do when something goes wrong is in
-[troubleshooting.md](troubleshooting.md).
+**Everything is saved card by card**, the same way on every page: what you change in a card, chosen or typed, is
+in force only once you press the card's *Save*. Until then the card has a dashed orange border, and *Discard* puts
+it back. A message at the bottom of the screen says that it was saved, or why not. If somebody else changes what
+you are editing, your change is kept and the message gives the other value. The page asks before you leave a card
+that is not saved.
+
+This guide and the others are on the panel's **Guides** page, with a search over all of them. They can be
+read there while the server is away too.
 
 ## Before the first routine
 
@@ -46,13 +50,18 @@ read there while the server is away too. What to do when something goes wrong is
 
 ## During the day
 
-- **Watch the Operations page.** The alert count is on its tab. An alert names the seat and ring and
-  suggests the remedy: most often *put a standby device into the seat*. Dismiss the alerts you
-  have dealt with: a dismissed alert leaves the list. One whose cause has gone is marked *cleared* and
-  stays until you dismiss it. While the cause remains, a dismissed alert comes back.
-- **Device actions** (Operations → Devices): identify (the device shows its label full-screen), send a
-  message, reload the application, release the seat, move the device to a seat or a ring. The
-  message is non-blocking on the judge's screen.
+### Watching the rings
+
+**Watch the Operations page.** An alert names the seat and ring and suggests the remedy: most often *put a standby
+device into the seat*. Dismiss the alerts you have dealt with: a dismissed alert leaves the list. One whose cause
+has gone is marked *cleared* and stays until you dismiss it. While the cause remains, a dismissed alert comes back.
+
+**What waits for you** is counted on the tabs: open alerts on *Operations*, ties to resolve on *Results*, seats to
+configure on *Seats & layouts*.
+
+**Device actions** (Operations → Devices): identify (the device shows its label full-screen), send a message, reload
+the application, release the seat, move the device to a seat or a ring. The message is non-blocking on the judge's
+screen.
 
 ### Swapping a device
 
@@ -89,79 +98,6 @@ How a display is opened is in [competition-setup.md](competition-setup.md#the-di
 A mode stays until you change it, so set *Live* again afterwards. Changing it ends a result that is being
 shown. The venue board has no mode of its own; a ring that is blank shows its message there.
 
-### Day-of changes
-
-The **Roster** and **Events & rings** boards edit everything that can be imported: add, rename,
-reorder, withdraw and reinstate, split and merge events. A click on an event's row opens its card, and
-**Move to…** in the card takes it to a place in any ring: choose the ring, then the event it goes before, by
-the number it has on the board. The row of an event or a competitor that has moved pulses for a moment at its
-new place.
-
-A click on a competitor's row, or its **Edit**, opens their card under it. It lists every event they are
-entered in, each with **Withdraw**, or **Reinstate** once withdrawn; **Withdraw from all…** withdraws them from
-every event still to come, and results already published stay. An entry can also be withdrawn with **⋮** on its
-row in the event, or taken to another event with **Move to…** there, until it has its first score. A late
-competitor is entered in events, ticked in the form, as they are added; one already on the roster with
-**Enter in…** in their card, which takes effect as the event is chosen. A competitor entered twice is merged
-into the other from its card. To bring back one who was merged or retired, tick **show retired / withdrawn** and
-press **Reinstate** in their card; their withdrawn entries are reinstated one by one, and those a merge moved
-stay with the other competitor. What is typed in the card is kept only with **Save**.
-
-A change that touches a ring's current routine asks for confirmation and is told to
-that ring's head judge. If the current competitor is withdrawn or goes to another ring, the head
-judge's *Next* goes on from where the ring stood. Every change on these boards has an **Undo** in the
-header, which puts what was moved back where it was; only a ruleset change that discarded inputs has
-none. Undoing an addition removes what was added, or retires or withdraws it if it has been used since. Changes appear on the devices without any action by the judges.
-
-An event's row on the board says how far it is: upcoming, on the floor, how many of its results are
-published, or done. It also shows when the event is estimated to start and how long it takes, and each ring
-when it finishes, so that a move shows at once whether it balances the rings. Before the day, enter a
-**Planned start** under *Getting ready* on the *Competition* page to see times; a ring that starts at another
-hour is given its own on its card, and clearing that gives it the competition's again. Once the competition is
-started, only the rings' can be changed. Without a planned start the page shows only how long each event
-and ring takes, until the competition starts. A ring that has begun, or whose planned start has passed, is
-counted from now.
-
-The estimates start from typical times for the ruleset and level and follow each event's own pace as it runs.
-They cannot foresee a pause between events: enter every **break** you plan on the ring's card on
-**Operations**, not only lunch, or the ring will finish later than it says.
-
-Two things are marked in orange, on the event's row and on the entry's in its card:
-
-- **passed, not published**: the ring has gone past the entry, because the competitor was absent, was entered
-  late in an event already passed, or had their result reopened. *Next* does not come to it again: move
-  the entry or its event behind the ring's place, withdraw it, or have the head judge choose it in the event
-  order. The ring's card on **Operations** lists them too.
-- **due in two rings**: the competitor's estimated times in two rings overlap or leave less than ten minutes
-  between. The entry's row names the other ring, event and time.
-
-A wrong **declared difficulty** is yours to correct, on the **Events & rings** page: open the event,
-press **⋮** on the competitor's row and choose **Edit nandu**, which is there only where the ruleset has
-difficulty. The head judge sees the declaration but cannot change it. Correcting it for a routine on the
-floor discards the checklists given against the old one, after a warning, and tells the head judge.
-
-### A corrected roster from the host
-
-Import the corrected file on the **Competition** page. The preview shows what changes, record by record
-under *Changes*; routines with inputs are shown as conflicts and skipped; nothing changes until you confirm. Resemblances (same
-normalised name, different key) are yours to resolve; they are never merged automatically.
-
-The file's order is followed: an event the file has at another place in its ring, or an entry at
-another place in its event, is moved there and shown as an *order* change. The event a ring is on is
-not moved by an import; it is shown as a conflict, to move on the **Events & rings** board or by importing
-again once the ring has moved on. Events and entries that are missing from the file are left as
-they are: retire or withdraw them on the **Events & rings** board.
-
-### Changing a ring's judges or ruleset
-
-Nothing has to be done when a ring goes from one ruleset to another. The judges' positions change on their
-screens as the ring moves to the event, and a judge the ruleset has no position for reads *Standing by*: of
-ten judges, five score a USWU event. A ring needs at least 7 judge seats for IWUF with difficulty, and 4 for
-IWUF without difficulty or USWU.
-
-To add or remove seats, change **Judge seats** on **Seats & layouts** and check the layouts below it. A seat a
-device holds must be released before it can be removed.
-
 ### Pause and resume
 
 **Pause**, in the header of every page, at lunch and overnight: health is still recorded but no alerts are raised for devices that
@@ -186,6 +122,115 @@ before is put back and runs again, and the page says so.
 [competition-setup.md](competition-setup.md#updating-the-program) has the rest, including how to go
 back.
 
+## Changes to the roster and the order
+
+The **Roster** and **Events & rings** boards edit everything that can be imported: add, rename, reorder, withdraw and
+reinstate, split and merge events. A click on a competitor's row, or its **Edit**, opens their card under it, and a
+click on an event's row opens the event's. Changes appear on the devices without any action by the judges.
+
+A change that touches a ring's current routine asks for confirmation and is told to that ring's head judge. If the
+current competitor is withdrawn or goes to another ring, the head judge's *Next* goes on from where the ring stood.
+
+Every change on these boards has an **Undo** in the header, which puts what was moved back where it was; only a
+ruleset change that discarded inputs has none. Undoing an addition removes what was added, or retires or withdraws
+it if it has been used since.
+
+### A late competitor
+
+1. Not on the roster yet: add them on **Roster** and tick their events in the form.
+2. On the roster already: open their card and choose the event under **Enter in…**. It takes effect at once, while
+   what is typed in the card is kept only with **Save**.
+3. If the ring has passed the event, the entry is marked: see [An entry marked in orange](#an-entry-marked-in-orange).
+
+### A withdrawal, or bringing somebody back
+
+1. From one event: open the competitor's card on **Roster**, which lists every event they are entered in, and press
+   **Withdraw** beside it. Or open the event on **Events & rings**, press **⋮** on their row and withdraw the entry there.
+2. From every event still to come: press **Withdraw from all…** in their card. Results already published stay.
+3. To bring an entry back, press **Reinstate** beside the event in their card.
+
+To bring back a competitor who was merged or retired, tick **show retired / withdrawn** and press **Reinstate** in
+their card. Their withdrawn entries are reinstated one by one.
+
+### A competitor entered twice
+
+On **Roster**, open the card of the one you do not want to keep and merge it into the other from there. If you
+[bring back](#a-withdrawal-or-bringing-somebody-back) the one that was merged, the entries the merge moved stay with
+the other competitor.
+
+### Moving an event or an entry
+
+- **An event**: open its card on **Events & rings** and press **Move to…**, which takes it to a place in any ring:
+  choose the ring, then the event it goes before, by the number it has on the board.
+- **An entry**, to another event: press **⋮** on its row in the event and choose the event under **Move to…**, until
+  the entry has its first score.
+- **An entry**, within its event: choose its new number on its row, or press ↑ or ↓ there.
+
+The row of an event or a competitor that has moved pulses for a moment at its new place.
+
+### An entry marked in orange
+
+Two things are marked in orange on **Events & rings**, on the event's row and on the entry's in its card:
+
+- **passed, not published**: the ring has gone past the entry, because the competitor was absent, was entered
+  late in an event already passed, or had their result reopened. *Next* does not come to it again. Do one of these:
+  - move the entry or its event behind the ring's place;
+  - withdraw it;
+  - have the head judge choose it in the event order.
+
+  The ring's card on **Operations** lists them too.
+- **due in two rings**: the competitor's estimated times in two rings overlap or leave less than ten minutes
+  between. The entry's row names the other ring, event and time.
+
+### A wrong declared difficulty
+
+It is yours to correct; the head judge sees the declaration but cannot change it.
+
+1. On **Events & rings** open the event, press **⋮** on the competitor's row and choose **Edit nandu**, which is there
+   only where the ruleset has difficulty.
+2. If checklists were given against the old declaration, you are warned: the correction discards them. The head judge
+   of a routine on the floor is told.
+
+A published result is reopened by the head judge first; the whole order is under
+[A published result is wrong](troubleshooting.md#a-published-result-is-wrong).
+
+### A corrected roster from the host
+
+Import the corrected file on the **Competition** page. The preview shows what changes, record by record
+under *Changes*; routines with inputs are shown as conflicts and skipped; nothing changes until you confirm. Resemblances (same
+normalised name, different key) are yours to resolve; they are never merged automatically.
+
+The file's order is followed: an event the file has at another place in its ring, or an entry at
+another place in its event, is moved there and shown as an *order* change. The event a ring is on is
+not moved by an import; it is shown as a conflict, to move on the **Events & rings** board or by importing
+again once the ring has moved on. Events and entries that are missing from the file are left as
+they are: retire or withdraw them on the **Events & rings** board.
+
+### Changing a ring's judges or ruleset
+
+Nothing has to be done when a ring goes from one ruleset to another. The judges' positions change on their
+screens as the ring moves to the event, and a judge the ruleset has no position for reads *Standing by*: of
+ten judges, five score a USWU event. A ring needs at least 7 judge seats for IWUF with difficulty, and 4 for
+IWUF without difficulty or USWU.
+
+To add or remove seats, change **Judge seats** on **Seats & layouts** and check the layouts below it. A seat a
+device holds must be released before it can be removed.
+
+### Estimated times and breaks
+
+An event's row on the **Events & rings** board says how far it is: upcoming, on the floor, how many of its results are published, or
+done. It also shows when the event is estimated to start and how long it takes, and each ring when it finishes, so
+that a move shows at once whether it balances the rings. The estimates start from typical times for the ruleset and
+level and follow each event's own pace as it runs.
+
+- **Planned start.** Before the day, enter one under *Getting ready* on the *Competition* page to see times. A ring
+  that starts at another hour is given its own on its card on **Events & rings**, and clearing that gives it the competition's again. Once
+  the competition is started, only the rings' can be changed. Without a planned start the page shows only how long
+  each event and ring takes, until the competition starts. A ring that has begun, or whose planned start has passed,
+  is counted from now.
+- **Breaks.** The estimates cannot foresee a pause between events: enter every **break** you plan on the ring's card on
+  **Operations**, not only lunch, or the ring will finish later than it says.
+
 ## Results
 
 - **Results → Standings** shows each event's standings as published, with ties marked and the
@@ -201,33 +246,6 @@ back.
 - **Audit**: the trail for a routine, event, ring or seat, shown as soon as it is chosen and
   exportable; *how was this calculated* on any published result. A standings row, opened, has
   a link to its routine's trail.
-- **Everything is saved card by card**, the same way on every page: what you change in a card, chosen or
-  typed, waits for the card's *Save*. Until then the card has a dashed orange border and none of it is in
-  force; *Discard* puts it back. A message at the bottom of the screen says that it was saved, or why not. If
-  somebody else changes what you are editing, your change is kept and the message gives the other value. The page
-  asks before you leave a card that is not saved.
-- **The settings of the whole competition** are on the *Settings* page. The competition's
-  planned start is under *Getting ready* on the *Competition* page, a ring's on its card on *Events & rings*, and
-  the timing estimates and the all-around are on *Timing* and *Results*.
-- **What waits for you** is counted on the tabs: open alerts on *Operations*, ties to resolve on
-  *Results*, seats to configure on *Seats & layouts*.
-
-## The relay
-
-A relay serves the public results page to phones on the venue's guest Wi-Fi or any other network,
-from its own copy of the feed. Issue it a key on **Settings → Relay keys**, give the relay machine
-the feed address and the key ([relay-host.md](relay-host.md)), and watch it on the Operations page:
-its last fetch and how many revisions behind it is. A silent relay raises an alert; revoke a key the
-moment a relay is lost.
-
-## Compression
-
-**Settings → Compression** has three settings, all *on* unless you turn one off: the applications' files,
-the devices' connections, and the feed with what the relays send to phones. Compressed, the same data
-crosses the network at a fraction of its size, which matters most on a busy or weak Wi-Fi; nothing
-shown on any screen depends on it. Leave them on. Turn one off only to rule compression out when a
-device or a network misbehaves: the files and the relays follow at once, and a device's connection the
-next time it connects (reload its page, or wait for it to reconnect).
 
 ## End of day
 
@@ -246,3 +264,28 @@ password before it acts, and does nothing until the server has found it right. T
 what was discarded, but the application has no way back: download the competition log file first (Settings
 → Backups → Complete backup) if the results may be wanted. Press **Start** in the header when judging is to
 start.
+
+## Reference
+
+### Where the settings are
+
+**The settings of the whole competition** are on the *Settings* page. The competition's
+planned start is under *Getting ready* on the *Competition* page, a ring's on its card on *Events & rings*, and
+the timing estimates and the all-around are on *Timing* and *Results*.
+
+### The relay
+
+A relay serves the public results page to phones on the venue's guest Wi-Fi or any other network,
+from its own copy of the feed. Issue it a key on **Settings → Relay keys**, give the relay machine
+the feed address and the key ([relay-host.md](relay-host.md)), and watch it on the Operations page:
+its last fetch and how many revisions behind it is. A silent relay raises an alert; revoke a key the
+moment a relay is lost.
+
+### Compression
+
+**Settings → Compression** has three settings, all *on* unless you turn one off: the applications' files,
+the devices' connections, and the feed with what the relays send to phones. Compressed, the same data
+crosses the network at a fraction of its size, which matters most on a busy or weak Wi-Fi; nothing
+shown on any screen depends on it. Leave them on. Turn one off only to rule compression out when a
+device or a network misbehaves: the files and the relays follow at once, and a device's connection the
+next time it connects (reload its page, or wait for it to reconnect).
