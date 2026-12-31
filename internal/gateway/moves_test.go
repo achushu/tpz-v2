@@ -236,3 +236,22 @@ func TestAuditTrailOfAMoveAtTheNextEvent(t *testing.T) {
 		}
 	}
 }
+
+// TestSeatClaimedFromAnotherRing (4.7, 4.11): a device that holds a seat and
+// claims one in another ring, by scanning its code, leaves the first, and the
+// head judge of the ring it left sees that seat free at once.
+func TestSeatClaimedFromAnotherRing(t *testing.T) {
+	_, one, two, _, _ := movingVenue(t)
+	moved := one.judges[0]
+	claim := domain.SeatClaim{Seat: two.seats["Judge 2"].ID, Confirm: domain.Confirmed}
+	if ans := moved.command("seat.claim", claim.Seat, claim); !ans.Accepted {
+		t.Fatalf("claim: %+v", ans)
+	}
+	for _, hj := range []*client{one.hj, two.hj} {
+		for _, s := range ringViewOf(hj).Seats {
+			if holds := s.Device == moved.identity.ID; holds != (s.ID == claim.Seat) {
+				t.Errorf("the head judge of ring %s sees %s held by %q", s.RingID, s.Label(), s.Device)
+			}
+		}
+	}
+}

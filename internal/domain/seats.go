@@ -521,13 +521,15 @@ func bind(tx *sql.Tx, seat, device string) error {
 // judge seat only once its device has been disconnected past the abandonment
 // threshold (design §6.6), the second ground for a head judge handover. The
 // join code, when the competition sets one, must be given; it is checked and
-// dropped, never logged. The device is the request's.
+// dropped, never logged. The device is the request's. The server fills Replaced
+// and MovedFrom, the seat the device leaves for this one (4.11).
 type SeatClaim struct {
-	Seat     string `json:"seat"`
-	Device   string `json:"device"`
-	Code     string `json:"code,omitempty"`
-	Confirm  string `json:"confirm,omitempty"`
-	Replaced string `json:"replaced,omitempty"`
+	Seat      string `json:"seat"`
+	Device    string `json:"device"`
+	Code      string `json:"code,omitempty"`
+	Confirm   string `json:"confirm,omitempty"`
+	Replaced  string `json:"replaced,omitempty"`
+	MovedFrom string `json:"moved_from,omitempty"`
 	// Ground records why a held head judge seat changed hands.
 	Ground string `json:"ground,omitempty"`
 }
@@ -558,7 +560,14 @@ func (c *SeatClaim) prepare(p *prep) error {
 		return reject(CodeNotEntitled, "code", "the join code is wrong or missing")
 	}
 	c.Code = "" // never logged
-	c.Replaced, c.Ground = "", ""
+	c.Replaced, c.MovedFrom, c.Ground = "", "", ""
+	prev, err := SeatOfDevice(p.tx, c.Device)
+	if err != nil {
+		return err
+	}
+	if prev != nil {
+		c.MovedFrom = prev.ID
+	}
 	switch {
 	case seat.Device == c.Device:
 		return reject(CodeWrongState, "seat", "this device already holds %s", seat.Label())
