@@ -27,7 +27,8 @@ import (
 //
 // The password is never an argument, which a shell's history and the list of
 // processes would keep: at a console it is typed twice without being shown,
-// and otherwise one line is read from standard input. Every session of the
+// and otherwise one line is read from standard input. Any password will do
+// but an empty one, which the sign-in page does not send. Every session of the
 // account ends, so whoever held the old password is signed out. The server
 // may be running: it closes the connections of the sessions that ended at
 // its next tick, and the sign-in checks the new password from then on.
@@ -74,6 +75,9 @@ func passwdFrom(args []string, in *os.File, out, ask io.Writer) int {
 	password, err := newPassword(in, ask, account)
 	if err != nil {
 		return fail(err)
+	}
+	if password == "" {
+		return fail(errors.New("no password was given; nothing was changed"))
 	}
 	ended, err := auth.Reset(ctx, s, account, password)
 	if err != nil {

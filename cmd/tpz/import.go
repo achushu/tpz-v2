@@ -30,11 +30,11 @@ func importFile(args []string) int {
 		return fail(err)
 	}
 	ctx := context.Background()
-	s, model, req, err := openForCommand(*location, "import/"+fs.Arg(0))
+	s, model, req, done, err := openForCommand(*location, "import/"+fs.Arg(0))
 	if err != nil {
 		return fail(err)
 	}
-	defer s.Close()
+	defer done()
 	preview, _, err := importer.Apply(ctx, s, model, req, src, importer.Options{ContinueWithErrors: *cont})
 	if preview != nil {
 		for _, p := range preview.Problems {

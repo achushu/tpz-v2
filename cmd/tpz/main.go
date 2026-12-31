@@ -87,11 +87,14 @@ func usage() {
                                       application to viewers from a local copy (no judging)
   tpz import [-location <folder>] [-continue] <file.yaml>
                                       import a competition file into a location (all records or none;
-                                      -continue imports the valid records when some are invalid)
+                                      -continue imports the valid records when some are invalid);
+                                      refused while a server runs over the location
   tpz seats [-location <folder>] -ring <key> [-judges N] [-timekeeper=false]
-                                      set a ring's judge seats and timekeeper seat
+                                      set a ring's judge seats and timekeeper seat; refused while a
+                                      server runs over the location
   tpz setting [-location <folder>] <key> <value>
-                                      change one competition setting (the value is JSON or text)
+                                      change one competition setting (the value is JSON or text);
+                                      refused while a server runs over the location
   tpz passwd [-location <folder>] [<name>]
                                       set a new password for the organizer account (the only one,
                                       unless named) without the current one, and end its sessions;
@@ -183,12 +186,28 @@ func verify(args []string) int {
 // with the request to issue it as. What names the command in the request's
 // identifier, which is fresh each time: a corrected file imported from the
 // same path, or a value set back to an earlier one, is a new command and not
-// a retry of the first (2.6, 16.6). The caller closes the store.
-func openForCommand(location, what string) (*store.Store, *domain.Model, domain.Request, error) {
-	model := domain.New(nil, nil)
-	s, err := store.Open(location, model, nil)
-	req := domain.Request{ID: what + "/" + model.NewID(), Actor: store.Actor{Kind: store.ActorUser, ID: "command-line"}}
-	return s, model, req, err
+// a retry of the first (2.6, 16.6).
+//
+// The location is claimed as a server claims it, so that the command is refused
+// beside a running server, whose screens would not be told of the change
+// (1.11). The caller calls done at its end, which closes the store and lets go
+// of the location.
+func openForCommand(location, what string) (s *store.Store, model *domain.Model, req domain.Request, done func(), err error) {
+	release, err := claimLocation(context.Background(), location)
+	if err != nil {
+		return nil, nil, req, nil, err
+	}
+	model = domain.New(nil, nil)
+	s, err = store.Open(location, model, nil)
+	if err != nil {
+		release()
+		return nil, nil, req, nil, err
+	}
+	req = domain.Request{ID: what + "/" + model.NewID(), Actor: store.Actor{Kind: store.ActorUser, ID: "command-line"}}
+	return s, model, req, func() {
+		s.Close()
+		release()
+	}, nil
 }
 
 func competitionName(ctx context.Context, s *store.Store) (string, error) {

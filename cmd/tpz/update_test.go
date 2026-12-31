@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -262,12 +261,7 @@ type server struct {
 
 func startServer(t *testing.T, install string) *server {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	ln.Close()
+	addr := freeAddr(t)
 	s := &server{t: t, install: install, base: "http://" + addr, out: &bytes.Buffer{}}
 	// A relative location, as "tpz serve" has by default: the hand-over must
 	// start the next version in the same working folder.

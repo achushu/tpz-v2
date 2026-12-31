@@ -102,7 +102,8 @@ func TestChangeNeedsTheCurrentPasswordAndEndsTheOtherSessions(t *testing.T) {
 
 // TestResetNeedsNoPasswordAndEndsEverySession (21.8): at the server machine
 // the password is set without the current one, for the account named or for
-// the only one there is, and every session of the account ends.
+// the only one there is, and every session of the account ends. Any password
+// will do there, a short one too.
 func TestResetNeedsNoPasswordAndEndsEverySession(t *testing.T) {
 	s := open(t, t.TempDir())
 	// Before the first start there is no account to give a password to.
@@ -137,16 +138,13 @@ func TestResetNeedsNoPasswordAndEndsEverySession(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := auth.Reset(ctx, s, "organizer", "short"); !errors.Is(err, auth.ErrWeakPassword) {
-		t.Errorf("reset to a weak password: %v", err)
-	}
 	if _, err := auth.Reset(ctx, s, "somebody", "new password here"); !errors.Is(err, auth.ErrNoAccount) {
 		t.Errorf("reset of an account that does not exist: %v", err)
 	}
 	if !signedIn(t, s, one, now) || !signedIn(t, s, two, now) {
 		t.Fatal("a reset that was refused ended a session")
 	}
-	ended, err := auth.Reset(ctx, s, "organizer", "new password here")
+	ended, err := auth.Reset(ctx, s, "organizer", "short")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +160,7 @@ func TestResetNeedsNoPasswordAndEndsEverySession(t *testing.T) {
 	if _, err := auth.Login(ctx, s, "organizer", "correct horse battery", now); !errors.Is(err, auth.ErrBadCredential) {
 		t.Errorf("the old password after the reset: %v", err)
 	}
-	token := signIn(t, s, "new password here", now)
+	token := signIn(t, s, "short", now)
 	s.Aside(ctx, func(tx *sql.Tx) error {
 		sess, err := auth.Authenticate(tx, token, now)
 		if err != nil {

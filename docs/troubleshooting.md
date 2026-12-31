@@ -20,12 +20,18 @@ Windows blocks `sample.ps1`. Run it like this, which changes no setting:
 powershell -ExecutionPolicy Bypass -File .\sample.ps1
 ```
 
+### "A server is already running over the competition"
+
+Use the server that runs, at the address in the message, or look for its terminal window and close it first. If
+it has no window, end `tpz.exe` in the Task Manager. A server that crashed never causes this.
+
+`tpz import`, `tpz seats` and `tpz setting` say this too: make the change in the organizer application, or stop
+the server first. If no server runs, another of these commands was still at work: try again.
+
 ### "Only one usage of each socket address"
 
-The port is taken, most often by a server that already runs. Look for its terminal window, and do not start
-another over the same competition.
-
-If another program has the port, choose a different one:
+Another program has the port. If it is a Ten Point Zero server of another competition, such as the sample, close
+that one. Otherwise choose a different port:
 
 - `-listen :8090` for the server, after which every device must be seated again.
 - `-feed-listen :8091` if the message begins with *feed listener*, after which only the relays need the new

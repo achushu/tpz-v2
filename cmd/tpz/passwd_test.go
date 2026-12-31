@@ -20,10 +20,10 @@ import (
 // organizer's account a new password read from standard input, names the
 // account, which may be the thing forgotten, and ends its sessions. A
 // location that holds no competition is not made into one, a location before
-// its first start has no account to change, and a weak password or a wrong
-// name changes nothing. The location is opened again each time, as each
-// subcommand does, and once while another process's store is open on it, as
-// a running server's is.
+// its first start has no account to change, and an empty password or a wrong
+// name changes nothing; any other password will do, however short. The
+// location is opened again each time, as each subcommand does, and once while
+// another process's store is open on it, as a running server's is.
 func TestPasswdSetsThePasswordWithoutTheOldOne(t *testing.T) {
 	ctx := context.Background()
 	loc := filepath.Join(t.TempDir(), "competition")
@@ -75,14 +75,13 @@ func TestPasswdSetsThePasswordWithoutTheOldOne(t *testing.T) {
 	}
 	s.Close()
 
-	if code, _ := run("short\n"); code == 0 {
-		t.Error("a weak password was accepted")
-	}
 	if code, _ := run("new password here\n", "somebody"); code == 0 {
 		t.Error("an account that does not exist was given a password")
 	}
-	if code, _ := run(""); code == 0 {
-		t.Error("no password at all was accepted")
+	for _, typed := range []string{"", "\n"} {
+		if code, _ := run(typed); code == 0 {
+			t.Errorf("no password at all (%q) was accepted", typed)
+		}
 	}
 	s = open()
 	if _, err := auth.Login(ctx, s, "head office", "correct horse battery", now); err != nil {
@@ -114,12 +113,12 @@ func TestPasswdSetsThePasswordWithoutTheOldOne(t *testing.T) {
 	s.Close()
 
 	// By name, and without a line ending.
-	if code, out := run("a third password", "head office"); code != 0 {
+	if code, out := run("x", "head office"); code != 0 {
 		t.Fatalf("tpz passwd by name: exit %d: %s", code, out)
 	}
 	s = open()
 	defer s.Close()
-	if _, err := auth.Login(ctx, s, "head office", "a third password", now); err != nil {
+	if _, err := auth.Login(ctx, s, "head office", "x", now); err != nil {
 		t.Errorf("the password set by name: %v", err)
 	}
 	// Nothing of it is in the log (21.6): the state still follows from it.

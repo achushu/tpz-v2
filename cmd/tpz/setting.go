@@ -32,11 +32,11 @@ func setting(args []string) int {
 		value = raw
 	}
 	ctx := context.Background()
-	s, model, req, err := openForCommand(*location, fmt.Sprintf("setting/%s/%s", key, raw))
+	s, model, req, done, err := openForCommand(*location, fmt.Sprintf("setting/%s/%s", key, raw))
 	if err != nil {
 		return fail(err)
 	}
-	defer s.Close()
+	defer done()
 	if _, err := model.Do(ctx, s, req, &domain.CompetitionUpdate{Settings: domain.Settings{key: value}}); err != nil {
 		return fail(err)
 	}

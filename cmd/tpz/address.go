@@ -50,8 +50,10 @@ func newAddresses(s *store.Store, g *gateway.Server, scheme, listening string) *
 }
 
 // start works out the address given out and records it, with a warning when it
-// is not the one the competition was last served on. It runs again after a
-// first-start restore, which brings the values of the restored competition.
+// is not the one the competition was last served on. It is called once nothing
+// can stop the server from serving, so that a start that fails records nothing,
+// and again after a first-start restore, which brings the values of the restored
+// competition.
 func (a *addresses) start(ctx context.Context) {
 	last, _ := a.store.Meta(ctx, lastMeta)
 	host := a.host

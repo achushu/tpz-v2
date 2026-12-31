@@ -27,11 +27,11 @@ func seats(args []string) int {
 		return 2
 	}
 	ctx := context.Background()
-	s, model, req, err := openForCommand(*location, fmt.Sprintf("seats/%s/%d/%v", *ringKey, *judges, *timekeeper))
+	s, model, req, done, err := openForCommand(*location, fmt.Sprintf("seats/%s/%d/%v", *ringKey, *judges, *timekeeper))
 	if err != nil {
 		return fail(err)
 	}
-	defer s.Close()
+	defer done()
 	var ringID string
 	s.Read(ctx, func(tx *sql.Tx) error {
 		rings, _ := domain.ListRings(tx)

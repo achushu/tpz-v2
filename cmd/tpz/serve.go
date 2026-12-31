@@ -43,7 +43,7 @@ const thresholdsMeta = "health_thresholds"
 // missing, the address is printed with a scannable code (1.3), the
 // organizer application is opened in the machine's browser, the system is
 // asked not to sleep while it runs (22.3), and encryption is optional
-// (21.5).
+// (21.5). One server runs over a location at a time (1.11).
 //
 // When the organizer applies an update package (1.9), serving stops as for
 // an interrupt and the program hands over to the new version (handOver).
@@ -73,6 +73,14 @@ func serveOnce(args []string, next **handover) int {
 	}
 	ctx := context.Background()
 	model := domain.New(nil, nil)
+	// The lock comes before the store and is let go of after it: two servers
+	// that opened a new location at once would both create its tables, and one
+	// that is refused would hold the database open while it waits.
+	release, err := claimLocation(ctx, *location)
+	if err != nil {
+		return fail(err)
+	}
+	defer release()
 	s, err := store.Open(*location, model, nil)
 	if err != nil {
 		return fail(err)
@@ -127,15 +135,22 @@ func serveOnce(args []string, next **handover) int {
 		scheme = "https"
 	}
 
+	// Both ports are taken before anything is recorded or announced. The public
+	// feed has a listener of its own, so that it can be firewalled apart from
+	// the judging applications (25.6).
 	ln, err := net.Listen("tcp", *listen)
 	if err != nil {
 		return fail(err)
 	}
+	var feedLn net.Listener
+	if *feedListen != "" && *feedListen != "off" {
+		if feedLn, err = net.Listen("tcp", *feedListen); err != nil {
+			return fail(fmt.Errorf("feed listener: %w", err))
+		}
+	}
 	g := gateway.New(s, model, mon)
 	g.Version = Version
-	// The address given out (1.3), and the start-up warning when it changed.
 	addrs := newAddresses(s, g, scheme, ln.Addr().String())
-	addrs.start(ctx)
 	g.Static = web.Handler(Version, func() bool { return g.Compression().Files })
 	// The program can be updated from the organizer application when it runs
 	// from an installation (1.9); a build in a source checkout is not one.
@@ -159,6 +174,9 @@ func serveOnce(args []string, next **handover) int {
 	if err := adv.Start(ctx); err != nil {
 		return fail(err)
 	}
+	// The address given out (1.3), and the start-up warning when it changed.
+	// It is recorded here because nothing below can stop the start any more.
+	addrs.start(ctx)
 	g.OnRestore = func() {
 		if err := adv.Start(ctx); err != nil {
 			g.Logf("after restore: %v", err)
@@ -228,18 +246,13 @@ func serveOnce(args []string, next **handover) int {
 	}
 
 	srv := &http.Server{Handler: g.Handler(), ReadHeaderTimeout: 10 * time.Second, TLSConfig: tlsConfig}
-	// The public feed on its own listener, so that it can be firewalled
-	// apart from the judging applications (25.6). It stays plain HTTP: a
-	// relay cannot verify a self-signed certificate it has never seen.
+	// The feed stays plain HTTP: a relay cannot verify a self-signed
+	// certificate it has never seen.
 	var feedSrv *http.Server
-	if *feedListen != "" && *feedListen != "off" {
-		fln, err := net.Listen("tcp", *feedListen)
-		if err != nil {
-			return fail(fmt.Errorf("feed listener: %w", err))
-		}
+	if feedLn != nil {
 		feedSrv = &http.Server{Handler: g.FeedHandler(), ReadHeaderTimeout: 10 * time.Second}
-		fmt.Printf("  public feed (relays): %s/feed\n", serveAddress("http", fln.Addr().String()))
-		go feedSrv.Serve(fln)
+		fmt.Printf("  public feed (relays): %s/feed\n", serveAddress("http", feedLn.Addr().String()))
+		go feedSrv.Serve(feedLn)
 	}
 	quit := make(chan struct{})
 	var ticking sync.WaitGroup
@@ -310,6 +323,21 @@ func serveOnce(args []string, next **handover) int {
 	}
 	*next = h
 	return 0
+}
+
+// alreadyServed is why a second server over a location, or a subcommand that
+// would change the competition beside a server, is refused (1.11), with the
+// address the server recorded, when that can be read.
+func alreadyServed(ctx context.Context, location string) error {
+	var address string
+	if s, err := store.Open(location, domain.New(nil, nil), nil); err == nil {
+		address, _ = s.Meta(ctx, lastMeta)
+		s.Close()
+	}
+	if address == "" {
+		return fmt.Errorf("%w in %s; stop it first", errLocked, location)
+	}
+	return fmt.Errorf("%w in %s: use it at %s/admin, or stop it first", errLocked, location, address)
 }
 
 // qrText renders the address as a scannable code for the terminal (1.3).

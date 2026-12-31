@@ -161,11 +161,11 @@ func TestTheBasicFileMakesACompetitionToBuildByHand(t *testing.T) {
 		t.Fatalf("import: exit %d", code)
 	}
 	ctx := context.Background()
-	s, m, req, err := openForCommand(loc, "basic")
+	s, m, req, done, err := openForCommand(loc, "basic")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer done()
 	for i, c := range []domain.Command{
 		&domain.RingCreate{Key: "ring-1", Name: "Ring 1"},
 		&domain.CompetitorCreate{Key: "c1", Name: "Ada Reed", Gender: "Female", AgeGroup: "Adult", Experience: "Beginner"},

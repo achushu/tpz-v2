@@ -165,12 +165,10 @@ func Check(ctx context.Context, s *store.Store, user, password string) error {
 // Reset sets a new password for an account without the current one, and ends
 // every session of the account (21.8). It is for the person at the server
 // machine, who can reach the store anyway: the program offers it as a
-// subcommand and the server offers it to no client. It returns how many
+// subcommand and the server offers it to no client. What the password must be
+// is that person's to decide: its length is not checked. It returns how many
 // sessions ended.
 func Reset(ctx context.Context, s *store.Store, user, password string) (ended int, err error) {
-	if err := checkPassword(password); err != nil {
-		return 0, err
-	}
 	var hash string
 	err = hashed(ctx, func() error {
 		var err error
